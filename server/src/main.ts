@@ -31,6 +31,8 @@ const FRAME_HOURS = +(process.env.FRAME_HOURS ?? 48), EVENT_DAYS = +(process.env
  * What this process does. all: everything, on one machine with a lasting disk (the Docker and VPS setup). poller: polls the
  * feeds, keeps history and publishes the live city, serving only /api/health (a Vercel daemon). web: serves the page, the
  * tiles and the API from what a poller publishes (a Vercel container). poller and web meet in Postgres (POSTGRES_URL).
+ * --role= on the command line wins over ROLE in the environment: on Vercel the project sets ROLE=web, and the daemon's
+ * command in vercel.json says --role=poller (Vercel applies a command to a daemon, not to a container service).
  */
 const ROLE = (process.argv.find((a) => a.startsWith('--role='))?.slice(7) ?? process.env.ROLE ?? 'all') as 'all' | 'poller' | 'web';
 if (!['all', 'poller', 'web'].includes(ROLE)) { console.error(`unknown role "${ROLE}": all, poller or web`); process.exit(1); }

@@ -5,8 +5,7 @@
     "web": {
       "root": ".",
       "runtime": "container",
-      "entrypoint": "Dockerfile",
-      "command": ["node", "--import", "tsx", "server/src/main.ts", "--role=web"]
+      "entrypoint": "Dockerfile"
     }
   },
   "rewrites": [

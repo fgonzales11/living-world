@@ -75,7 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build the image
-        run: docker build -t living-city-ci .
+        run: docker build --build-arg WITH_CITY=0 -t living-city-ci .
       - name: It starts and serves the page, with every feed switched off
         run: |
           docker run -d --name app --read-only --tmpfs /tmp:size=32m --tmpfs /app/data:uid=1000,gid=1000 -e DISABLE_ADAPTERS=. -p 127.0.0.1:8787:8787 living-city-ci

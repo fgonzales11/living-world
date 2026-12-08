@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Application only. The baked city (about 200 MB) is mounted at /app/web/public/city so it survives rebuilds.
-# On Vercel, which mounts nothing, the city is put into the image instead: that happens when Vercel builds it (VERCEL is
-# set), or with --build-arg WITH_CITY=1. WITH_CITY=0 leaves it out everywhere.
+# Hosts that mount nothing (Vercel) need the city inside the image, so it is put there unless the build says
+# WITH_CITY=0, as compose.yaml and CI do. (Vercel passes no build arguments to a service's image.)
 FROM node:22-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -22,10 +22,9 @@ RUN npm run build && npm prune --omit=dev
 # the city, downloaded from where cities/<CITY>/tiles.env says and checked against its checksum, or an empty folder
 FROM node:22-slim AS city
 ARG CITY=boston
-ARG WITH_CITY=
-ARG VERCEL=
+ARG WITH_CITY=1
 COPY cities/${CITY}/tiles.env /tiles.env
-RUN mkdir /city && want=${WITH_CITY:-${VERCEL:+1}}; if [ "$want" = 1 ]; then \
+RUN mkdir /city && if [ "$WITH_CITY" != 0 ]; then \
       apt-get update -q && apt-get install -yq --no-install-recommends curl ca-certificates >/dev/null && . /tiles.env && \
       curl -fsSL --retry 3 -o /tmp/city.tar "$CITY_URL/$CITY_FILE" && echo "$CITY_SHA256  /tmp/city.tar" | sha256sum -c - && \
       tar -xf /tmp/city.tar -C /city --strip-components=1 && rm /tmp/city.tar && chmod -R a+rX /city; fi

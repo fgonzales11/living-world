@@ -80,12 +80,13 @@ Vercel has no lasting disk and no always-on web server, so the app runs there in
   the poller's deltas about once a second; Vercel starts and stops it with traffic. Tiles and other public responses are kept by
   Vercel's CDN.
 
-Both are built from the root `Dockerfile` ([vercel.json](../vercel.json)); on Vercel the city is downloaded into the image.
+Both are built from the root `Dockerfile` ([vercel.json](../vercel.json)), which downloads the city into the image (compose
+builds pass `WITH_CITY=0`, as the city is mounted there).
 Run either role locally with `node --import tsx server/src/main.ts --role=poller` (or `--role=web`) and `POSTGRES_URL` set.
 
 1. Connect a Postgres database to the project: **Storage → Supabase** (or Neon). It sets `POSTGRES_URL`.
-2. In **Settings → Environment Variables** (Production) add `PORT=8787` (the port both parts listen on), `WITH_CITY=1`, and the
-   feed keys from `.env.example` that you use. On Supabase's free plan (500 MB) also add `FRAME_HOURS=24`: 48 hours of frames take
+2. In **Settings → Environment Variables** (Production) add `PORT=8787` (the port both parts listen on), `ROLE=web` (the daemon's
+   command overrides it with `--role=poller`), and the feed keys from `.env.example` that you use. On Supabase's free plan (500 MB) also add `FRAME_HOURS=24`: 48 hours of frames take
    about 200 MB.
 3. Leave **Build and Deployment** settings on automatic (no install, build or output overrides): the Dockerfile does all of it.
 4. Deploy to production. Live data appears only there: preview deployments start no daemon.
