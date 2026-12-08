@@ -158,7 +158,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
     case '/api/snapshot': { await mirror?.fresh(); const raw = streams.snapshot().raw; return body(res, await cachedBody('snap', 2000, () => gz(raw, { level: 4 })), 'no-store'); }
     case '/api/health': {
       if (mirror) {
-        const hs = [...store.health.values()], up = hs.filter((h) => h.state === 'ok').length, age = mirror.sourceAt ? Date.now() - mirror.sourceAt : null;
+        await mirror.fresh(); const hs = [...store.health.values()], up = hs.filter((h) => h.state === 'ok').length, age = mirror.sourceAt ? Date.now() - mirror.sourceAt : null;
         return send(req, res, { ok: age !== null && age < 120000, role: ROLE, sources: { ok: up, total: hs.length }, entities: store.entities.size, events: store.events.size, viewers: streams.size, sourceAgeS: age === null ? null : Math.round(age / 1000), uptimeS: Math.round(process.uptime()), rssMb: Math.round(process.memoryUsage().rss / 1e6) });
       }
       const up = runners.filter((r) => r.health.state === 'ok').length;
