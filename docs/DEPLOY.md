@@ -69,3 +69,25 @@ Point an A record at the server, open ports 80 and 443 (`sudo ufw allow 80,443/t
 
 Crashes restart by themselves, a stalled process is killed and restarted by its watchdog, sources back off and recover on their own, and slow
 sources are restored from disk so a restart neither blanks the city nor re-polls everyone.
+
+## On Vercel instead
+
+Vercel has no lasting disk and no always-on web server, so the app runs there in two parts that meet in Postgres:
+
+- **poller**, a [Vercel Daemon](https://vercel.com/docs/daemons) (public beta, production deployments only): polls the feeds, keeps
+  history and publishes the live city. One instance, always on.
+- **web**, a container service: serves the page, the city and the API. It loads the latest snapshot from Postgres and follows
+  the poller's deltas about once a second; Vercel starts and stops it with traffic. Tiles and other public responses are kept by
+  Vercel's CDN.
+
+Both are built from the root `Dockerfile` ([vercel.json](../vercel.json)); on Vercel the city is downloaded into the image.
+Run either role locally with `node --import tsx server/src/main.ts --role=poller` (or `--role=web`) and `POSTGRES_URL` set.
+
+1. Connect a Postgres database to the project: **Storage → Supabase** (or Neon). It sets `POSTGRES_URL`.
+2. In **Settings → Environment Variables** (Production) add `PORT=8787` (the port both parts listen on), `WITH_CITY=1`, and the
+   feed keys from `.env.example` that you use. On Supabase's free plan (500 MB) also add `FRAME_HOURS=24`: 48 hours of frames take
+   about 200 MB.
+3. Leave **Build and Deployment** settings on automatic (no install, build or output overrides): the Dockerfile does all of it.
+4. Deploy to production. Live data appears only there: preview deployments start no daemon.
+
+Viewers' streams end every 4 to 5 minutes, before Vercel's limit would cut them, and reconnect on their own.

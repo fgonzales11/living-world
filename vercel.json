@@ -1,0 +1,33 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "services",
+  "regions": ["sfo1"],
+  "services": {
+    "web": {
+      "root": ".",
+      "runtime": "container",
+      "entrypoint": "Dockerfile",
+      "command": ["node", "--import", "tsx", "server/src/main.ts", "--role=web"]
+    }
+  },
+  "rewrites": [
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ],
+  "daemons": {
+    "poller": {
+      "root": ".",
+      "entrypoint": "Dockerfile",
+      "command": ["node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
+      "instances": { "sfo1": 1 },
+      "resources": { "requests": { "memory": "1Gi" } },
+      "terminationGracePeriodSeconds": 20,
+      "livenessProbe": {
+        "httpGet": { "port": 8787, "path": "/api/health" },
+        "initialDelaySeconds": 60,
+        "periodSeconds": 30,
+        "timeoutSeconds": 5,
+        "failureThreshold": 4
+      }
+    }
+  }
+}

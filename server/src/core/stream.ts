@@ -30,6 +30,10 @@ export class Streams {
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no', vary: 'accept-encoding', ...(gz ? { 'content-encoding': 'gzip' } : {}) });
     req.socket.setNoDelay(true); const c: Client = { res, gz, key }, s = this.snapshot(); if (gz) { res.write(GZIP_HEADER); res.write(s.gz); } else res.write(`retry: 3000\nevent: s\ndata: ${s.raw}\n\n`); this.sent += gz ? s.gz.length : s.raw.length;
     this.clients.add(c); this.perKey.set(key, (this.perKey.get(key) ?? 0) + 1); this.peak = Math.max(this.peak, this.clients.size); let done = false;
+    // A host may cut a response at a time limit (Vercel: 300 s on Hobby). Ending it a little before lets the viewer reconnect
+    // to a fresh snapshot without an error. Unset (or 0), as on a server of one's own, it keeps a stream open for as long as the viewer stays.
+    const maxS = +(process.env.STREAM_MAX_S ?? 0), cut = maxS > 0 ? setTimeout(() => c.res.end(), maxS * 1000 * (0.9 + Math.random() * 0.1)) : undefined;
+    res.on('close', () => clearTimeout(cut));
     const bye = () => { if (done) return; done = true; this.clients.delete(c); const n = (this.perKey.get(key) ?? 1) - 1; if (n > 0) this.perKey.set(key, n); else this.perKey.delete(key); }; res.on('close', bye); res.on('error', bye); return 'ok';
   }
   closeAll() { for (const c of this.clients) c.res.destroy(); }

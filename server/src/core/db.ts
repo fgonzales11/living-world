@@ -8,7 +8,29 @@ import type { Store } from './store.ts';
 /** [id, kind, lat, lon, alt, heading, speed, label, color] */
 export type FrameRow = [string, string, number, number, number, number, number, string, string];
 
-export class Db {
+type Maybe<T> = T | Promise<T>;
+/**
+ * Where history and the feeds' small memories are kept. Db keeps them in SQLite on the machine; PgDb (pg.ts) keeps them in
+ * Postgres for hosts without a lasting disk. Writes never wait, and reads may: callers await them.
+ */
+export interface History {
+  writeFrame(store: Store, t?: number): number;
+  writeEvents(store: Store, seen: Map<string, string>): void;
+  writeObs(o: Observation): void;
+  writeHealth(h: SourceHealth, ok: boolean): void;
+  kvGet(k: string): any;
+  kvSet(k: string, v: unknown, ttl?: number): void;
+  prune(frameHours: number, eventDays: number): void;
+  range(): Maybe<{ from: number; to: number; frames: number }>;
+  density(): Maybe<{ t: number; n: number }[]>;
+  block(b: number): Maybe<{ t: number; body: Buffer }[]>;
+  envAt(t: number): Maybe<any[]>;
+  obsBetween(from: number, to: number): Maybe<any[]>;
+  health(): Maybe<any[]>;
+  close(): Maybe<void>;
+}
+
+export class Db implements History {
   db: Database.Database;
   constructor(path: string) {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
