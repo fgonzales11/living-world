@@ -81,7 +81,7 @@
   },
   "repo": "https://github.com/RealMithrandir/living-boston",
   "home": "https://boston.pja.fyi",
-  "by": { "name": "Itron", "url": "https://www.itron.com" },
+  "by": { "name": "Spatial Inc.", "url": "https://spatialintel.app" },
   "newsletter": {
     "action": "https://buttondown.com/api/emails/embed-subscribe/pja",
     "tag": "living-boston",
