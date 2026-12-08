@@ -2,9 +2,9 @@
   "v": 1,
   "id": "boston",
   "name": "Boston",
-  "title": "Living Boston",
+  "title": "Spatial Intelligence",
   "region": "Greater Boston",
-  "description": "A miniature Boston that runs on the real city's data.",
+  "description": "A spatial digital twin of Boston.",
   "tz": "America/New_York",
   "center": { "lat": 42.3554, "lon": -71.0605 },
   "bounds": { "south": 42.15, "west": -71.34, "north": 42.58, "east": -70.74 },
@@ -77,11 +77,11 @@
       ["Iowa Environmental Mesonet", "https://mesonet.agron.iastate.edu/"], ", NERACOOS. Bikes: Bluebikes. Cities: Boston, Cambridge and Somerville open data. Science: ",
       ["iNaturalist", "https://www.inaturalist.org/"], ", WHOI Robots4Whales, CelesTrak, IODA, RIPE NCC, TransitMatters. "
     ],
-    "standing": "A personal, non-commercial alpha built with AI-assisted development. Not affiliated with or endorsed by the MBTA, the City of Boston or any data provider. Not for navigation, safety or travel decisions. No accounts, no tracking."
+    "standing": "Not for navigation, safety or travel decisions. No accounts, no tracking."
   },
   "repo": "https://github.com/RealMithrandir/living-boston",
   "home": "https://boston.pja.fyi",
-  "by": { "name": "Philip Anderson", "url": "https://pja.fyi" },
+  "by": { "name": "Itron", "url": "https://www.itron.com" },
   "newsletter": {
     "action": "https://buttondown.com/api/emails/embed-subscribe/pja",
     "tag": "living-boston",
