@@ -3,10 +3,10 @@
   "regions": ["sfo1"],
   "services": {
     "web": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile" },
-    "web-miami": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile", "command": ["env", "CITY=miami", "node", "--import", "tsx", "server/src/main.ts"] },
-    "web-tampa": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile", "command": ["env", "CITY=tampa", "node", "--import", "tsx", "server/src/main.ts"] },
-    "web-san-diego": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile", "command": ["env", "CITY=san-diego", "node", "--import", "tsx", "server/src/main.ts"] },
-    "web-san-francisco": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile", "command": ["env", "CITY=san-francisco", "node", "--import", "tsx", "server/src/main.ts"] }
+    "web-miami": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile#miami" },
+    "web-tampa": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile#tampa" },
+    "web-san-diego": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile#san-diego" },
+    "web-san-francisco": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile#san-francisco" }
   },
   "rewrites": [
     { "source": "/(.*)", "has": [{ "type": "host", "value": "spatialintel-miami\\.vercel\\.app" }], "destination": { "service": "web-miami" } },

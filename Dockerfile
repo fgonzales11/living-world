@@ -1,10 +1,12 @@
 # syntax=docker/dockerfile:1
 # One image for every city. It holds a page and the tiles of each city whose tiles are published (its
 # cities/<id>/tiles.env names an address), under /app/built/<id>/, and CITY picks one when a container starts:
-#   docker run -e CITY=miami ...        on Vercel, CITY in the project's environment variables
+#   docker run -e CITY=miami ...
 # Hosts that mount nothing (Vercel) need the tiles inside the image, so they are put there unless the build says
 # WITH_CITY=0, as compose.yaml and CI do: there one city's tiles are mounted at /app/built/<CITY>/city and survive
 # rebuilds. (Vercel passes no build arguments to a service's image, which is why the city is not chosen at build.)
+# A host that can choose neither a container's environment nor its command, but can choose a stage, takes one of the
+# city stages at the end: a Vercel service with "entrypoint": "Dockerfile#miami" starts as Miami.
 FROM node:22-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -41,7 +43,7 @@ RUN mkdir /built && if [ "$WITH_CITY" != 0 ]; then \
         mkdir -p "/built/$c/city" && tar -xf /tmp/city.tar -C "/built/$c/city" --strip-components=1 && rm /tmp/city.tar || exit 1; \
       done < /tiles.list; chmod -R a+rX /built; fi
 
-FROM node:22-slim
+FROM node:22-slim AS app
 WORKDIR /app
 ARG CITY=boston
 ENV NODE_ENV=production CITY=$CITY DATA_DIR=data BUILT_DIR=built NODE_OPTIONS=--max-old-space-size=640
@@ -60,3 +62,16 @@ EXPOSE 8787
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8787)+'/api/health').then(r=>r.ok?r.json():process.exit(1)).then(h=>process.exit(h.ok?0:1),()=>process.exit(1))"]
 CMD ["node", "--import", "tsx", "server/src/main.ts"]
+
+# the same image, started as one city: a stage each, for hosts that pick a stage (see the top)
+FROM app AS miami
+ENV CITY=miami
+FROM app AS tampa
+ENV CITY=tampa
+FROM app AS san-diego
+ENV CITY=san-diego
+FROM app AS san-francisco
+ENV CITY=san-francisco
+
+# and the image itself, which is what a build without a target makes
+FROM app

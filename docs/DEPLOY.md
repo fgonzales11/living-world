@@ -100,8 +100,9 @@ Viewers' streams end every 4 to 5 minutes, before Vercel's limit would cut them,
 Every further city is one more web service and one more poller in the same project, so all of them share its settings
 and its database and go out in one deployment. In [vercel.json](../vercel.json) each has:
 
-- a service `web-<id>` and a daemon `poller-<id>`, built from the same `Dockerfile`, whose `command` starts with
-  `env CITY=<id>`;
+- a service `web-<id>` whose `entrypoint` is `Dockerfile#<id>`, the city's stage at the end of the `Dockerfile` (a
+  service's `command` is not applied, so the stage sets its `CITY`), and a daemon `poller-<id>` whose `command` starts
+  with `env CITY=<id>`;
 - a rewrite that sends the city's own address to its service, above the last one (every other address is Boston's).
 
 Add the city's address to the project under **Settings → Domains**. Addresses are matched only in production: a preview
