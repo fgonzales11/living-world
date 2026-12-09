@@ -119,6 +119,13 @@ it reads the tide gauge on the waterfront, and the harbor in the scene rises and
 A feed in your folder with the same name as an engine feed replaces it. Boston does this for the weather, with the station at
 its airport in place of the model.
 
+A city in California has its public cameras without writing a feed. The one line in
+[`cities/san-francisco/adapters/streets/cameras.ts`](../cities/san-francisco/adapters/streets/cameras.ts) takes the Caltrans road
+cameras and the ALERTCalifornia lookout cameras that stand inside the city's bounds, and they appear as the layer Camera Feeds,
+each opening in a window of its own. Copy that file and the two source records in the city's `registry/cameras.json`, and add
+`"media": ["https://wzmedia.dot.ca.gov"]` to `city.json` so the page may play the road cameras' video. ALERTCalifornia's licence
+is non-commercial: leave that feed out of a site that is not.
+
 ## 6. What the city notices
 
 `cities/<id>/rules.ts` exports `RULES`: small functions that read across sources and say something true, such as a gale

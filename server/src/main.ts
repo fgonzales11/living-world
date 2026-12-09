@@ -115,7 +115,9 @@ const stats = new Map<string, Stats | null>(); const brs = new Map<string, Buffe
 const stat = (p: string) => { let x = stats.get(p); if (x === undefined) { try { x = statSync(p); if (!x.isFile()) x = null; } catch { x = null; } if (stats.size > 20000) stats.clear(); stats.set(p, x); } return x; };
 const SECURITY = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'permissions-policy': 'camera=(), microphone=(), geolocation=()', 'x-frame-options': 'SAMEORIGIN' };
 // a form may post nowhere, unless the city has an email signup: then to that one address
-const CSP = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; frame-ancestors 'self'; base-uri 'none'; form-action " + (CITY.newsletter ? new URL(CITY.newsletter.action).origin : "'none'");
+// video a city plays from its owner (city.json "media"): the player fetches the stream itself and hands it to the page as a blob
+const MEDIA = (CITY.media ?? []).map((o) => ' ' + o).join('');
+const CSP = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'" + (MEDIA && ' blob:' + MEDIA) + "; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com" + MEDIA + "; frame-ancestors 'self'; base-uri 'none'; form-action " + (CITY.newsletter ? new URL(CITY.newsletter.action).origin : "'none'");
 /** Absolute URLs for link previews need the public address. */
 const PUBLIC_URL = (process.env.PUBLIC_URL ?? '').replace(/\/+$/, '');
 let indexHtml: Buffer | null = null;
@@ -291,28 +293,35 @@ async function wiki(req: IncomingMessage, res: ServerResponse, rel: string) {
 }
 async function image(req: IncomingMessage, res: ServerResponse, q: URLSearchParams) {
   const url = q.get('u') ?? '';
-  if (!allowedImage(url)) return send(req, res, { error: 'not allowed' }, 403);
+  const ttl = allowedImage(url); if (!ttl) return send(req, res, { error: 'not allowed' }, 403);
   try {
-    const { type, body } = await cached('i:' + url, 60000, () => relay.run(async () => {
-      const r = await fetch(url, { signal: AbortSignal.timeout(15000), headers: { 'user-agent': userAgent() }, redirect: 'error' });
+    const { type, body } = await cached('i:' + url, ttl, () => relay.run(async () => {
+      const get = (u: string, redirect: 'manual' | 'error') => fetch(u, { signal: AbortSignal.timeout(15000), headers: { 'user-agent': userAgent() }, redirect });
+      // a camera's "newest picture" may answer with that picture's own address: followed once, and only on the same site
+      let r = await get(url, 'manual'); const to = r.status >= 300 && r.status < 400 ? r.headers.get('location') : null;
+      if (to) { const next = new URL(to, url); if (next.origin !== new URL(url).origin) throw new Error('redirect elsewhere'); r = await get(next.href, 'error'); }
       const type = r.headers.get('content-type') ?? '';
       if (!r.ok || !/^image\/(png|jpe?g|gif|webp)/.test(type)) throw new Error('upstream ' + r.status);
       const body = Buffer.from(await r.arrayBuffer()); if (body.length > 6e6) throw new Error('too large');
       return { type, body };
     }));
-    res.writeHead(200, { 'content-type': type, 'cache-control': 'public, max-age=60', 'x-content-type-options': 'nosniff' }).end(body);
+    res.writeHead(200, { 'content-type': type, 'cache-control': 'public, max-age=' + Math.round(ttl / 1000), 'x-content-type-options': 'nosniff' }).end(body);
   } catch { res.writeHead(502).end(); }
 }
-let imgAt = 0, imgSet = new Set<string>(), imgPrefix: string[] = [];
-function allowedImage(url: string) {
-  if (!url.startsWith('https://')) return false;
+let imgAt = 0, imgSet = new Map<string, number>(), imgPrefix: string[] = [];
+/**
+ * How long a picture may be kept, in milliseconds, or 0 when it is not one the live data points to. A minute, unless the
+ * picture's own entity says it is renewed more often (props.refresh, in seconds): then that long, and never under ten seconds.
+ */
+function allowedImage(url: string): number {
+  if (!url.startsWith('https://')) return 0;
   if (Date.now() - imgAt > 15000) {
-    imgAt = Date.now(); imgSet = new Set(); imgPrefix = [];
-    for (const e of store.entities.values() as Iterable<Entity>) if (typeof e.props.image === 'string') imgSet.add(e.props.image);
+    imgAt = Date.now(); imgSet = new Map(); imgPrefix = [];
+    for (const e of store.entities.values() as Iterable<Entity>) if (typeof e.props.image === 'string') { const s = +(e.props.refresh as number); imgSet.set(e.props.image, s > 0 ? Math.min(60, Math.max(10, s)) * 1000 : 60000); }
     const r: any = store.envs.get('radar')?.value;
-    if (r) { if (r.url) imgSet.add(r.url); for (const f of r.frames ?? []) if (f.url) imgSet.add(f.url); for (const u of [r.template, r.url, ...(r.frames ?? []).map((f: any) => f.url)]) { const i = typeof u === 'string' ? u.indexOf('{') : -1; if (i > 12) imgPrefix.push(u.slice(0, i)); } }
+    if (r) { if (r.url) imgSet.set(r.url, 60000); for (const f of r.frames ?? []) if (f.url) imgSet.set(f.url, 60000); for (const u of [r.template, r.url, ...(r.frames ?? []).map((f: any) => f.url)]) { const i = typeof u === 'string' ? u.indexOf('{') : -1; if (i > 12) imgPrefix.push(u.slice(0, i)); } }
   }
-  return imgSet.has(url) || imgPrefix.some((p) => url.startsWith(p) && !url.includes('..'));
+  return imgSet.get(url) ?? (imgPrefix.some((p) => url.startsWith(p) && !url.includes('..')) ? 60000 : 0);
 }
 
 /**

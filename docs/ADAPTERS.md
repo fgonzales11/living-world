@@ -44,6 +44,6 @@ one, and `server/src/core/adapter.ts` for the contract and shared helpers (`csv`
 | bikeshare | `bikes`, `ebikes`, `docks`, `capacity` |
 | gauge/buoy/sensor | `readings: [{ name, value, unit }]` |
 | venue | `venue` key; events refer to it via `props.venue` |
-| camera | `image` |
+| camera | `image`; `refresh` (seconds between new stills) and `video` (an HLS playlist) make it a camera feed, which opens in a window of its own: its video where the city file allows the site (`media`), otherwise the still, asked for again every `refresh` seconds |
 | roadsegment | `path: [[lat,lon],…]`, `ratio` (current ÷ free-flow), `mph` |
 | event with extent | `path` or `polygon: [[lat,lon],…]` |
