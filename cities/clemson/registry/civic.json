@@ -1,0 +1,26 @@
+[
+ {
+  "id": "duke-outages",
+  "name": "Duke Energy distribution outages",
+  "provider": "Duke Energy",
+  "category": "civic",
+  "docs": "https://www.arcgis.com/home/item.html?id=33c9d0a122514eaf8e392aca7e061c2f",
+  "endpoint": "https://services3.arcgis.com/oX5r75R7mapdoI2F/arcgis/rest/services/Duke_Energy_Distribution_Outages_Public/FeatureServer",
+  "dataType": "ArcGIS feature service, JSON: a point for each outage (customers affected, cause, crew status, expected restoration), outlines of affected areas, and customers out by county",
+  "coverage": "Duke Energy's service territory in six states. Read here for the city's bounds, and for Pickens, Oconee and Anderson counties",
+  "auth": "none",
+  "pricing": "free",
+  "rateLimit": "not published; three queries every 10 min",
+  "updateFrequency": "about every 20 min, the whole table at once",
+  "observedLatency": "the table was 20 min old when read",
+  "license": "\"Public, please cite Duke Energy. Data not for resale.\" (the item's terms of use, read 2026-12-09)",
+  "class": "live",
+  "status": "integrated",
+  "tested": {
+   "at": "2026-12-09",
+   "result": "HTTP 200; 147 outages in the whole service, 5 of them inside the city's bounds (1 to 5 customers each) and 1 outlined area; Pickens, Oconee and Anderson counties had 8, 5 and 4 customers out"
+  },
+  "limitations": "Duke Energy's customers only: Seneca Light and Water, Easley Combined Utilities, Clemson University's own system, Blue Ridge Electric Cooperative and the other utilities of the area are not in it. Each outage is placed to about a block, not at Duke's point, because most are one or two customers; an area's outline is drawn only from ten customers. Start and restoration times are taken as Eastern wall-clock time. A few rows stay in the table weeks after their restoration time. A county is named only from 50 customers out.",
+  "adapter": "cities/clemson/adapters/civic/outages.ts"
+ }
+]

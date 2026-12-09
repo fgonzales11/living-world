@@ -67,6 +67,8 @@
       ["Terrain Tiles on AWS", "https://registry.opendata.aws/terrain-tiles/"],
       ". Transmission lines: OpenStreetMap; the few it lacks are from ",
       ["HIFLD", "https://hifld-geoplatform.hub.arcgis.com/"],
+      ". Power outages: ",
+      ["Duke Energy", "https://outagemap.duke-energy.com/"],
       ". Aircraft: ",
       ["adsb.fi", "https://adsb.fi/"],
       " and ",
