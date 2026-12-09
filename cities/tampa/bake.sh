@@ -11,6 +11,8 @@
 #                buildings wherever the frame reaches past what the tables cover
 #   "elevation"  "3dep" takes the ground's height from the USGS 3D Elevation Program (the United States only).
 #                Left out, it comes from the open Terrarium tiles alone, which in places hold roofs and not ground
+#   "bridges"    optional: how high the decks of the place's great bridges run, and their towers and cables
+#                (bake/bake.py says how each is written; cities/san-francisco/bake.json is an example)
 # Every step keeps what it made under .geo/<CITY>/ and is skipped when that is there; remove a file to make it again.
 # The extract is kept in .geo/osm/ under its own name, so places in one state share one download.
 set -e

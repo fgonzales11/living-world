@@ -9,6 +9,8 @@ import { lampMaterial, treeDepth, treeGeometry, treeMaterial, treeUniforms } fro
 export interface CityMeta {
   lat0: number; lon0: number; tile: number; cell: number; gx0: number; gn0: number; gw: number; gh: number; built: string; v?: string;
   tiles: Record<'g' | 'f' | 'b' | 'm' | 'l' | 't', [number, number][]>; hoods: { n: string; x: number; y: number; a: number; r: [number, number][] }[]; styles: string[];
+  /** The line and height of each great bridge's deck, as x, z, y every 40 m (bake.json "bridges"). */
+  decks?: number[][];
 }
 type Decoded = { head: any; s: Sections; bytes: number };
 interface Tile { key: string; kind: string; tx: number; ty: number; cx: number; cz: number; state: 0 | 1 | 2 | 3; objs: THREE.Object3D[]; used: number; info?: Int16Array; names?: string[]; bytes: number; wantT: number; fails: number }
@@ -29,7 +31,7 @@ function geom(p: Int16Array, a: Uint8Array, i: Uint16Array | Uint32Array, r: num
 /** Streams and level-of-details the baked city. */
 export class City {
   group = new THREE.Group();
-  heightData!: Float32Array; meta!: CityMeta; version = '';
+  heightData!: Float32Array; meta!: CityMeta; version = ''; private decks: { p: number[]; x0: number; x1: number; z0: number; z1: number }[] = [];
   private have: Record<string, Set<string>> = {};
   private tiles = new Map<string, Tile>();
   private queue: Tile[] = []; private inflight = 0; private ready: (() => void)[] = [];
@@ -48,6 +50,7 @@ export class City {
   async init(onProgress: (s: string) => void) {
     this.meta = await (await fetch('/city/meta.json', { cache: 'no-cache' })).json(); this.version = this.meta.v ?? this.meta.built;
     for (const [k, v] of Object.entries(this.meta.tiles)) this.have[k] = new Set(v.map(([x, y]) => `${x}_${y}`));
+    this.decks = (this.meta.decks ?? []).map((p) => { const xs = p.filter((_, i) => i % 3 === 0), zs = p.filter((_, i) => i % 3 === 1); return { p, x0: Math.min(...xs) - 45, x1: Math.max(...xs) + 45, z0: Math.min(...zs) - 45, z1: Math.max(...zs) + 45 }; });
     onProgress('terrain');
     const m = this.meta, h = decodeHeight(await (await fetch('/city/height.bin?v=' + this.version)).arrayBuffer(), m.gw, m.gh);
     this.heightData = new Float32Array(h.length); const tex = new Uint16Array(m.gw * m.gh);
@@ -61,6 +64,15 @@ export class City {
     } catch { /* sea still renders, without depth tint */ }
     const sg = new THREE.PlaneGeometry(260000, 260000, 1, 1); sg.rotateX(-Math.PI / 2); { const a = sg.getAttribute('position'), q = new Float32Array(a.count * 4); for (let i = 0; i < a.count; i++) q.set([a.getX(i), a.getY(i), a.getZ(i), 0], i * 4); sg.setAttribute('pos4', new THREE.BufferAttribute(q, 4)); }
     this.sea = new THREE.Mesh(sg, this.mats.sea); this.sea.frustumCulled = false; this.sea.renderOrder = 9; /* after the land, so hidden water costs nothing */ this.group.add(this.sea);
+  }
+  /** The height a thing on wheels rides at: the ground's, or the deck's where it is on a great bridge. */
+  road(x: number, z: number): number {
+    let y = this.height(x, z);
+    for (const d of this.decks) {
+      if (x < d.x0 || x > d.x1 || z < d.z0 || z > d.z1) continue;
+      for (let p = d.p, i = 0; i + 5 < p.length; i += 3) { const dx = p[i + 3] - p[i], dz = p[i + 4] - p[i + 1], t = Math.min(1, Math.max(0, ((x - p[i]) * dx + (z - p[i + 1]) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(p[i] + dx * t - x, p[i + 1] + dz * t - z) < 45) y = Math.max(y, p[i + 2] + (p[i + 5] - p[i + 2]) * t); }
+    }
+    return y;
   }
   height(x: number, z: number): number {
     const m = this.meta, fx = Math.min(Math.max((x - m.gx0) / m.cell, 0), m.gw - 1.001), fn = Math.min(Math.max((-z - m.gn0) / m.cell, 0), m.gh - 1.001), i = fx | 0, j = fn | 0, a = fx - i, b = fn - j, H = this.heightData, o = j * m.gw + i;
