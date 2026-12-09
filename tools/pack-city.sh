@@ -4,7 +4,9 @@ set -e
 cd "$(dirname "$0")/.."; . tools/city.sh
 V=$(sed -n 's/.*"v":"\([0-9a-f]*\)".*/\1/p' "$TILES/meta.json"); [ -n "$V" ] || { echo "no baked city; run npm run bake"; exit 1; }
 [ "$(tiles_city)" = "$CITY" ] || { echo "the tiles in $TILES are for $(tiles_city), not $CITY"; exit 1; }
-mkdir -p release; F=living-$CITY-city-$V.tar
+# overlays are baked beside the tiles and have a version of their own: it is part of the name, so a change to them alone makes a new file
+O=$(sed -n 's/.*"v":"\([0-9a-f]*\)".*/\1/p' "$TILES/o/meta.json" 2>/dev/null || true)
+mkdir -p release; F=living-$CITY-city-${O:+o$O-}$V.tar
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf "release/$F" -C "$(dirname "$TILES")" city
 S=$(sha256sum "release/$F" | cut -d' ' -f1)
 # keep the address the tiles are published at; a new city fills it in once it has a release

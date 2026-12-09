@@ -2,5 +2,6 @@
   "osm": "https://download.geofabrik.de/north-america/us/texas-latest.osm.pbf",
   "buildings": { "db": "data/buildings.duckdb", "table": "buildings_austin" },
   "elevation": "3dep",
+  "utilities": true,
   "ground": 3
 }

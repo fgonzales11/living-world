@@ -76,6 +76,11 @@
         "Terrain Tiles on AWS",
         "https://registry.opendata.aws/terrain-tiles/"
       ],
+      ". Power lines and gas pipelines: OpenStreetMap, which holds the transmission lines and only part of the distribution lines, underground cables and pipelines; the few transmission lines it lacks are from ",
+      [
+        "HIFLD",
+        "https://hifld-geoplatform.hub.arcgis.com/"
+      ],
       ". Aircraft: ",
       [
         "adsb.fi",

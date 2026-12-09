@@ -56,6 +56,7 @@ Three optional files make the bake better. Add them when you want to, and bake a
 | `bake.json` → `"gtfs": [addresses]` | Transit lines drawn on the map, from each agency's static GTFS zip. Vehicles then follow them. |
 | `bake.json` → `"landmarks": [[regex, style, tint]]` | Materials for named buildings. Styles: wood, brick, brownstone, stone, concrete, glass, industrial, civic, structure, modern. |
 | `bake.json` → `"bridges": [{…}]` | The bridges the place is known by, in a city built by the Tampa recipe. OpenStreetMap says where a bridge is and not how high, so without this every deck lies a metre or two over the water. Each takes `"deck"`: `[lon, lat, metres above the sea]` points along the crossing (`null` for the ground's height; a point with no height only bends the line), and may take `"towers"`: `[lon, lat, top]`, `"cables"`: runs of `[lon, lat, top or null]` over the towers down to the deck, `"stays"`: metres of deck each tower's stays reach, `"tower"`: `"mast"` for one between the carriageways, `"paint"` and `"cablepaint"`: `"orange"`, `"yellow"` or `"grey"`, `"width"`, and `"under"`: metres between the decks of a double-decker. The comment above `GREAT` in `cities/tampa/bake/bake.py` has the rest; `cities/san-francisco/bake.json` is an example. |
+| `bake.json` → `"utilities": true` | Power lines and gas pipelines as layers to switch on, in a city built by the Tampa recipe: overhead transmission lines on steel towers (OpenStreetMap, and HIFLD in the United States where it has none), overhead distribution lines on wooden poles, and underground cables and gas pipelines as lines, all as far as OpenStreetMap has them, which for the last three is seldom all of them. `cities/tampa/bake/utilities.py` says what each layer holds. |
 | `areas.geojson` | Named neighborhoods as polygons with a `name`. They label the map and mark where streets are lit and built up. `bake.json` → `"dense"` can limit that to some of them. Without the file, the 2.5 km about the centre is one area named after the city. |
 
 A place with an official 3D model or LiDAR can have its own recipe instead, as `cities/<id>/bake.sh`; Boston's is the example.
@@ -172,7 +173,7 @@ six in the last steps of its bake; copy and adapt its scripts.
 | Layer | Files | What the engine does | Boston's script |
 |---|---|---|---|
 | Building records | `r/meta.json`, `r/<tx>_<ty>.json.gz` | Shows the record on a building's card | `cities/boston/bake/records.py` |
-| Overlays | `o/meta.json`, `o/<id>.json.gz` | Adds a layer for each: lines and dots drawn over the city | `cities/boston/bake/overlays.py` |
+| Overlays | `o/meta.json`, `o/<id>.json.gz` | Adds a layer for each: lines and dots drawn over the city, or towers or poles with their conductors for one that names its `support` | `cities/boston/bake/overlays.py`, `cities/tampa/bake/utilities.py` |
 | Maps of the past | `past/maps.json` | Lists them in the time panel and relays their tiles from their makers | `cities/boston/bake/pastmaps.py` |
 | The city to come | `future/meta.json`, `future/mesh.bin.gz` | Shows approved and rising buildings from a switch in the time panel | `cities/boston/bake/future.py` |
 | Tours | `tours/tours.json` | Lists them in the places panel; flies stop to stop with text, picture and narration | `cities/boston/bake/tours.py` (needs a free key) |

@@ -13,6 +13,8 @@
 #                Left out, it comes from the open Terrarium tiles alone, which in places hold roofs and not ground
 #   "bridges"    optional: how high the decks of the place's great bridges run, and their towers and cables
 #                (bake/bake.py says how each is written; cities/san-francisco/bake.json is an example)
+#   "utilities"  optional, true: power lines and gas pipelines as layers to switch on, from the extract and, for
+#                transmission lines, from HIFLD (the United States only). bake/utilities.py says what each layer holds
 # Every step keeps what it made under .geo/<CITY>/ and is skipped when that is there; remove a file to make it again.
 # The extract is kept in .geo/osm/ under its own name, so places in one state share one download.
 set -e
@@ -48,4 +50,6 @@ get "$OSM" "$PBF"
 # no transit lines yet (bake.json "gtfs" and a download here would add them): this writes the empty list the page expects
 "$PY" tools/bake/shapes.py "$G" "$OUT"
 "$PY" tools/bake/codec.py "$OUT"
+# power lines and gas pipelines where bake.json asks for them: layers of their own beside the tiles, which they do not change
+[ "$(cfg utilities)" != True ] || "$PY" "$B/utilities.py" "$PBF" "$G" "$OUT"
 echo "$CITY baked into $OUT"

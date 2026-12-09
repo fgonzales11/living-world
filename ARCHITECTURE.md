@@ -59,7 +59,10 @@ Metal drivers and cost a factor of ten. Normals come from screen-space derivativ
 
 **Overlays.** A city may also bake lines and dots that are neither buildings nor feeds (an old shoreline, a flood line, power
 lines): `o/meta.json` and one `o/<id>.json` each. Every one becomes a layer, off until switched on, drawn over the city
-(`web/src/live/overlays.ts`). Boston's are made by `cities/boston/bake/overlays.py`.
+(`web/src/live/overlays.ts`). Boston's are made by `cities/boston/bake/overlays.py`; a city of the Tampa recipe may ask for power lines and
+gas pipelines (`cities/tampa/bake/utilities.py`). An overlay that names what carries it (`"support": "tower"` or `"pole"`) is an
+overhead line and is built, not drawn flat: a steel lattice tower or a wooden pole at each of its points and silver conductors
+hanging between them, lit and hazed like the city, in full only where a tower or pole is large enough to see (`web/src/live/strung.ts`).
 
 **Wikipedia.** A record may name a Wikidata item (`wk`), and `r/wiki.json` lists the ones the records name. For those and no others
 the server fetches an article's opening words and its picture's credit (`/city/wiki/<id>.json`) or the picture (`/city/wiki/<id>.jpg`)
