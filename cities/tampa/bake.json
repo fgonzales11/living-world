@@ -1,0 +1,6 @@
+{
+  "osm": "https://download.geofabrik.de/north-america/us/florida/florida-latest.osm.pbf",
+  "buildings": { "db": "data/buildings.duckdb", "table": "buildings_tampa_bay" },
+  "ground": 1.6,
+  "fresh": ["Spring"]
+}

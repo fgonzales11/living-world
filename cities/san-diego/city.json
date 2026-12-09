@@ -1,0 +1,67 @@
+{
+  "v": 1,
+  "id": "san-diego",
+  "name": "San Diego",
+  "title": "Spatial Intelligence",
+  "region": "San Diego",
+  "description": "A spatial digital twin of San Diego.",
+  "tz": "America/Los_Angeles",
+  "center": { "lat": 32.7157, "lon": -117.1611 },
+  "bounds": { "south": 32.53, "west": -117.34, "north": 33.115, "east": -116.545 },
+  "air": { "lat": 32.73, "lon": -117.19, "nm": 45 },
+  "airport": {
+    "icao": "KSAN", "iata": "SAN", "name": "San Diego", "lat": 32.7336, "lon": -117.19, "groundM": 5, "geoidM": -35,
+    "runways": [
+      ["09", 32.737129, -117.204371, "27", 32.730004, -117.17499]
+    ]
+  },
+  "view": {
+    "open": { "x": -270, "z": 300, "dist": 4800, "az": 60, "tilt": 26 },
+    "openPhone": { "x": -270, "z": 300, "dist": 6240, "az": 60, "tilt": 28 }
+  },
+  "places": [
+    ["Downtown San Diego", { "x": -270, "z": 0, "dist": 4200, "az": 60, "tilt": 34 }],
+    ["San Diego", { "x": -830, "z": -2690, "dist": 26000, "az": 0, "tilt": 44 }],
+    ["San Diego Bay", { "x": 1040, "z": 3960, "dist": 16000, "az": 20, "tilt": 40 }],
+    ["Whole region", { "x": 20490, "z": -11840, "dist": 168000, "az": 0, "tilt": 62 }],
+    ["Petco Park", { "x": 420, "z": 930, "dist": 2200, "az": 20, "tilt": 36 }],
+    ["Balboa Park", { "x": 1550, "z": -2040, "dist": 3600, "az": 20, "tilt": 36 }],
+    ["San Diego International", { "x": -3020, "z": -2010, "dist": 4600, "az": 20, "tilt": 36 }],
+    ["Coronado", { "x": -1680, "z": 3300, "dist": 5000, "az": 60, "tilt": 34 }],
+    ["Coronado Bridge", { "x": 760, "z": 2930, "dist": 4600, "az": 20, "tilt": 28 }],
+    ["Point Loma", { "x": -7490, "z": 3400, "dist": 7000, "az": 90, "tilt": 34 }],
+    ["Naval Base San Diego", { "x": 3670, "z": 4510, "dist": 4600, "az": 60, "tilt": 36 }],
+    ["Old Town", { "x": -3370, "z": -4250, "dist": 2600, "az": 20, "tilt": 36 }],
+    ["Mission Bay", { "x": -6460, "z": -6690, "dist": 7000, "az": 20, "tilt": 38 }],
+    ["Pacific Beach", { "x": -8800, "z": -8790, "dist": 4200, "az": 90, "tilt": 32 }],
+    ["La Jolla", { "x": -10580, "z": -14670, "dist": 4200, "az": 110, "tilt": 32 }],
+    ["UC San Diego", { "x": -6830, "z": -18230, "dist": 3600, "az": 20, "tilt": 36 }],
+    ["Torrey Pines", { "x": -8620, "z": -22660, "dist": 5000, "az": 90, "tilt": 34 }],
+    ["Del Mar", { "x": -9770, "z": -27040, "dist": 4200, "az": 90, "tilt": 34 }],
+    ["Snapdragon Stadium", { "x": 3670, "z": -7570, "dist": 2600, "az": 20, "tilt": 36 }],
+    ["Miramar", { "x": 1740, "z": -16930, "dist": 7000, "az": 20, "tilt": 38 }],
+    ["Chula Vista", { "x": 7210, "z": 8380, "dist": 5000, "az": 20, "tilt": 38 }],
+    ["Imperial Beach", { "x": 3380, "z": 15050, "dist": 5000, "az": 90, "tilt": 34 }],
+    ["San Ysidro", { "x": 12290, "z": 18820, "dist": 4200, "az": 0, "tilt": 36 }],
+    ["El Cajon", { "x": 18620, "z": -8770, "dist": 5000, "az": 20, "tilt": 38 }],
+    ["Poway", { "x": 11740, "z": -27400, "dist": 5000, "az": 20, "tilt": 38 }]
+  ],
+  "text": {
+    "picture": "Downtown San Diego and its bay as a 3D miniature",
+    "searchHint": "Try “Gaslamp Quarter”, “Coronado Bridge”, “La Jolla” or a flight.",
+    "buildingRest": "Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints). Height is estimated from the kind of building where none is recorded",
+    "form": "Buildings, streets, water and coast are OpenStreetMap and Overture Maps data. The ground is drawn level for now; colors, windows and trees are stylized.",
+    "credits": ["City form: © ", ["OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"], " and ", ["Overture Maps Foundation", "https://overturemaps.org/"], " (buildings, with Microsoft and Esri Community Maps footprints). Aircraft: ", ["adsb.fi", "https://adsb.fi/"], " and ", ["adsb.lol", "https://adsb.lol/"], " (ODbL). Weather: ", ["Open-Meteo", "https://open-meteo.com/"], " (CC BY 4.0). "],
+    "standing": "An independent experiment. Not affiliated with or endorsed by any data provider. Not for navigation, safety or travel decisions."
+  },
+  "sea": [32.4, -117.6, 33.2, -117.05],
+  "labels": {
+    "water": [
+      ["San Diego Bay", 2450, 6180, 40],
+      ["Pacific Ocean", -13960, -3800, 200],
+      ["Mission Bay", -6650, -7130, 14],
+      ["Glorietta Bay", -830, 4180, 6]
+    ]
+  },
+  "by": { "name": "Spatial Inc.", "url": "https://spatialintel.app" }
+}

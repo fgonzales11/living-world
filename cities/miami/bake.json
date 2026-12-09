@@ -1,0 +1,5 @@
+{
+  "osm": "https://download.geofabrik.de/north-america/us/florida/florida-latest.osm.pbf",
+  "buildings": { "db": "data/buildings.duckdb", "table": "buildings_miami", "fill": "osm" },
+  "ground": 1.6
+}

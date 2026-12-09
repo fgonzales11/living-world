@@ -1,0 +1,70 @@
+{
+  "v": 1,
+  "id": "san-francisco",
+  "name": "San Francisco & Santa Cruz",
+  "title": "Spatial Intelligence",
+  "region": "San Francisco and Santa Cruz",
+  "description": "A spatial digital twin of San Francisco and Santa Cruz.",
+  "tz": "America/Los_Angeles",
+  "center": { "lat": 37.7749, "lon": -122.4194 },
+  "bounds": { "south": 36.9, "west": -122.62, "north": 37.93, "east": -121.85 },
+  "air": { "lat": 37.62, "lon": -122.38, "nm": 60 },
+  "airport": {
+    "icao": "KSFO", "iata": "SFO", "name": "San Francisco", "lat": 37.6198, "lon": -122.3748, "groundM": 4, "geoidM": -32,
+    "runways": [
+      ["10L", 37.628742, -122.39341, "28R", 37.613538, -122.35716],
+      ["10R", 37.626298, -122.393124, "28L", 37.61172, -122.358367],
+      ["1L", 37.607898, -122.38295, "19R", 37.626476, -122.37063],
+      ["1R", 37.606333, -122.381061, "19L", 37.627346, -122.367124]
+    ]
+  },
+  "view": {
+    "open": { "x": 1710, "z": -1680, "dist": 4800, "az": 320, "tilt": 26 },
+    "openPhone": { "x": 1710, "z": -1680, "dist": 6240, "az": 320, "tilt": 28 }
+  },
+  "places": [
+    ["Downtown San Francisco", { "x": 1620, "z": -1790, "dist": 4200, "az": 320, "tilt": 34 }],
+    ["San Francisco", { "x": -1810, "z": 1100, "dist": 22000, "az": 0, "tilt": 44 }],
+    ["Whole region", { "x": 16250, "z": 39950, "dist": 286000, "az": 0, "tilt": 62 }],
+    ["Golden Gate Bridge", { "x": -5190, "z": -4990, "dist": 6000, "az": 60, "tilt": 28 }],
+    ["Bay Bridge", { "x": 4970, "z": -3340, "dist": 9000, "az": 20, "tilt": 30 }],
+    ["Alcatraz", { "x": -320, "z": -5750, "dist": 2600, "az": 200, "tilt": 34 }],
+    ["Fisherman’s Wharf", { "x": 150, "z": -3670, "dist": 2600, "az": 180, "tilt": 34 }],
+    ["Presidio", { "x": -4120, "z": -2660, "dist": 5000, "az": 20, "tilt": 36 }],
+    ["Golden Gate Park", { "x": -5890, "z": 610, "dist": 7000, "az": 0, "tilt": 38 }],
+    ["Mission District", { "x": 410, "z": 1660, "dist": 3000, "az": 20, "tilt": 36 }],
+    ["Oracle Park", { "x": 2650, "z": -410, "dist": 2200, "az": 300, "tilt": 36 }],
+    ["Ocean Beach", { "x": -8040, "z": 1720, "dist": 5000, "az": 90, "tilt": 32 }],
+    ["Sausalito", { "x": -5810, "z": -9350, "dist": 3600, "az": 300, "tilt": 34 }],
+    ["San Francisco International", { "x": 3560, "z": 17050, "dist": 7000, "az": 20, "tilt": 36 }],
+    ["Oakland", { "x": 13060, "z": -3270, "dist": 4200, "az": 20, "tilt": 36 }],
+    ["Berkeley", { "x": 13690, "z": -10720, "dist": 4200, "az": 60, "tilt": 36 }],
+    ["San Mateo Bridge", { "x": 19330, "z": 20520, "dist": 16000, "az": 20, "tilt": 30 }],
+    ["Stanford", { "x": 22000, "z": 38560, "dist": 4200, "az": 20, "tilt": 36 }],
+    ["San Jose", { "x": 46730, "z": 48940, "dist": 4200, "az": 20, "tilt": 36 }],
+    ["Half Moon Bay", { "x": -1290, "z": 34550, "dist": 5000, "az": 90, "tilt": 34 }],
+    ["Santa Cruz", { "x": 34570, "z": 88880, "dist": 4200, "az": 0, "tilt": 34 }],
+    ["Santa Cruz Wharf and Boardwalk", { "x": 35190, "z": 90340, "dist": 2600, "az": 0, "tilt": 32 }],
+    ["UC Santa Cruz", { "x": 31750, "z": 86450, "dist": 3600, "az": 0, "tilt": 36 }]
+  ],
+  "text": {
+    "picture": "Downtown San Francisco and the bay as a 3D miniature",
+    "searchHint": "Try “Market Street”, “Golden Gate Bridge”, “Santa Cruz Wharf” or a flight.",
+    "buildingRest": "Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints), and OpenStreetMap alone where that table does not reach. Height is estimated from the kind of building where none is recorded",
+    "form": "Buildings, streets, water and coast are OpenStreetMap and Overture Maps data. The ground is drawn level for now; colors, windows and trees are stylized.",
+    "credits": ["City form: © ", ["OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"], " and ", ["Overture Maps Foundation", "https://overturemaps.org/"], " (buildings, with Microsoft and Esri Community Maps footprints). Aircraft: ", ["adsb.fi", "https://adsb.fi/"], " and ", ["adsb.lol", "https://adsb.lol/"], " (ODbL). Weather: ", ["Open-Meteo", "https://open-meteo.com/"], " (CC BY 4.0). "],
+    "standing": "An independent experiment. Not affiliated with or endorsed by any data provider. Not for navigation, safety or travel decisions."
+  },
+  "sea": [36.7, -122.9, 38.1, -121.8],
+  "labels": {
+    "water": [
+      ["San Francisco Bay", 11400, 8310, 120],
+      ["Pacific Ocean", -14150, 24960, 200],
+      ["Golden Gate", -7540, -4230, 24],
+      ["Richardson Bay", -5340, -10560, 12],
+      ["Monterey Bay", 38710, 94330, 80],
+      ["San Pablo Bay", -930, -16660, 30]
+    ]
+  },
+  "by": { "name": "Spatial Inc.", "url": "https://spatialintel.app" }
+}
