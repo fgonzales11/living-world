@@ -99,6 +99,10 @@ FROM base AS raleigh
 ENV CITY=raleigh
 COPY --from=build --chown=node:node /app/built/raleigh ./built/raleigh
 COPY --from=city /built/raleigh ./built/raleigh
+FROM base AS pittsburgh
+ENV CITY=pittsburgh
+COPY --from=build --chown=node:node /app/built/pittsburgh ./built/pittsburgh
+COPY --from=city /built/pittsburgh ./built/pittsburgh
 
 # every city in one image, CITY picking one when a container starts
 FROM base AS app

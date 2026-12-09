@@ -1,0 +1,7 @@
+{
+  "osm": "https://download.geofabrik.de/north-america/us/pennsylvania-latest.osm.pbf",
+  "buildings": { "db": "data/buildings.duckdb", "table": "buildings_pittsburgh" },
+  "elevation": "3dep",
+  "utilities": ["transmission"],
+  "ground": 3
+}

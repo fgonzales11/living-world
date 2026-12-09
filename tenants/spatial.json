@@ -10,6 +10,7 @@
     { "id": "san-diego", "port": 8791, "tiles": "data/san-diego", "data": "data/san-diego", "url": "https://spatialintel-san-diego.vercel.app/" },
     { "id": "houston", "port": 8792, "tiles": "data/houston", "data": "data/houston", "url": "https://spatialintel-houston.vercel.app/" },
     { "id": "austin", "port": 8793, "tiles": "data/austin", "data": "data/austin", "url": "https://spatialintel-austin.vercel.app/" },
-    { "id": "raleigh", "port": 8794, "tiles": "data/raleigh", "data": "data/raleigh", "url": "https://spatialintel-raleigh.vercel.app/" }
+    { "id": "raleigh", "port": 8794, "tiles": "data/raleigh", "data": "data/raleigh", "url": "https://spatialintel-raleigh.vercel.app/" },
+    { "id": "pittsburgh", "port": 8795, "tiles": "data/pittsburgh", "data": "data/pittsburgh", "url": "https://spatialintel-pittsburgh.vercel.app/" }
   ]
 }
