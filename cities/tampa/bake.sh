@@ -1,14 +1,16 @@
 #!/bin/sh
-# Tampa Bay's own recipe: OpenStreetMap and a table of building footprints, and nothing else for now.
+# Tampa Bay's own recipe: OpenStreetMap, a table of building footprints, and open elevation data for the ground.
 # Other places built the same way run this file from a bake.sh of their own (see cities/miami/bake.sh).
 # Run through `CITY=tampa npm run bake` (tools/bake.sh), which sets CITY, ROOT, G (downloads) and OUT (tiles) and puts tools/bake on PYTHONPATH.
 # Needs: uv (or python3.12 + pip), curl, ~2 GB disk, ~12 GB RAM, ~15 min.
-# cities/<CITY>/bake.json names both sources:
+# cities/<CITY>/bake.json names the sources:
 #   "osm"        an OpenStreetMap extract that covers the place (download.geofabrik.de lists them)
 #   "buildings"  { "db", "table" }: a DuckDB database and the table in it that holds the place's footprints
 #                (data/load_building_footprints.sql fills one table a region from Overture Maps).
 #                "tables": [..] in place of "table" joins several; "fill": "osm" draws OpenStreetMap's own
 #                buildings wherever the frame reaches past what the tables cover
+#   "elevation"  "3dep" takes the ground's height from the USGS 3D Elevation Program (the United States only).
+#                Left out, it comes from the open Terrarium tiles alone, which in places hold roofs and not ground
 # Every step keeps what it made under .geo/<CITY>/ and is skipped when that is there; remove a file to make it again.
 # The extract is kept in .geo/osm/ under its own name, so places in one state share one download.
 set -e
@@ -34,8 +36,11 @@ get "$OSM" "$PBF"
 [ -s "$C/areas.geojson" ] || [ -s "$G/osm/areas.geojson" ] || "$PY" "$B/areas.py" "$G/osm/admin.pkl" "$G/osm/ocean.pkl" "$G/osm/areas.geojson"
 # footprints, from the table or tables
 [ -s "$G/buildings/building.parquet" ] || "$PY" "$B/buildings.py" "$DB" "$TABLE" "$G/buildings"
-# The ground is level for now. Open elevation tiles would be a third source; this line adds them, and bake.py uses the raster when it is there:
-# [ -s "$G/ras/dtm10f.npy" ] || "$PY" tools/bake/fill_dtm.py "$G/ras"
+# the ground's height, 10 m a cell: from the USGS where bake.json says so, and from open elevation tiles (Terrarium on
+# AWS, as the worldwide bake takes it) for whatever that leaves empty, or for all of it.
+# Without this raster bake.py draws the ground level, at bake.json "ground" metres.
+[ "$(cfg elevation)" != 3dep ] || [ -s "$G/ras/dtm10.npy" ] || [ -s "$G/ras/dtm10f.npy" ] || "$PY" "$B/usgs_dem.py" "$G/ras"
+[ -s "$G/ras/dtm10f.npy" ] || "$PY" tools/bake/fill_dtm.py "$G/ras"
 "$PY" "$B/bake.py" "$G" "$OUT"
 "$PY" "$B/shore.py" "$G" "$OUT"
 # no transit lines yet (bake.json "gtfs" and a download here would add them): this writes the empty list the page expects

@@ -1,11 +1,12 @@
-"""Bake a place (Tampa Bay first) into quantized binary tiles for the renderer, from two things only: OpenStreetMap and a table of
-building footprints. This is the worldwide bake (tools/bake/bake.py), and differs from it in these things only:
+"""Bake a place (Tampa Bay first) into quantized binary tiles for the renderer, from OpenStreetMap, a table of building
+footprints and a raster of the ground's height. This is the worldwide bake (tools/bake/bake.py), and differs from it in these things only:
 
   the sea        OpenStreetMap's coastline (coast.py), where the worldwide bake reads Overture's ocean
   buildings      the footprint tables (buildings.py), where the worldwide bake clips Overture itself; and, when
                  bake.json says "fill": "osm", OpenStreetMap's buildings wherever the tables do not reach
-  the ground     level, at bake.json "ground" metres, unless ras/dtm10f.npy is there (tools/bake/fill_dtm.py makes it)
-  water          anything joined to the sea through other water lies at sea level, as level ground requires
+  the ground     from ras/dtm10f.npy (usgs_dem.py and tools/bake/fill_dtm.py make it), as in the worldwide bake; level, at bake.json
+                 "ground" metres, when that raster is not there
+  water          on level ground, anything joined to the sea through other water lies at sea level
   bridges        a long deck is cut into lengths, a tile of open sea is made when one crosses it, and from far off a
                  deck is drawn as ground and not as paint on it: without these the bay's bridges are not there
   heights        a footprint with no height and no kind takes what footprints of its size here record

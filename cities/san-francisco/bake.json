@@ -1,5 +1,6 @@
 {
   "osm": "https://download.geofabrik.de/north-america/us/california/california-latest.osm.pbf",
   "buildings": { "db": "data/buildings.duckdb", "tables": ["buildings_san_francisco", "buildings_santa_cruz"], "fill": "osm" },
+  "elevation": "3dep",
   "ground": 3
 }

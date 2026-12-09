@@ -56,11 +56,11 @@
     "picture": "Downtown Tampa and the bay as a 3D miniature",
     "searchHint": "Try “Ybor City”, “Bayshore Boulevard”, “Sunshine Skyway” or a flight.",
     "buildingRest": "Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints). Height is estimated from the kind of building where none is recorded",
-    "form": "Buildings, streets, water and coast are OpenStreetMap and Overture Maps data. The ground is drawn level for now; colors, windows and trees are stylized.",
+    "form": "Buildings, streets, water and coast are OpenStreetMap and Overture Maps data, and the ground’s height is from the USGS 3D Elevation Program. Colors, windows and trees are stylized.",
     "credits": [
       "City form: © ", ["OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"],
       " and ", ["Overture Maps Foundation", "https://overturemaps.org/"],
-      " (buildings, with Microsoft and Esri Community Maps footprints). Aircraft: ", ["adsb.fi", "https://adsb.fi/"], " and ",
+      " (buildings, with Microsoft and Esri Community Maps footprints); elevation from the ", ["USGS 3D Elevation Program", "https://www.usgs.gov/3d-elevation-program"], ", with gaps filled from ", ["Terrain Tiles on AWS", "https://registry.opendata.aws/terrain-tiles/"], ". Aircraft: ", ["adsb.fi", "https://adsb.fi/"], " and ",
       ["adsb.lol", "https://adsb.lol/"], " (ODbL). Weather: ", ["Open-Meteo", "https://open-meteo.com/"], " (CC BY 4.0). "
     ],
     "standing": "An independent experiment. Not affiliated with or endorsed by any data provider. Not for navigation, safety or travel decisions."

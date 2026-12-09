@@ -116,8 +116,8 @@ default aircraft feed is for personal, non-commercial use.
 ### Several cities together: a tenant
 
 A tenant is a named set of cities whose pages offer each other, as a choice under the title. `tenants/spatial.json` lists Boston,
-Tampa Bay, Miami, San Francisco with Santa Cruz, and San Diego. The last four are built from OpenStreetMap and tables of building
-footprints alone (`cities/tampa/bake.sh` is the recipe), each into a folder of its own:
+Tampa Bay, Miami, San Francisco with Santa Cruz, and San Diego. The last four are built from OpenStreetMap, tables of building
+footprints and open elevation data (`cities/tampa/bake.sh` is the recipe), each into a folder of its own:
 
 ```sh
 CITY=miami TILES_DIR=data/miami npm run bake     # once a city; likewise tampa, san-francisco and san-diego
