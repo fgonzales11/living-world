@@ -1,6 +1,8 @@
 """Power lines and gas pipelines, baked as switchable layers beside the tiles: the overlays the engine draws (web/src/live/overlays.ts).
-  utilities.py <PBF> <G> <OUT>     keeps what it read in <G>/utilities, writes <OUT>/o/meta.json and <OUT>/o/<id>.json.gz
-A city asks for this step with "utilities": true in its bake.json. The layers, each left out where the sources hold nothing:
+  utilities.py <PBF> <G> <OUT> [<layers>]     keeps what it read in <G>/utilities, writes <OUT>/o/meta.json and <OUT>/o/<id>.json.gz
+A city asks for this step with "utilities" in its bake.json: true for every layer, or a list of the ones it wants, such as
+["transmission"]. Layers that another step baked into <OUT>/o (Boston's own overlays) are kept as they are and listed first.
+The layers, each left out where the sources hold nothing:
   gas           gas pipelines that are not marked as above the ground      OpenStreetMap (man_made=pipeline, substance gas)
   cables        underground power cables                                   OpenStreetMap (power=cable); HIFLD lines typed underground
   distribution  overhead distribution lines, the ones on poles             OpenStreetMap (power=minor_line, and power=line under 60 kV)
@@ -21,7 +23,10 @@ import numpy as np, osmium, shapely
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
 from geo import fwd, W, S, E, N, X0, N0, X1, N1
 
-PBF, G, OUT = sys.argv[1], sys.argv[2], sys.argv[3]; SRC = f'{G}/utilities'; os.makedirs(SRC, exist_ok=True); os.makedirs(f'{OUT}/o', exist_ok=True)
+PBF, G, OUT = sys.argv[1], sys.argv[2], sys.argv[3]; ALL = ('gas', 'cables', 'distribution', 'transmission')
+WANT = sys.argv[4].split(',') if len(sys.argv) > 4 and sys.argv[4] not in ('', 'True') else list(ALL)
+if set(WANT) - set(ALL): raise SystemExit(f'utilities: no layer {sorted(set(WANT) - set(ALL))}; the layers are {ALL}')
+SRC = f'{G}/utilities'; os.makedirs(SRC, exist_ok=True); os.makedirs(f'{OUT}/o', exist_ok=True)
 AREA = shapely.box(X0, N0, X1, N1); PAD = 0.015
 HIFLD = 'https://services1.arcgis.com/Hp6G80Pky0om7QvQ/arcgis/rest/services/Electric_Power_Transmission_Lines/FeatureServer/0'
 log = lambda *a: print(time.strftime('%H:%M:%S'), *a, flush=True)
@@ -87,12 +92,12 @@ def runs(ls, tol):
     parts = [x.simplify(tol) if tol else x for x in shapely.get_parts(cut) if x.geom_type == 'LineString' and x.length >= 8]
     return [[round(float(v), 1) for v in np.asarray(x.coords).ravel()] for x in parts], sum(x.length for x in parts) / 1000
 
-by = {k: [] for k in ('gas', 'cables', 'distribution', 'transmission')}   # (line in metres, height of what carries it)
+by = {k: [] for k in ALL}   # (line in metres, height of what carries it)
 for t, c in osm():
     k = kind(t)
-    if k: by[k].append((metres(c), tall(volts(t)) if k == 'transmission' else POLE))
+    if k in WANT: by[k].append((metres(c), tall(volts(t)) if k == 'transmission' else POLE))
 fed = []
-for a, paths in hifld():
+for a, paths in hifld() if {'cables', 'transmission'} & set(WANT) else []:
     v = a.get('VOLTAGE') or 0; h = tall(v * 1000 if v > 0 else 0)
     (by['cables'] if 'UNDERGROUND' in str(a.get('TYPE') or '').upper() else fed).extend((metres(p), h) for p in paths if len(p) >= 2)
 if fed:                                                                 # HIFLD's overhead lines, where OpenStreetMap has none
@@ -110,6 +115,7 @@ LAYERS = []
 for id, name, color, more, tol in (('gas', 'Gas pipelines', '#ff7f6e', {}, 1.5), ('cables', 'Underground power cables', '#fff0c2', {}, 1.5),
                                    ('distribution', 'Overhead distribution lines', '#b08a5e', {'group': 'Power lines', 'support': 'pole'}, 0),
                                    ('transmission', 'Overhead transmission lines', '#c8d0d6', {'group': 'Power lines', 'support': 'tower'}, 0)):
+    if id not in WANT: continue
     ln, hs, km = [], [], 0
     for h in sorted({h for _, h in by[id]}) if 'support' in more else [None]:
         a, b = runs([g for g, x in by[id] if h is None or x == h], tol); ln += a; hs += [h] * len(a); km += b
@@ -117,8 +123,10 @@ for id, name, color, more, tol in (('gas', 'Gas pipelines', '#ff7f6e', {}, 1.5),
     data = {'lines': ln, 'points': [], **({'h': hs} if 'support' in more else {})}
     body = gzip.compress(json.dumps(data, separators=(',', ':')).encode(), 9, mtime=0); open(f'{OUT}/o/{id}.json.gz', 'wb').write(body)
     LAYERS.append({'id': id, 'name': name, 'color': color, 'note': '', **more}); log(id, len(ln), 'lines,', sum(len(l) for l in ln) // 2, 'points,', round(km), 'km,', len(body) >> 10, 'kB')
-for f in os.listdir(f'{OUT}/o'):                                        # a layer that was baked before and is empty now
-    if f.endswith('.json.gz') and f[:-8] not in [l['id'] for l in LAYERS]: os.remove(f'{OUT}/o/{f}')
+for id in ALL:                                                          # a layer that was baked before and is empty or unwanted now
+    if id not in [l['id'] for l in LAYERS] and os.path.exists(f'{OUT}/o/{id}.json.gz'): os.remove(f'{OUT}/o/{id}.json.gz')
+try: LAYERS = [l for l in json.load(open(f'{OUT}/o/meta.json'))['overlays'] if l['id'] not in ALL] + LAYERS   # another step's layers stay
+except FileNotFoundError: pass
 
 H = hashlib.sha256()
 for l in LAYERS: H.update(open(f"{OUT}/o/{l['id']}.json.gz", 'rb').read())

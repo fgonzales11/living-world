@@ -76,6 +76,11 @@
         "Terrain Tiles on AWS",
         "https://registry.opendata.aws/terrain-tiles/"
       ],
+      ". Transmission lines: OpenStreetMap; the few it lacks are from ",
+      [
+        "HIFLD",
+        "https://hifld-geoplatform.hub.arcgis.com/"
+      ],
       ". Aircraft: ",
       [
         "adsb.fi",

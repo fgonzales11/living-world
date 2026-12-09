@@ -72,7 +72,7 @@
     "form": "City form is official and LiDAR survey data; colors, windows and trees are stylized.",
     "credits": [
       "City form: City of Boston Planning Department (PDDL), © ", ["OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"],
-      ", Overture Maps Foundation, City of Cambridge GIS, USGS 3DEP. Transit: MBTA and MassDOT. Aircraft: ", ["adsb.fi", "https://adsb.fi/"], " and ",
+      ", Overture Maps Foundation, City of Cambridge GIS, USGS 3DEP. Transmission lines: OpenStreetMap and HIFLD. Transit: MBTA and MassDOT. Aircraft: ", ["adsb.fi", "https://adsb.fi/"], " and ",
       ["adsb.lol", "https://adsb.lol/"], " (ODbL). Weather and water: NOAA, NWS, USGS, ", ["Open-Meteo", "https://open-meteo.com/"], " (CC BY 4.0), ",
       ["Iowa Environmental Mesonet", "https://mesonet.agron.iastate.edu/"], ", NERACOOS. Bikes: Bluebikes. Cities: Boston, Cambridge and Somerville open data. Science: ",
       ["iNaturalist", "https://www.inaturalist.org/"], ", WHOI Robots4Whales, CelesTrak, IODA, RIPE NCC, TransitMatters. "

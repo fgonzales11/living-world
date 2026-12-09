@@ -2,5 +2,6 @@
   "osm": "https://download.geofabrik.de/north-america/us/north-carolina-latest.osm.pbf",
   "buildings": { "db": "data/buildings.duckdb", "table": "buildings_raleigh" },
   "elevation": "3dep",
+  "utilities": ["transmission"],
   "ground": 3
 }
