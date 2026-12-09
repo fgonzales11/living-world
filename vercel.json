@@ -9,7 +9,7 @@
     "web-san-francisco": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile#san-francisco" },
     "web-houston": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile#houston" },
     "web-austin": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile#austin" },
-    "web-raleigh": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile#raleigh" },
+    "web-clemson": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile#clemson" },
     "web-pittsburgh": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile#pittsburgh" }
   },
   "rewrites": [
@@ -19,7 +19,7 @@
     { "source": "/(.*)", "has": [{ "type": "host", "value": "spatialintel-san-francisco\\.vercel\\.app" }], "destination": { "service": "web-san-francisco" } },
     { "source": "/(.*)", "has": [{ "type": "host", "value": "spatialintel-houston\\.vercel\\.app" }], "destination": { "service": "web-houston" } },
     { "source": "/(.*)", "has": [{ "type": "host", "value": "spatialintel-austin\\.vercel\\.app" }], "destination": { "service": "web-austin" } },
-    { "source": "/(.*)", "has": [{ "type": "host", "value": "spatialintel-raleigh\\.vercel\\.app" }], "destination": { "service": "web-raleigh" } },
+    { "source": "/(.*)", "has": [{ "type": "host", "value": "spatialintel-clemson\\.vercel\\.app" }], "destination": { "service": "web-clemson" } },
     { "source": "/(.*)", "has": [{ "type": "host", "value": "spatialintel-pittsburgh\\.vercel\\.app" }], "destination": { "service": "web-pittsburgh" } },
     { "source": "/(.*)", "destination": { "service": "web" } }
   ],
@@ -129,10 +129,10 @@
         "failureThreshold": 4
       }
     },
-    "poller-raleigh": {
+    "poller-clemson": {
       "root": ".",
-      "entrypoint": "Dockerfile#raleigh",
-      "command": ["env", "CITY=raleigh", "node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
+      "entrypoint": "Dockerfile#clemson",
+      "command": ["env", "CITY=clemson", "node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
       "instances": { "sfo1": 1 },
       "resources": { "requests": { "memory": "1Gi" } },
       "terminationGracePeriodSeconds": 20,

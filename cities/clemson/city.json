@@ -1,0 +1,94 @@
+{
+  "v": 1,
+  "id": "clemson",
+  "name": "Clemson",
+  "title": "Spatial Intelligence",
+  "region": "Clemson and the lakes of the Upstate",
+  "description": "A spatial digital twin of Clemson and the lakes of the Upstate.",
+  "tz": "America/New_York",
+  "center": { "lat": 34.6808, "lon": -82.8364 },
+  "bounds": { "south": 34.42, "west": -83.13, "north": 34.95, "east": -82.5 },
+  "air": { "lat": 34.75, "lon": -82.65, "nm": 40 },
+  "airport": {
+    "icao": "KGSP",
+    "iata": "GSP",
+    "name": "Greenville-Spartanburg",
+    "lat": 34.8957,
+    "lon": -82.2189,
+    "groundM": 294,
+    "geoidM": -31,
+    "runways": [
+      ["04", 34.8829, -82.2286, "22", 34.908501, -82.209099]
+    ]
+  },
+  "view": {
+    "open": { "x": -280, "z": 120, "dist": 2600, "az": 285, "tilt": 26 },
+    "openPhone": { "x": -280, "z": 120, "dist": 3380, "az": 285, "tilt": 28 }
+  },
+  "places": [
+    ["Clemson University", { "x": -100, "z": 370, "dist": 3600, "az": 285, "tilt": 34 }],
+    ["Clemson", { "x": 1040, "z": -470, "dist": 16000, "az": 0, "tilt": 44 }],
+    ["Whole region", { "x": 1960, "z": -470, "dist": 118000, "az": 0, "tilt": 62 }],
+    ["Memorial Stadium (Death Valley)", { "x": -650, "z": 230, "dist": 1700, "az": 285, "tilt": 36 }],
+    ["Tillman Hall and Bowman Field", { "x": -50, "z": 20, "dist": 1500, "az": 200, "tilt": 36 }],
+    ["Littlejohn Coliseum and Doug Kingsmore Stadium", { "x": -1050, "z": 130, "dist": 1700, "az": 285, "tilt": 36 }],
+    ["Downtown Clemson", { "x": -20, "z": -410, "dist": 1800, "az": 20, "tilt": 36 }],
+    ["South Carolina Botanical Garden", { "x": 1240, "z": 920, "dist": 2600, "az": 20, "tilt": 36 }],
+    ["Walker Golf Course and Madren Center", { "x": -600, "z": 1640, "dist": 2600, "az": 285, "tilt": 36 }],
+    ["Clemson Experimental Forest and Lake Issaqueena", { "x": -2160, "z": -6720, "dist": 6000, "az": 0, "tilt": 40 }],
+    ["Oconee County Regional Airport", { "x": -4560, "z": 1020, "dist": 3000, "az": 20, "tilt": 36 }],
+    ["Seneca", { "x": -10660, "z": -630, "dist": 3600, "az": 20, "tilt": 36 }],
+    ["Walhalla", { "x": -20860, "z": -9320, "dist": 3600, "az": 20, "tilt": 36 }],
+    ["Westminster", { "x": -23840, "z": 1770, "dist": 3000, "az": 20, "tilt": 36 }],
+    ["Oconee Nuclear Station and Keowee Dam", { "x": -5370, "z": -12720, "dist": 4200, "az": 340, "tilt": 36 }],
+    ["Lake Keowee", { "x": -5880, "z": -16150, "dist": 16000, "az": 0, "tilt": 40 }],
+    ["Lake Hartwell", { "x": 1780, "z": 20480, "dist": 18000, "az": 0, "tilt": 40 }],
+    ["Pendleton", { "x": 4980, "z": 3330, "dist": 3000, "az": 20, "tilt": 36 }],
+    ["Central and Southern Wesleyan University", { "x": 5810, "z": -5040, "dist": 3600, "az": 20, "tilt": 36 }],
+    ["Pickens", { "x": 11860, "z": -22520, "dist": 3600, "az": 20, "tilt": 36 }],
+    ["Easley", { "x": 23340, "z": -16210, "dist": 4200, "az": 20, "tilt": 36 }],
+    ["Anderson", { "x": 17030, "z": 19290, "dist": 4200, "az": 20, "tilt": 36 }],
+    ["Anderson University", { "x": 18200, "z": 18440, "dist": 3000, "az": 20, "tilt": 36 }],
+    ["Anderson Regional Airport", { "x": 11620, "z": 20660, "dist": 4200, "az": 20, "tilt": 36 }]
+  ],
+  "text": {
+    "picture": "Clemson University and Lake Hartwell as a 3D miniature",
+    "searchHint": "Try “College Avenue”, “Memorial Stadium”, “Lake Keowee” or a flight.",
+    "buildingRest": "Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints). Height is estimated from the kind of building where none is recorded",
+    "form": "Buildings, streets and water are OpenStreetMap and Overture Maps data, and the ground’s height is from the USGS 3D Elevation Program. Colors, windows and trees are stylized.",
+    "credits": [
+      "City form: © ",
+      ["OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"],
+      " and ",
+      ["Overture Maps Foundation", "https://overturemaps.org/"],
+      " (buildings, with Microsoft and Esri Community Maps footprints); elevation from the ",
+      ["USGS 3D Elevation Program", "https://www.usgs.gov/3d-elevation-program"],
+      ", with gaps filled from ",
+      ["Terrain Tiles on AWS", "https://registry.opendata.aws/terrain-tiles/"],
+      ". Transmission lines: OpenStreetMap; the few it lacks are from ",
+      ["HIFLD", "https://hifld-geoplatform.hub.arcgis.com/"],
+      ". Aircraft: ",
+      ["adsb.fi", "https://adsb.fi/"],
+      " and ",
+      ["adsb.lol", "https://adsb.lol/"],
+      " (ODbL). Weather: ",
+      ["Open-Meteo", "https://open-meteo.com/"],
+      " (CC BY 4.0). "
+    ],
+    "standing": "An independent experiment. Not affiliated with or endorsed by any data provider. Not for navigation, safety or travel decisions."
+  },
+  "labels": {
+    "water": [
+      ["Lake Hartwell", 1780, 20480, 24],
+      ["Lake Hartwell", -1430, 1930, 8],
+      ["Lake Keowee", -5880, -16150, 24],
+      ["Lake Keowee", -7270, -6950, 8],
+      ["Lake Issaqueena", -2310, -6620, 4],
+      ["Broadway Lake", 22390, 25240, 5]
+    ]
+  },
+  "by": {
+    "name": "Spatial Inc.",
+    "url": "https://spatialintel.app"
+  }
+}

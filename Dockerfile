@@ -95,10 +95,10 @@ FROM base AS austin
 ENV CITY=austin
 COPY --from=build --chown=node:node /app/built/austin ./built/austin
 COPY --from=city /built/austin ./built/austin
-FROM base AS raleigh
-ENV CITY=raleigh
-COPY --from=build --chown=node:node /app/built/raleigh ./built/raleigh
-COPY --from=city /built/raleigh ./built/raleigh
+FROM base AS clemson
+ENV CITY=clemson
+COPY --from=build --chown=node:node /app/built/clemson ./built/clemson
+COPY --from=city /built/clemson ./built/clemson
 FROM base AS pittsburgh
 ENV CITY=pittsburgh
 COPY --from=build --chown=node:node /app/built/pittsburgh ./built/pittsburgh
