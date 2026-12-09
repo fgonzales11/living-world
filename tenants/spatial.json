@@ -3,10 +3,10 @@
   "id": "spatial",
   "name": "Spatial Inc.",
   "cities": [
-    { "id": "boston", "port": 8787 },
-    { "id": "tampa", "port": 8788, "tiles": "data/tampa", "data": "data/tampa" },
-    { "id": "miami", "port": 8789, "tiles": "data/miami", "data": "data/miami" },
-    { "id": "san-francisco", "port": 8790, "tiles": "data/san-francisco", "data": "data/san-francisco" },
-    { "id": "san-diego", "port": 8791, "tiles": "data/san-diego", "data": "data/san-diego" }
+    { "id": "boston", "port": 8787, "url": "https://spatialintel.vercel.app/" },
+    { "id": "tampa", "port": 8788, "tiles": "data/tampa", "data": "data/tampa", "url": "https://spatialintel-tampa.vercel.app/" },
+    { "id": "miami", "port": 8789, "tiles": "data/miami", "data": "data/miami", "url": "https://spatialintel-miami.vercel.app/" },
+    { "id": "san-francisco", "port": 8790, "tiles": "data/san-francisco", "data": "data/san-francisco", "url": "https://spatialintel-san-francisco.vercel.app/" },
+    { "id": "san-diego", "port": 8791, "tiles": "data/san-diego", "data": "data/san-diego", "url": "https://spatialintel-san-diego.vercel.app/" }
   ]
 }

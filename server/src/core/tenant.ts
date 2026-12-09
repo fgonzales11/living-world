@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
  *       { "id": "boston", "port": 8787 },
  *       { "id": "tampa", "port": 8788, "tiles": "data/tampa", "data": "data/tampa" } ] }
  *
- * `port` is where `npm run tenant` serves the city on this machine. `url` is its public address, and wins over the port
- * in the page when it is there. `tiles` and `data` are the city's TILES_DIR and DATA_DIR; left out, they are the
+ * `port` is where `npm run tenant` serves the city on this machine. `url` is its public address. A page served on its
+ * city's port here goes to the others' ports, and any other page to their addresses. `tiles` and `data` are the city's TILES_DIR and DATA_DIR; left out, they are the
  * engine's own (web/public and data), which only one city of a tenant can have.
  */
 export interface TenantCity { id: string; port?: number; url?: string; tiles?: string; data?: string }

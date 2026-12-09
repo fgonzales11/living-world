@@ -175,7 +175,9 @@ export class App {
     let t: { cities?: { id: string; name: string; port?: number; url?: string }[] } | null = null;
     try { const r = await fetch('/api/tenant'); t = r.ok ? await r.json() : null; } catch { /* a server that knows no tenants */ }
     const cs = (t?.cities ?? []).filter((c) => c.url || c.port); if (cs.length < 2 || !cs.some((c) => c.id === CITY.id)) return;
-    const at = (c: { port?: number; url?: string }) => c.url ?? `${location.protocol}//${location.hostname}:${c.port}/`;
+    // a page that is itself served on its city's port here (`npm run tenant`) goes to the others' ports; any other goes to their public addresses
+    const here = cs.find((c) => c.id === CITY.id)!, local = here.port !== undefined && location.port === String(here.port);
+    const at = (c: { port?: number; url?: string }) => (local && c.port) || !c.url ? `${location.protocol}//${location.hostname}:${c.port}/` : c.url;
     const sel = h('select', { 'aria-label': 'City', title: 'Go to another city', onchange: () => { const c = cs.find((x) => x.id === sel.value); if (c && c.id !== CITY.id) location.href = at(c); } }, ...cs.map((c) => h('option', { value: c.id }, c.name)));
     sel.value = CITY.id; addEventListener('pageshow', () => { sel.value = CITY.id; });
     this.root.querySelector('.mast h1')?.after(h('p', { class: 'cities' }, sel));

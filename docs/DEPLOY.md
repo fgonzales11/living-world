@@ -97,12 +97,20 @@ Viewers' streams end every 4 to 5 minutes, before Vercel's limit would cut them,
 
 ### More cities
 
-Every city is a project of its own from the same repository: the same steps, with `CITY=<id>` among its environment
-variables (and `TENANT=<id>` if its page should offer the others, with each city's `url` in `tenants/<id>.json`).
+Every further city is one more web service and one more poller in the same project, so all of them share its settings
+and its database and go out in one deployment. In [vercel.json](../vercel.json) each has:
+
+- a service `web-<id>` and a daemon `poller-<id>`, built from the same `Dockerfile`, whose `command` starts with
+  `env CITY=<id>`;
+- a rewrite that sends the city's own address to its service, above the last one (every other address is Boston's).
+
+Add the city's address to the project under **Settings → Domains**. Addresses are matched only in production: a preview
+has one address and shows Boston. To have each page offer the others, set `TENANT=<id>` among the project's environment
+variables and give each city its `url` in `tenants/<id>.json`.
 
 - **Tiles.** `CITY=<id> TILES_DIR=data/<id> tools/pack-city.sh` writes `release/living-<id>-city-<version>.tar` and pins it in
   `cities/<id>/tiles.env`. Publish the file, put the folder it is published in as `CITY_URL` there, and commit: the next
   build puts that city in the image. A city whose `CITY_URL` is empty is left out.
-- **Database.** The projects can share one Postgres database: every row carries its city. Tables made before that are
+- **Database.** The cities share one Postgres database: every row carries its city. Tables made before that are
   changed the first time a server of this version starts, and their rows are taken for Boston's. An older version of the
   server cannot use the tables after that.

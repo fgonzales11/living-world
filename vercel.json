@@ -2,13 +2,17 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["sfo1"],
   "services": {
-    "web": {
-      "root": ".",
-      "runtime": "container",
-      "entrypoint": "Dockerfile"
-    }
+    "web": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile" },
+    "web-miami": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile", "command": ["env", "CITY=miami", "node", "--import", "tsx", "server/src/main.ts"] },
+    "web-tampa": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile", "command": ["env", "CITY=tampa", "node", "--import", "tsx", "server/src/main.ts"] },
+    "web-san-diego": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile", "command": ["env", "CITY=san-diego", "node", "--import", "tsx", "server/src/main.ts"] },
+    "web-san-francisco": { "root": ".", "runtime": "container", "entrypoint": "Dockerfile", "command": ["env", "CITY=san-francisco", "node", "--import", "tsx", "server/src/main.ts"] }
   },
   "rewrites": [
+    { "source": "/(.*)", "has": [{ "type": "host", "value": "spatialintel-miami\\.vercel\\.app" }], "destination": { "service": "web-miami" } },
+    { "source": "/(.*)", "has": [{ "type": "host", "value": "spatialintel-tampa\\.vercel\\.app" }], "destination": { "service": "web-tampa" } },
+    { "source": "/(.*)", "has": [{ "type": "host", "value": "spatialintel-san-diego\\.vercel\\.app" }], "destination": { "service": "web-san-diego" } },
+    { "source": "/(.*)", "has": [{ "type": "host", "value": "spatialintel-san-francisco\\.vercel\\.app" }], "destination": { "service": "web-san-francisco" } },
     { "source": "/(.*)", "destination": { "service": "web" } }
   ],
   "daemons": {
@@ -16,6 +20,66 @@
       "root": ".",
       "entrypoint": "Dockerfile",
       "command": ["node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
+      "instances": { "sfo1": 1 },
+      "resources": { "requests": { "memory": "1Gi" } },
+      "terminationGracePeriodSeconds": 20,
+      "livenessProbe": {
+        "httpGet": { "port": 8787, "path": "/api/health" },
+        "initialDelaySeconds": 60,
+        "periodSeconds": 30,
+        "timeoutSeconds": 5,
+        "failureThreshold": 4
+      }
+    },
+    "poller-miami": {
+      "root": ".",
+      "entrypoint": "Dockerfile",
+      "command": ["env", "CITY=miami", "node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
+      "instances": { "sfo1": 1 },
+      "resources": { "requests": { "memory": "1Gi" } },
+      "terminationGracePeriodSeconds": 20,
+      "livenessProbe": {
+        "httpGet": { "port": 8787, "path": "/api/health" },
+        "initialDelaySeconds": 60,
+        "periodSeconds": 30,
+        "timeoutSeconds": 5,
+        "failureThreshold": 4
+      }
+    },
+    "poller-tampa": {
+      "root": ".",
+      "entrypoint": "Dockerfile",
+      "command": ["env", "CITY=tampa", "node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
+      "instances": { "sfo1": 1 },
+      "resources": { "requests": { "memory": "1Gi" } },
+      "terminationGracePeriodSeconds": 20,
+      "livenessProbe": {
+        "httpGet": { "port": 8787, "path": "/api/health" },
+        "initialDelaySeconds": 60,
+        "periodSeconds": 30,
+        "timeoutSeconds": 5,
+        "failureThreshold": 4
+      }
+    },
+    "poller-san-diego": {
+      "root": ".",
+      "entrypoint": "Dockerfile",
+      "command": ["env", "CITY=san-diego", "node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
+      "instances": { "sfo1": 1 },
+      "resources": { "requests": { "memory": "1Gi" } },
+      "terminationGracePeriodSeconds": 20,
+      "livenessProbe": {
+        "httpGet": { "port": 8787, "path": "/api/health" },
+        "initialDelaySeconds": 60,
+        "periodSeconds": 30,
+        "timeoutSeconds": 5,
+        "failureThreshold": 4
+      }
+    },
+    "poller-san-francisco": {
+      "root": ".",
+      "entrypoint": "Dockerfile",
+      "command": ["env", "CITY=san-francisco", "node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
       "instances": { "sfo1": 1 },
       "resources": { "requests": { "memory": "1Gi" } },
       "terminationGracePeriodSeconds": 20,
