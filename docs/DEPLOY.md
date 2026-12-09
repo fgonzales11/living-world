@@ -80,10 +80,13 @@ Vercel has no lasting disk and no always-on web server, so the app runs there in
   the poller's deltas about once a second; Vercel starts and stops it with traffic. Tiles and other public responses are kept by
   Vercel's CDN.
 
-Both are built from the root `Dockerfile` ([vercel.json](../vercel.json)). The image holds every city whose tiles are
-published (its `cities/<id>/tiles.env` names an address): a page and the tiles of each, under `/app/built/<id>/`. `CITY`
-picks one when a container starts, and Boston is shown when it is unset. (Compose builds pass `WITH_CITY=0`, as one city's
-tiles are mounted there.)
+Both are built from the root `Dockerfile` ([vercel.json](../vercel.json)), from the city's own stage in it,
+`Dockerfile#boston`: an image that starts as that city and holds its page and its tiles alone, under `/app/built/<id>/`.
+Built without a stage, the `Dockerfile` makes one image of every city whose tiles are published (its
+`cities/<id>/tiles.env` names an address), where `CITY` picks one when a container starts and Boston is shown when it
+is unset. Vercel builds an image for every service and every daemon, and a deployment's build may last 45 minutes: the
+image of every city, some gigabytes, was copied and uploaded sixteen times for eight cities and did not fit. (Compose
+builds pass `WITH_CITY=0`, as one city's tiles are mounted there.)
 Run either role locally with `node --import tsx server/src/main.ts --role=poller` (or `--role=web`) and `POSTGRES_URL` set.
 
 1. Connect a Postgres database to the project: **Storage → Supabase** (or Neon). It sets `POSTGRES_URL`.
@@ -100,9 +103,9 @@ Viewers' streams end every 4 to 5 minutes, before Vercel's limit would cut them,
 Every further city is one more web service and one more poller in the same project, so all of them share its settings
 and its database and go out in one deployment. In [vercel.json](../vercel.json) each has:
 
-- a service `web-<id>` whose `entrypoint` is `Dockerfile#<id>`, the city's stage at the end of the `Dockerfile` (a
-  service's `command` is not applied, so the stage sets its `CITY`), and a daemon `poller-<id>` whose `command` starts
-  with `env CITY=<id>`;
+- a service `web-<id>` and a daemon `poller-<id>` whose `entrypoint` is `Dockerfile#<id>`, the city's stage near the
+  end of the `Dockerfile`: three lines to add there for a new city. The stage sets `CITY` (a service's `command` is not
+  applied) and takes in that city's page and tiles only;
 - a rewrite that sends the city's own address to its service, above the last one (every other address is Boston's).
 
 Add the city's address to the project under **Settings → Domains**. Addresses are matched only in production: a preview
