@@ -113,6 +113,20 @@ A fork that only adds its own folder pulls engine updates without conflicts. The
 Each city keeps its own data terms: carry the OpenStreetMap attribution with the tiles and read the terms of your local feeds. The
 default aircraft feed is for personal, non-commercial use.
 
+### Several cities together: a tenant
+
+A tenant is a named set of cities whose pages offer each other, as a choice under the title. `tenants/spatial.json` lists Boston,
+Tampa Bay, Miami, San Francisco with Santa Cruz, and San Diego. The last four are built from OpenStreetMap and tables of building
+footprints alone (`cities/tampa/bake.sh` is the recipe), each into a folder of its own:
+
+```sh
+CITY=miami TILES_DIR=data/miami npm run bake     # once a city; likewise tampa, san-francisco and san-diego
+npm run tenant                                   # builds each city's page, then serves every city on its own port
+```
+
+Every city stays a site of its own, with its own tiles, history and address, so one of them can be moved or stopped without the
+others. The tenant file gives each a `port` for this machine and, once it is published, the `url` the others link to.
+
 
 - **Add your place to Living World.** Send a pull request or open an issue on
   [its list](https://github.com/RealMithrandir/living-world#add-a-city), and it joins the globe at

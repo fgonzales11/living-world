@@ -4,7 +4,9 @@ import { join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CITY, ENGINE } from '../shared/city.ts';
 const root = fileURLToPath(new URL('.', import.meta.url)), repo = join(root, '..');
-const cityDir = join(repo, 'cities', CITY.id), cityStatic = join(cityDir, 'static'), out = join(root, '../dist');
+const cityDir = join(repo, 'cities', CITY.id), cityStatic = join(cityDir, 'static');
+// the built page goes to dist, or to DIST_DIR when several cities are built side by side (npm run tenant)
+const out = process.env.DIST_DIR ? resolve(repo, process.env.DIST_DIR) : join(root, '../dist');
 const tiles = join(process.env.TILES_DIR ? resolve(repo, process.env.TILES_DIR) : join(root, 'public'), 'city');
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 // a plain horizon for a city that has not drawn its own skyline for the loading screen

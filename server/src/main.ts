@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createReadStream, readFileSync, statSync, type Stats } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
+import { extname, join, normalize, resolve } from 'node:path';
 import { brotliCompressSync, constants, gunzipSync, gzip, gzipSync } from 'node:zlib';
 import { promisify } from 'node:util';
 import type { Entity } from '../../shared/model.ts';
@@ -16,6 +16,7 @@ import { loadEnv } from './core/env.ts';
 import { cityHelper, loadAdapters, loadRegistry, loadRules, ROOT, tilesCity, tilesDir } from './core/load.ts';
 import type { AdapterContext } from './core/adapter.ts';
 import { CITY } from '../../shared/city.ts';
+import { readTenant, tenantView, type TenantView } from './core/tenant.ts';
 import { Runner } from './core/runtime.ts';
 import { Store } from './core/store.ts';
 import { userAgent } from './core/http.ts';
@@ -97,7 +98,11 @@ function send(req: IncomingMessage, res: ServerResponse, body: unknown, status =
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': cache, 'x-content-type-options': 'nosniff', ...(gz ? { 'content-encoding': 'gzip' } : {}) });
   res.end(gz ? gzipSync(s, { level: 5 }) : s);
 }
-const DIST = join(ROOT, 'dist'), PUB = join(tilesDir(), '..');
+// the built page: dist, or DIST_DIR when several cities are built side by side (npm run tenant)
+const DIST = resolve(ROOT, process.env.DIST_DIR ?? 'dist'), PUB = join(tilesDir(), '..');
+/** The set of cities this one belongs to, when TENANT names a file in tenants/: the page offers the others. */
+let TENANT: TenantView | null = null;
+if (process.env.TENANT) try { TENANT = tenantView(readTenant(process.env.TENANT), CITY.id); } catch (e) { console.error((e as Error).message); process.exit(1); }
 if (ROLE === 'web' && !tilesCity()) console.warn(`no city in ${tilesDir()}: the image was built without it (build with WITH_CITY=1)`);
 { const of = tilesCity(); if (of && of !== CITY.id) { console.error(`The tiles in ${tilesDir()} were baked for "${of}", and this is "${CITY.id}". Bake this city (npm run bake), or set TILES_DIR.`); process.exit(1); } }
 /** Files never change under a running server, so their stats (and brotli of small text) are cached. */
@@ -164,6 +169,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       const up = runners.filter((r) => r.health.state === 'ok').length;
       return send(req, res, { ok: up > 0, sources: { ok: up, total: runners.length }, entities: store.entities.size, events: store.events.size, viewers: streams.size, uptimeS: Math.round(process.uptime()), rssMb: Math.round(process.memoryUsage().rss / 1e6) });
     }
+    case '/api/tenant': return send(req, res, TENANT ?? { cities: [] }, 200, 'public, max-age=60');
     case '/api/sources': {
       return body(res, await cachedBody('sources', 10000, async () => {
         const past = new Map(((await db?.health()) ?? []).map((h) => [h.id, h]));
