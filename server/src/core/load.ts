@@ -9,8 +9,13 @@ import type { Rule } from '../intel/engine.ts';
 export const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 /** The folder that holds everything about the place being shown: cities/<CITY>/ */
 export const CITY_DIR = join(ROOT, 'cities', cityId());
-/** Where the baked tiles are: web/public/city, or the city/ folder under TILES_DIR. Read after the .env file is loaded. */
-export const tilesDir = () => join(process.env.TILES_DIR ? resolve(ROOT, process.env.TILES_DIR) : join(ROOT, 'web/public'), 'city');
+/**
+ * An image that holds several cities keeps each one under BUILT_DIR/<id>/: its page in dist/ and its tiles in city/.
+ * CITY then picks one of them when the server starts. This is that city's folder there, or null when BUILT_DIR is unset.
+ */
+export const builtDir = () => (process.env.BUILT_DIR ? join(resolve(ROOT, process.env.BUILT_DIR), cityId()) : null);
+/** Where the baked tiles are: the city/ folder under TILES_DIR, or the city's own in BUILT_DIR, or web/public/city. Read after the .env file is loaded. */
+export const tilesDir = () => join(process.env.TILES_DIR ? resolve(ROOT, process.env.TILES_DIR) : builtDir() ?? join(ROOT, 'web/public'), 'city');
 /** Tiles record the place they were baked for; ones baked before that was recorded are Boston's. */
 export function tilesCity(): string | undefined { try { return JSON.parse(readFileSync(join(tilesDir(), 'meta.json'), 'utf8')).city ?? 'boston'; } catch { return undefined; } }
 /** Feeds that work anywhere live with the engine; a city's own live in its folder. */

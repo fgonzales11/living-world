@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { createReadStream, readFileSync, statSync, type Stats } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync, type Stats } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { brotliCompressSync, constants, gunzipSync, gzip, gzipSync } from 'node:zlib';
@@ -13,7 +13,7 @@ import { Db, type History } from './core/db.ts';
 import { PgDb } from './core/pg.ts';
 import { Mirror, publish } from './core/relay.ts';
 import { loadEnv } from './core/env.ts';
-import { cityHelper, loadAdapters, loadRegistry, loadRules, ROOT, tilesCity, tilesDir } from './core/load.ts';
+import { builtDir, cityHelper, loadAdapters, loadRegistry, loadRules, ROOT, tilesCity, tilesDir } from './core/load.ts';
 import type { AdapterContext } from './core/adapter.ts';
 import { CITY } from '../../shared/city.ts';
 import { readTenant, tenantView, type TenantView } from './core/tenant.ts';
@@ -98,8 +98,13 @@ function send(req: IncomingMessage, res: ServerResponse, body: unknown, status =
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': cache, 'x-content-type-options': 'nosniff', ...(gz ? { 'content-encoding': 'gzip' } : {}) });
   res.end(gz ? gzipSync(s, { level: 5 }) : s);
 }
-// the built page: dist, or DIST_DIR when several cities are built side by side (npm run tenant)
-const DIST = resolve(ROOT, process.env.DIST_DIR ?? 'dist'), PUB = join(tilesDir(), '..');
+// the built page: dist, or DIST_DIR when several cities are built side by side (npm run tenant), or this city's own in an
+// image that holds several (BUILT_DIR)
+const BUILT = builtDir(), DIST = process.env.DIST_DIR ? resolve(ROOT, process.env.DIST_DIR) : BUILT ? join(BUILT, 'dist') : join(ROOT, 'dist'), PUB = join(tilesDir(), '..');
+if (BUILT && !process.env.DIST_DIR && ROLE !== 'poller' && !existsSync(join(DIST, 'index.html'))) {
+  const have = readdirSync(join(BUILT, '..')).filter((c) => existsSync(join(BUILT, '..', c, 'dist/index.html')));
+  console.error(`This image holds no page for "${CITY.id}". It holds: ${have.join(', ') || 'none'}. Set CITY to one of them.`); process.exit(1);
+}
 /** The set of cities this one belongs to, when TENANT names a file in tenants/: the page offers the others. */
 let TENANT: TenantView | null = null;
 if (process.env.TENANT) try { TENANT = tenantView(readTenant(process.env.TENANT), CITY.id); } catch (e) { console.error((e as Error).message); process.exit(1); }

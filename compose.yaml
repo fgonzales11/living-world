@@ -30,7 +30,7 @@ services:
     ports: ["127.0.0.1:8787:8787"]
     volumes:
       - data:/app/data
-      - ./web/public/city:/app/web/public/city:ro
+      - ./web/public/city:/app/built/${CITY:-boston}/city:ro
     read_only: true
     tmpfs: ["/tmp:size=32m"]
     cap_drop: [ALL]
