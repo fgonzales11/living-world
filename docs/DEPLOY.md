@@ -80,8 +80,10 @@ Vercel has no lasting disk and no always-on web server, so the app runs there in
   the poller's deltas about once a second; Vercel starts and stops it with traffic. Tiles and other public responses are kept by
   Vercel's CDN.
 
-Both are built from the root `Dockerfile` ([vercel.json](../vercel.json)), which downloads the city into the image (compose
-builds pass `WITH_CITY=0`, as the city is mounted there).
+Both are built from the root `Dockerfile` ([vercel.json](../vercel.json)). The image holds every city whose tiles are
+published (its `cities/<id>/tiles.env` names an address): a page and the tiles of each, under `/app/built/<id>/`. `CITY`
+picks one when a container starts, and Boston is shown when it is unset. (Compose builds pass `WITH_CITY=0`, as one city's
+tiles are mounted there.)
 Run either role locally with `node --import tsx server/src/main.ts --role=poller` (or `--role=web`) and `POSTGRES_URL` set.
 
 1. Connect a Postgres database to the project: **Storage → Supabase** (or Neon). It sets `POSTGRES_URL`.
@@ -92,3 +94,15 @@ Run either role locally with `node --import tsx server/src/main.ts --role=poller
 4. Deploy to production. Live data appears only there: preview deployments start no daemon.
 
 Viewers' streams end every 4 to 5 minutes, before Vercel's limit would cut them, and reconnect on their own.
+
+### More cities
+
+Every city is a project of its own from the same repository: the same steps, with `CITY=<id>` among its environment
+variables (and `TENANT=<id>` if its page should offer the others, with each city's `url` in `tenants/<id>.json`).
+
+- **Tiles.** `CITY=<id> TILES_DIR=data/<id> tools/pack-city.sh` writes `release/living-<id>-city-<version>.tar` and pins it in
+  `cities/<id>/tiles.env`. Publish the file, put the folder it is published in as `CITY_URL` there, and commit: the next
+  build puts that city in the image. A city whose `CITY_URL` is empty is left out.
+- **Database.** The projects can share one Postgres database: every row carries its city. Tables made before that are
+  changed the first time a server of this version starts, and their rows are taken for Boston's. An older version of the
+  server cannot use the tables after that.
