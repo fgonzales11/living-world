@@ -1,0 +1,110 @@
+{
+  "v": 1,
+  "id": "austin",
+  "name": "Austin",
+  "title": "Spatial Intelligence",
+  "region": "Austin",
+  "description": "A spatial digital twin of Austin.",
+  "tz": "America/Chicago",
+  "center": { "lat": 30.2672, "lon": -97.7431 },
+  "bounds": { "south": 30.03, "west": -98.08, "north": 30.7, "east": -97.48 },
+  "air": { "lat": 30.25, "lon": -97.7, "nm": 40 },
+  "airport": {
+    "icao": "KAUS",
+    "iata": "AUS",
+    "name": "Austin-Bergstrom",
+    "lat": 30.1975,
+    "lon": -97.662,
+    "groundM": 165,
+    "geoidM": -26,
+    "runways": [
+      ["18L", 30.2038, -97.657898, "36R", 30.1791, -97.657204],
+      ["18R", 30.2136, -97.679398, "36L", 30.179899, -97.678497]
+    ]
+  },
+  "view": {
+    "open": { "x": -180, "z": 350, "dist": 4600, "az": 0, "tilt": 26 },
+    "openPhone": { "x": -180, "z": 350, "dist": 5980, "az": 0, "tilt": 28 }
+  },
+  "places": [
+    ["Downtown Austin", { "x": 0, "z": 0, "dist": 4200, "az": 0, "tilt": 34 }],
+    ["Austin", { "x": 0, "z": -2530, "dist": 24000, "az": 0, "tilt": 44 }],
+    ["Whole region", { "x": -3550, "z": -10840, "dist": 125000, "az": 0, "tilt": 62 }],
+    ["Texas State Capitol", { "x": 260, "z": -830, "dist": 2200, "az": 0, "tilt": 34 }],
+    ["University of Texas", { "x": 870, "z": -1960, "dist": 3000, "az": 0, "tilt": 36 }],
+    ["Lady Bird Lake", { "x": -470, "z": 1130, "dist": 4200, "az": 0, "tilt": 34 }],
+    ["Zilker Park and Barton Springs", { "x": -2870, "z": 30, "dist": 3000, "az": 60, "tilt": 34 }],
+    ["South Congress", { "x": -660, "z": 2020, "dist": 3000, "az": 0, "tilt": 36 }],
+    ["Mueller", { "x": 3670, "z": -3410, "dist": 3000, "az": 20, "tilt": 36 }],
+    ["The Domain", { "x": 1650, "z": -14940, "dist": 3000, "az": 20, "tilt": 36 }],
+    ["Q2 Stadium", { "x": 2270, "z": -13360, "dist": 2200, "az": 20, "tilt": 36 }],
+    ["Mount Bonnell", { "x": -2930, "z": -5960, "dist": 3000, "az": 240, "tilt": 30 }],
+    ["Pennybacker Bridge", { "x": -5210, "z": -9360, "dist": 3000, "az": 300, "tilt": 30 }],
+    ["Lake Travis and Mansfield Dam", { "x": -15770, "z": -13830, "dist": 6000, "az": 300, "tilt": 34 }],
+    ["Lakeway", { "x": -23950, "z": -11170, "dist": 4200, "az": 20, "tilt": 36 }],
+    ["Austin-Bergstrom", { "x": 7380, "z": 7730, "dist": 6500, "az": 20, "tilt": 36 }],
+    ["Circuit of the Americas", { "x": 10320, "z": 14700, "dist": 3600, "az": 20, "tilt": 38 }],
+    ["Giga Texas", { "x": 12130, "z": 5120, "dist": 3600, "az": 20, "tilt": 36 }],
+    ["Round Rock", { "x": 6180, "z": -26730, "dist": 4200, "az": 20, "tilt": 36 }],
+    ["Georgetown", { "x": 6360, "z": -40990, "dist": 4200, "az": 20, "tilt": 36 }],
+    ["Cedar Park", { "x": -7430, "z": -26380, "dist": 4200, "az": 20, "tilt": 36 }],
+    ["Pflugerville", { "x": 11850, "z": -19090, "dist": 4200, "az": 20, "tilt": 36 }]
+  ],
+  "text": {
+    "picture": "Downtown Austin and Lady Bird Lake as a 3D miniature",
+    "searchHint": "Try “Congress Avenue”, “Zilker Park”, “Lake Travis” or a flight.",
+    "buildingRest": "Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints). Height is estimated from the kind of building where none is recorded",
+    "form": "Buildings, streets and water are OpenStreetMap and Overture Maps data, and the ground’s height is from the USGS 3D Elevation Program. Colors, windows and trees are stylized.",
+    "credits": [
+      "City form: © ",
+      [
+        "OpenStreetMap contributors",
+        "https://www.openstreetmap.org/copyright"
+      ],
+      " and ",
+      [
+        "Overture Maps Foundation",
+        "https://overturemaps.org/"
+      ],
+      " (buildings, with Microsoft and Esri Community Maps footprints); elevation from the ",
+      [
+        "USGS 3D Elevation Program",
+        "https://www.usgs.gov/3d-elevation-program"
+      ],
+      ", with gaps filled from ",
+      [
+        "Terrain Tiles on AWS",
+        "https://registry.opendata.aws/terrain-tiles/"
+      ],
+      ". Aircraft: ",
+      [
+        "adsb.fi",
+        "https://adsb.fi/"
+      ],
+      " and ",
+      [
+        "adsb.lol",
+        "https://adsb.lol/"
+      ],
+      " (ODbL). Weather: ",
+      [
+        "Open-Meteo",
+        "https://open-meteo.com/"
+      ],
+      " (CC BY 4.0). "
+    ],
+    "standing": "An independent experiment. Not affiliated with or endorsed by any data provider. Not for navigation, safety or travel decisions."
+  },
+  "labels": {
+    "water": [
+      ["Lady Bird Lake", 2030, 1960, 6],
+      ["Lake Austin", -5960, -7520, 8],
+      ["Lake Travis", -17980, -14720, 26],
+      ["Walter E. Long Lake", 13770, -2190, 10]
+    ]
+  },
+  "by": {
+    "name": "Spatial Inc.",
+    "url": "https://spatialintel.app"
+  }
+}

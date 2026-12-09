@@ -72,6 +72,12 @@ FROM app AS san-diego
 ENV CITY=san-diego
 FROM app AS san-francisco
 ENV CITY=san-francisco
+FROM app AS houston
+ENV CITY=houston
+FROM app AS austin
+ENV CITY=austin
+FROM app AS raleigh
+ENV CITY=raleigh
 
 # and the image itself, which is what a build without a target makes
 FROM app

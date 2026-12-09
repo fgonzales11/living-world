@@ -1,0 +1,126 @@
+{
+  "v": 1,
+  "id": "houston",
+  "name": "Houston",
+  "title": "Spatial Intelligence",
+  "region": "Houston and Galveston Bay",
+  "description": "A spatial digital twin of Houston and Galveston Bay.",
+  "tz": "America/Chicago",
+  "center": { "lat": 29.7604, "lon": -95.3698 },
+  "bounds": { "south": 29.25, "west": -95.83, "north": 30.2, "east": -94.7 },
+  "air": { "lat": 29.8, "lon": -95.3, "nm": 50 },
+  "airport": {
+    "icao": "KIAH",
+    "iata": "IAH",
+    "name": "George Bush Intercontinental",
+    "lat": 29.9844,
+    "lon": -95.3414,
+    "groundM": 29,
+    "geoidM": -27,
+    "runways": [
+      ["08L", 30.0072, -95.358803, "26R", 30.0072, -95.330399],
+      ["08R", 29.993401, -95.355003, "26L", 29.993401, -95.325302],
+      ["09", 29.9776, -95.334099, "27", 29.9776, -95.302498],
+      ["15L", 29.9879, -95.357903, "33R", 29.958799, -95.339996],
+      ["15R", 29.987801, -95.361397, "33L", 29.963499, -95.346497]
+    ]
+  },
+  "view": {
+    "open": { "x": 370, "z": 320, "dist": 4800, "az": 30, "tilt": 26 },
+    "openPhone": { "x": 370, "z": 320, "dist": 6240, "az": 30, "tilt": 28 }
+  },
+  "places": [
+    ["Downtown Houston", { "x": 200, "z": 170, "dist": 4200, "az": 30, "tilt": 34 }],
+    ["Houston", { "x": 0, "z": 0, "dist": 30000, "az": 0, "tilt": 44 }],
+    ["Whole region", { "x": 10140, "z": 3920, "dist": 190000, "az": 0, "tilt": 62 }],
+    ["Texas Medical Center", { "x": -2690, "z": 5820, "dist": 3000, "az": 20, "tilt": 36 }],
+    ["Hermann Park and the Museum District", { "x": -1950, "z": 4700, "dist": 3000, "az": 20, "tilt": 36 }],
+    ["Rice University", { "x": -3090, "z": 4770, "dist": 2600, "az": 20, "tilt": 36 }],
+    ["Uptown and the Galleria", { "x": -9010, "z": 2370, "dist": 3600, "az": 60, "tilt": 34 }],
+    ["Memorial Park", { "x": -6890, "z": -510, "dist": 4200, "az": 20, "tilt": 38 }],
+    ["NRG Stadium", { "x": -3960, "z": 8390, "dist": 2600, "az": 20, "tilt": 36 }],
+    ["Daikin Park", { "x": 1380, "z": 350, "dist": 2200, "az": 240, "tilt": 36 }],
+    ["Toyota Center", { "x": 740, "z": 1060, "dist": 2200, "az": 300, "tilt": 36 }],
+    ["University of Houston", { "x": 2670, "z": 4490, "dist": 3000, "az": 20, "tilt": 36 }],
+    ["Port of Houston, the Turning Basin", { "x": 7720, "z": 1370, "dist": 5000, "az": 20, "tilt": 34 }],
+    ["Houston Ship Channel", { "x": 21260, "z": 2820, "dist": 14000, "az": 0, "tilt": 36 }],
+    ["San Jacinto Monument", { "x": 27970, "z": 1160, "dist": 3000, "az": 200, "tilt": 32 }],
+    ["Fred Hartman Bridge", { "x": 34120, "z": 6250, "dist": 5000, "az": 40, "tilt": 28 }],
+    ["Bush Intercontinental", { "x": 2750, "z": -24830, "dist": 8000, "az": 20, "tilt": 36 }],
+    ["Hobby Airport", { "x": 8790, "z": 12750, "dist": 5000, "az": 20, "tilt": 36 }],
+    ["Johnson Space Center", { "x": 27060, "z": 22320, "dist": 3600, "az": 20, "tilt": 36 }],
+    ["Kemah Boardwalk", { "x": 33930, "z": 23690, "dist": 2600, "az": 250, "tilt": 32 }],
+    ["Galveston", { "x": 55330, "z": 50890, "dist": 6000, "az": 330, "tilt": 32 }],
+    ["Galveston Seawall", { "x": 56270, "z": 52620, "dist": 3600, "az": 330, "tilt": 30 }],
+    ["Sugar Land", { "x": -24420, "z": 18250, "dist": 4200, "az": 20, "tilt": 36 }],
+    ["Energy Corridor", { "x": -24410, "z": -2570, "dist": 4200, "az": 20, "tilt": 36 }],
+    ["The Woodlands", { "x": -8820, "z": -44520, "dist": 4200, "az": 20, "tilt": 36 }]
+  ],
+  "text": {
+    "picture": "Downtown Houston and Galveston Bay as a 3D miniature",
+    "searchHint": "Try “Main Street”, “Texas Medical Center”, “Galveston” or a flight.",
+    "buildingRest": "Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints). Height is estimated from the kind of building where none is recorded",
+    "form": "Buildings, streets and water are OpenStreetMap and Overture Maps data, and the ground’s height is from the USGS 3D Elevation Program. Colors, windows and trees are stylized.",
+    "credits": [
+      "City form: © ",
+      [
+        "OpenStreetMap contributors",
+        "https://www.openstreetmap.org/copyright"
+      ],
+      " and ",
+      [
+        "Overture Maps Foundation",
+        "https://overturemaps.org/"
+      ],
+      " (buildings, with Microsoft and Esri Community Maps footprints); elevation from the ",
+      [
+        "USGS 3D Elevation Program",
+        "https://www.usgs.gov/3d-elevation-program"
+      ],
+      ", with gaps filled from ",
+      [
+        "Terrain Tiles on AWS",
+        "https://registry.opendata.aws/terrain-tiles/"
+      ],
+      ". Aircraft: ",
+      [
+        "adsb.fi",
+        "https://adsb.fi/"
+      ],
+      " and ",
+      [
+        "adsb.lol",
+        "https://adsb.lol/"
+      ],
+      " (ODbL). Weather: ",
+      [
+        "Open-Meteo",
+        "https://open-meteo.com/"
+      ],
+      " (CC BY 4.0). "
+    ],
+    "standing": "An independent experiment. Not affiliated with or endorsed by any data provider. Not for navigation, safety or travel decisions."
+  },
+  "sea": [
+    28.9,
+    -95.45,
+    29.9,
+    -94.3
+  ],
+  "labels": {
+    "water": [
+      ["Galveston Bay", 42540, 26650, 110],
+      ["Trinity Bay", 58980, 6700, 50],
+      ["West Bay", 42540, 54910, 30],
+      ["Gulf of Mexico", 61400, 55250, 40],
+      ["Houston Ship Channel", 23190, 3590, 10],
+      ["Clear Lake", 29960, 22660, 10],
+      ["Lake Houston", 23190, -22130, 24],
+      ["Buffalo Bayou", -3400, -180, 5]
+    ]
+  },
+  "by": {
+    "name": "Spatial Inc.",
+    "url": "https://spatialintel.app"
+  }
+}
