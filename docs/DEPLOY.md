@@ -69,3 +69,52 @@ Point an A record at the server, open ports 80 and 443 (`sudo ufw allow 80,443/t
 
 Crashes restart by themselves, a stalled process is killed and restarted by its watchdog, sources back off and recover on their own, and slow
 sources are restored from disk so a restart neither blanks the city nor re-polls everyone.
+
+## On Vercel instead
+
+Vercel has no lasting disk and no always-on web server, so the app runs there in two parts that meet in Postgres:
+
+- **poller**, a [Vercel Daemon](https://vercel.com/docs/daemons) (public beta, production deployments only): polls the feeds, keeps
+  history and publishes the live city. One instance, always on.
+- **web**, a container service: serves the page, the city and the API. It loads the latest snapshot from Postgres and follows
+  the poller's deltas about once a second; Vercel starts and stops it with traffic. Tiles and other public responses are kept by
+  Vercel's CDN.
+
+Both are built from the root `Dockerfile` ([vercel.json](../vercel.json)), from the city's own stage in it,
+`Dockerfile#boston`: an image that starts as that city and holds its page and its tiles alone, under `/app/built/<id>/`.
+Built without a stage, the `Dockerfile` makes one image of every city whose tiles are published (its
+`cities/<id>/tiles.env` names an address), where `CITY` picks one when a container starts and Boston is shown when it
+is unset. Vercel builds an image for every service and every daemon, and a deployment's build may last 45 minutes: the
+image of every city, some gigabytes, was copied and uploaded sixteen times for eight cities and did not fit. (Compose
+builds pass `WITH_CITY=0`, as one city's tiles are mounted there.)
+Run either role locally with `node --import tsx server/src/main.ts --role=poller` (or `--role=web`) and `POSTGRES_URL` set.
+
+1. Connect a Postgres database to the project: **Storage → Supabase** (or Neon). It sets `POSTGRES_URL`.
+2. In **Settings → Environment Variables** (Production) add `PORT=8787` (the port both parts listen on), `ROLE=web` (the daemon's
+   command overrides it with `--role=poller`), and the feed keys from `.env.example` that you use. On Supabase's free plan (500 MB) also add `FRAME_HOURS=24`: 48 hours of frames take
+   about 200 MB.
+3. Leave **Build and Deployment** settings on automatic (no install, build or output overrides): the Dockerfile does all of it.
+4. Deploy to production. Live data appears only there: preview deployments start no daemon.
+
+Viewers' streams end every 4 to 5 minutes, before Vercel's limit would cut them, and reconnect on their own.
+
+### More cities
+
+Every further city is one more web service and one more poller in the same project, so all of them share its settings
+and its database and go out in one deployment. In [vercel.json](../vercel.json) each has:
+
+- a service `web-<id>` and a daemon `poller-<id>` whose `entrypoint` is `Dockerfile#<id>`, the city's stage near the
+  end of the `Dockerfile`: three lines to add there for a new city. The stage sets `CITY` (a service's `command` is not
+  applied) and takes in that city's page and tiles only;
+- a rewrite that sends the city's own address to its service, above the last one (every other address is Boston's).
+
+Add the city's address to the project under **Settings → Domains**. Addresses are matched only in production: a preview
+has one address and shows Boston. To have each page offer the others, set `TENANT=<id>` among the project's environment
+variables and give each city its `url` in `tenants/<id>.json`.
+
+- **Tiles.** `CITY=<id> TILES_DIR=data/<id> tools/pack-city.sh` writes `release/living-<id>-city-<version>.tar` and pins it in
+  `cities/<id>/tiles.env`. Publish the file, put the folder it is published in as `CITY_URL` there, and commit: the next
+  build puts that city in the image. A city whose `CITY_URL` is empty is left out.
+- **Database.** The cities share one Postgres database: every row carries its city. Tables made before that are
+  changed the first time a server of this version starts, and their rows are taken for Boston's. An older version of the
+  server cannot use the tables after that.

@@ -1,5 +1,5 @@
 import type { CityEvent, Entity, Observation } from '../../../shared/model.ts';
-import type { Db } from '../core/db.ts';
+import type { History } from '../core/db.ts';
 import type { Store } from '../core/store.ts';
 
 export interface Ctx {
@@ -19,7 +19,7 @@ export class Intelligence {
   private stats = new Map<string, { mean: number; v: number; n: number; at: number }>();
   private memory = new Map<string, number>();
   private written = new Map<string, string>();
-  constructor(private store: Store, private db: Db | null, private rules: Rule[] = []) { const m = db?.kvGet('intel:stats'); if (m) this.stats = new Map(m); const s = db?.kvGet('intel:seen'); if (s) this.memory = new Map(s); }
+  constructor(private store: Store, private db: History | null, private rules: Rule[] = []) { const m = db?.kvGet('intel:stats'); if (m) this.stats = new Map(m); const s = db?.kvGet('intel:seen'); if (s) this.memory = new Map(s); }
   tick(now = Date.now()) {
     const evs = [...this.store.events.values()], ens = [...this.store.entities.values()], mine = new Map<string, Observation>();
     const c: Ctx = {

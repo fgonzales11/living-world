@@ -113,6 +113,38 @@ A fork that only adds its own folder pulls engine updates without conflicts. The
 Each city keeps its own data terms: carry the OpenStreetMap attribution with the tiles and read the terms of your local feeds. The
 default aircraft feed is for personal, non-commercial use.
 
+### Several cities together: a tenant
+
+A tenant is a named set of cities whose pages offer each other, as a choice under the title. `tenants/spatial.json` lists Boston,
+Tampa Bay, Miami, San Francisco with Santa Cruz, San Diego, Houston, Austin, Clemson and Pittsburgh. All but Boston are built from OpenStreetMap,
+tables of building footprints and open elevation data (`cities/tampa/bake.sh` is the recipe), each into a folder of its own:
+
+```sh
+CITY=miami TILES_DIR=data/miami npm run bake     # once a city; likewise tampa, san-francisco, san-diego, houston, austin, clemson and pittsburgh
+npm run tenant                                   # builds each city's page, then serves every city on its own port
+```
+
+Every city stays a site of its own, with its own tiles, history and address, so one of them can be moved or stopped without the
+others. The tenant file gives each a `port` for this machine and, once it is published, the `url` the others link to.
+
+A city can also be written out as one HTML file that opens from disk with no server, to hand to someone or keep:
+
+```sh
+CITY=pittsburgh TILES_DIR=data/pittsburgh npm run export-html     # writes release/pittsburgh.html, about 136 MB
+CITY=british-columbia TILES_DIR=data/british-columbia npm run export-html     # release/british-columbia.html, about 468 MB
+CITY=toledo-cleveland-columbus TILES_DIR=data/toledo-cleveland-columbus ENC=16 npm run export-html     # release/toledo-cleveland-columbus.html, about 1.39 GB
+```
+
+`cities/british-columbia` was made for such a file and is in no tenant: Vancouver and the Lower Mainland, Victoria and the
+Gulf Islands, 116 by 126 km, baked by the same recipe from two OpenStreetMap extracts, since its frame lies across the border.
+`cities/toledo-cleveland-columbus` is another: northern and central Ohio from the Indiana line to the Pennsylvania line and from
+Lake Erie to south of Columbus, 370 by 275 km, too wide to bake in one piece, so it is baked in 16 chunks that `tools/bake/chunked.py` joins. `ENC=16` writes the file as UTF-16, which is
+a sixth smaller than base 85.
+
+The file holds the page and every tile, the tiles in Zstandard blocks that a small WebAssembly decoder unpacks as the map
+needs them. It shows the place itself (ground, buildings, water, names, baked layers such as transmission lines, the
+light of the hour) and nothing live: aircraft, weather, the activity list and history all come from the server.
+
 
 - **Add your place to Living World.** Send a pull request or open an issue on
   [its list](https://github.com/RealMithrandir/living-world#add-a-city), and it joins the globe at

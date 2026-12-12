@@ -10,6 +10,9 @@ _p = math.radians(LAT0)
 M_LAT = 111132.954 - 559.822 * math.cos(2 * _p) + 1.175 * math.cos(4 * _p)
 M_LON = 111412.84 * math.cos(_p) - 93.5 * math.cos(3 * _p) + 0.118 * math.cos(5 * _p)
 S, W, N, E = (CITY['bounds'][k] for k in ('south', 'west', 'north', 'east'))
+# A place too wide to bake in one piece is baked in chunks (tools/bake/chunked.py), each a frame of its own about the one centre:
+# BAKE_BOUNDS is that frame, as south,west,north,east in degrees.
+if os.environ.get('BAKE_BOUNDS'): S, W, N, E = (float(v) for v in os.environ['BAKE_BOUNDS'].split(','))
 TILE = 1000
 def fwd(lon, lat): return (np.asarray(lon) - LON0) * M_LON, (np.asarray(lat) - LAT0) * M_LAT
 def inv(x, n): return np.asarray(x) / M_LON + LON0, np.asarray(n) / M_LAT + LAT0

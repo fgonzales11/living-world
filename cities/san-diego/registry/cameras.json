@@ -1,0 +1,50 @@
+[
+ {
+  "id": "caltrans-cameras",
+  "name": "Caltrans road cameras",
+  "provider": "California Department of Transportation (Caltrans)",
+  "category": "cameras",
+  "docs": "https://cwwp2.dot.ca.gov/documentation/cctv/cctv.htm",
+  "endpoint": "https://cwwp2.dot.ca.gov/data/d11/cctv/image/{camera}/{camera}.jpg",
+  "dataType": "Still JPEGs at fixed public addresses (HEAD for freshness). HLS video from wzmedia.dot.ca.gov, played by the visitor's own browser",
+  "coverage": "State highways of San Diego County inside the city's bounds: 208 cameras of the inventory",
+  "auth": "none",
+  "pricing": "free",
+  "rateLimit": "none published; one HEAD request per camera every 10 min, six at a time",
+  "updateFrequency": "a new still every one to five minutes; video continuous where the camera sends it",
+  "observedLatency": "newest still one to two minutes old at the median",
+  "license": "Published by the State of California at no charge under Caltrans' Conditions of Use (https://dot.ca.gov/conditions-of-use); credit Caltrans",
+  "class": "live",
+  "status": "integrated",
+  "tested": {
+   "at": "2026-12-08",
+   "result": "208 of 208 cameras answered with a still under five minutes old, all asked in about four seconds. Of 14 video playlists tried across both California cities, 8 answered and 6 returned 404."
+  },
+  "limitations": "Where the cameras stand is an inventory taken 2026-10-11 (tools/camera-catalog.mjs); a camera added since is missing until the inventory is renewed. A camera whose newest still is over 2 h old is withheld. Video is not offered by every camera at every hour, and a browser that cannot play HLS shows the still, renewed each minute. Stills pass through this server's relay and are kept for a minute; video goes from Caltrans to the visitor directly. Caltrans may blank a camera during an incident.",
+  "adapter": "caltrans-cameras"
+ },
+ {
+  "id": "alertcalifornia-cameras",
+  "name": "ALERTCalifornia lookout cameras",
+  "provider": "ALERTCalifornia, UC San Diego",
+  "category": "cameras",
+  "docs": "https://cameras.alertcalifornia.org/",
+  "endpoint": "https://cameras.alertcalifornia.org/public-camera-data/{camera}/latest-frame.jpg",
+  "dataType": "The newest frame of each camera as a JPEG, at an address that redirects to the frame's own (HEAD for freshness)",
+  "coverage": "Ridges, peaks and rooftops of San Diego County inside the city's bounds: 34 cameras of the inventory",
+  "auth": "none",
+  "pricing": "free for non-commercial use",
+  "rateLimit": "none published; one HEAD request per camera every 10 min, six at a time",
+  "updateFrequency": "a new frame about every 15 seconds",
+  "observedLatency": "newest frame 16 s old at the median",
+  "license": "CC BY-NC-ND 4.0: credit ALERTCalifornia | UC San Diego, non-commercial use only, no altered copies. Commercial use needs a licence from UC San Diego",
+  "class": "live",
+  "status": "integrated",
+  "tested": {
+   "at": "2026-12-08",
+   "result": "24 of 34 cameras answered with a frame under two minutes old, all asked in under two seconds. The rest gave no frame and are not shown."
+  },
+  "limitations": "Where the cameras stand is an inventory taken 2026-10-16 (tools/camera-catalog.mjs). The cameras pan and zoom, so no direction is given. A camera whose newest frame is over 2 h old is withheld. Frames pass through this server's relay unaltered and are kept for 15 seconds. The licence does not cover commercial use.",
+  "adapter": "alertcalifornia-cameras"
+ }
+]

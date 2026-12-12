@@ -1,0 +1,68 @@
+{
+  "v": 1,
+  "id": "miami",
+  "name": "Miami",
+  "title": "Spatial Intelligence",
+  "region": "Miami",
+  "description": "A spatial digital twin of Miami.",
+  "tz": "America/New_York",
+  "center": { "lat": 25.7743, "lon": -80.1937 },
+  "bounds": { "south": 25.65, "west": -80.34, "north": 25.9, "east": -80.085 },
+  "air": { "lat": 25.8, "lon": -80.29, "nm": 40 },
+  "airport": {
+    "icao": "KMIA", "iata": "MIA", "name": "Miami", "lat": 25.796, "lon": -80.2898, "groundM": 2, "geoidM": -26,
+    "runways": [
+      ["08L", 25.802900314331055, -80.30149841308594, "26R", 25.804000854492188, -80.27539825439453],
+      ["08R", 25.80069923400879, -80.30139923095703, "26L", 25.802000045776367, -80.26950073242188],
+      ["09", 25.7861, -80.314796, "27", 25.787701, -80.275398],
+      ["12", 25.799299, -80.3023, "30", 25.7866, -80.277496]
+    ]
+  },
+  "view": {
+    "open": { "x": 370, "z": 250, "dist": 4600, "az": 300, "tilt": 26 },
+    "openPhone": { "x": 370, "z": 250, "dist": 5980, "az": 300, "tilt": 28 }
+  },
+  "places": [
+    ["Downtown Miami", { "x": 220, "z": 0, "dist": 4200, "az": 300, "tilt": 34 }],
+    ["Whole city", { "x": -1890, "z": -80, "dist": 78000, "az": 0, "tilt": 62 }],
+    ["Brickell", { "x": 120, "z": 1470, "dist": 3000, "az": 320, "tilt": 34 }],
+    ["PortMiami", { "x": 2580, "z": 30, "dist": 5200, "az": 330, "tilt": 32 }],
+    ["South Beach", { "x": 6090, "z": -520, "dist": 4200, "az": 270, "tilt": 32 }],
+    ["Miami Beach", { "x": 6790, "z": -4290, "dist": 6500, "az": 270, "tilt": 34 }],
+    ["MacArthur Causeway", { "x": 3180, "z": -350, "dist": 5000, "az": 0, "tilt": 30 }],
+    ["Venetian Islands", { "x": 3380, "z": -1790, "dist": 4200, "az": 0, "tilt": 34 }],
+    ["Julia Tuttle Causeway", { "x": 3380, "z": -3900, "dist": 5500, "az": 0, "tilt": 30 }],
+    ["Wynwood", { "x": -530, "z": -3290, "dist": 2600, "az": 20, "tilt": 36 }],
+    ["Little Havana", { "x": -2590, "z": 970, "dist": 3000, "az": 20, "tilt": 36 }],
+    ["loanDepot park", { "x": -2610, "z": -420, "dist": 2200, "az": 20, "tilt": 36 }],
+    ["Kaseya Center", { "x": 670, "z": -790, "dist": 2200, "az": 300, "tilt": 36 }],
+    ["Miami International", { "x": -9360, "z": -2290, "dist": 6500, "az": 20, "tilt": 36 }],
+    ["Coral Gables", { "x": -6990, "z": 2770, "dist": 4200, "az": 20, "tilt": 36 }],
+    ["University of Miami", { "x": -8560, "z": 5960, "dist": 3000, "az": 20, "tilt": 36 }],
+    ["Coconut Grove", { "x": -4780, "z": 5240, "dist": 3600, "az": 330, "tilt": 34 }],
+    ["Vizcaya", { "x": -1690, "z": 3310, "dist": 2200, "az": 300, "tilt": 34 }],
+    ["Virginia Key", { "x": 3780, "z": 3800, "dist": 5000, "az": 320, "tilt": 34 }],
+    ["Key Biscayne", { "x": 3080, "z": 9120, "dist": 5500, "az": 320, "tilt": 34 }],
+    ["Fisher Island", { "x": 5290, "z": 1420, "dist": 3000, "az": 300, "tilt": 34 }],
+    ["Hialeah", { "x": -8470, "z": -9230, "dist": 5000, "az": 20, "tilt": 38 }]
+  ],
+  "text": {
+    "picture": "Downtown Miami and Biscayne Bay as a 3D miniature",
+    "searchHint": "Try “Brickell”, “Ocean Drive”, “PortMiami” or a flight.",
+    "buildingRest": "Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints), and OpenStreetMap alone where that table does not reach. Height is estimated from the kind of building where none is recorded",
+    "form": "Buildings, streets, water and coast are OpenStreetMap and Overture Maps data, and the ground’s height is from the USGS 3D Elevation Program. Colors, windows and trees are stylized.",
+    "credits": ["City form: © ", ["OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"], " and ", ["Overture Maps Foundation", "https://overturemaps.org/"], " (buildings, with Microsoft and Esri Community Maps footprints); elevation from the ", ["USGS 3D Elevation Program", "https://www.usgs.gov/3d-elevation-program"], ", with gaps filled from ", ["Terrain Tiles on AWS", "https://registry.opendata.aws/terrain-tiles/"], ". Transmission lines: OpenStreetMap; the few it lacks are from ", ["HIFLD", "https://hifld-geoplatform.hub.arcgis.com/"], ". Aircraft: ", ["adsb.fi", "https://adsb.fi/"], " and ", ["adsb.lol", "https://adsb.lol/"], " (ODbL). Weather: ", ["Open-Meteo", "https://open-meteo.com/"], " (CC BY 4.0). "],
+    "standing": "An independent experiment. Not affiliated with or endorsed by any data provider. Not for navigation, safety or travel decisions."
+  },
+  "sea": [25.55, -80.35, 26.0, -79.9],
+  "labels": {
+    "water": [
+      ["Biscayne Bay", 1880, 2690, 60],
+      ["Atlantic Ocean", 9400, 480, 120],
+      ["Government Cut", 5790, 1140, 8],
+      ["Miami River", -2140, -520, 6],
+      ["Bear Cut", 3780, 5130, 10]
+    ]
+  },
+  "by": { "name": "Spatial Inc.", "url": "https://spatialintel.app" }
+}

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>PMTiles against Overture</title>
+<pre id="log"></pre>
+<script type="module">
+// Times reading Overture's PMTiles in a browser for the same box as wasm.html: every tile of each theme, 16 at a time. Results go to window.result.
+import { PMTiles } from 'https://cdn.jsdelivr.net/npm/pmtiles@4.3.0/+esm';
+const q = new URLSearchParams(location.search), [S, W, N, E] = (q.get('box') || '32.72545,-80.00161,32.83355,-79.87339').split(',').map(Number);
+const REL = q.get('release') || '2026-11-18.0', out = { box: [S, W, N, E], themes: {} };
+const lon2x = (lon, z) => Math.floor(((lon + 180) / 360) * 2 ** z), lat2y = (lat, z) => { const r = (lat * Math.PI) / 180; return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z); };
+const T = performance.now();
+await Promise.all(Object.entries({ buildings: 14, transportation: 14, base: 13, divisions: 12 }).map(async ([theme, z]) => {
+  const t = performance.now(), a = new PMTiles(`https://tiles.overturemaps.org/${REL}/${theme}.pmtiles`), jobs = [];
+  for (let x = lon2x(W, z); x <= lon2x(E, z); x++) for (let y = lat2y(N, z); y <= lat2y(S, z); y++) jobs.push([x, y]);
+  let bytes = 0, i = 0; await Promise.all(Array.from({ length: 16 }, async () => { while (i < jobs.length) { const [x, y] = jobs[i++]; const r = await a.getZxy(z, x, y); if (r) bytes += r.data.byteLength; } }));
+  out.themes[theme] = { tiles: jobs.length, mb: +(bytes / 1e6).toFixed(1), ms: Math.round(performance.now() - t) };
+}));
+out.totalMs = Math.round(performance.now() - T); document.getElementById('log').textContent = JSON.stringify(out, null, 1); window.result = out;
+</script>

@@ -1,0 +1,24 @@
+{
+  "osm": [
+    "https://download.geofabrik.de/north-america/us/ohio-latest.osm.pbf",
+    "https://download.geofabrik.de/north-america/us/pennsylvania-latest.osm.pbf",
+    "https://download.geofabrik.de/north-america/us/west-virginia-latest.osm.pbf",
+    "https://download.geofabrik.de/north-america/us/michigan-latest.osm.pbf"
+  ],
+  "osmBoxes": {
+    "ohio-latest.osm.pbf": [-84.83, 38.40, -80.51, 42.33],
+    "pennsylvania-latest.osm.pbf": [-80.53, 39.71, -74.68, 42.52],
+    "west-virginia-latest.osm.pbf": [-82.65, 37.20, -77.71, 40.64],
+    "michigan-latest.osm.pbf": [-90.42, 41.69, -82.12, 48.31]
+  },
+  "buildings": { "db": "data/buildings_oh.duckdb", "table": "buildings_pittsburgh_ohio" },
+  "elevation": "3dep",
+  "chunk": 96,
+  "region": true,
+  "mid": false,
+  "heightCell": 2,
+  "lake": { "name": "Lake Erie", "outline": "data/lake_erie.parquet", "level": 173.3 },
+  "skipAdminLevels": ["7"],
+  "utilities": ["transmission"],
+  "ground": 3
+}

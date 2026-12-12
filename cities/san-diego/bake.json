@@ -1,0 +1,17 @@
+{
+  "osm": "https://download.geofabrik.de/north-america/us/california/california-latest.osm.pbf",
+  "buildings": { "db": "data/buildings.duckdb", "table": "buildings_san_diego", "fill": "osm" },
+  "elevation": "3dep",
+  "utilities": ["transmission"],
+  "ground": 3,
+  "bridges": [
+    {
+      "name": "San Diego-Coronado Bridge",
+      "deck": [
+        [-117.14304, 32.6998, null], [-117.14484, 32.69832], [-117.15003, 32.69302, 62], [-117.15139, 32.69163, 64], [-117.15275, 32.69023, 62],
+        [-117.15472, 32.68823], [-117.15616, 32.68724], [-117.15814, 32.68664], [-117.16031, 32.68668], [-117.16213, 32.68728],
+        [-117.16453, 32.6889, null]
+      ]
+    }
+  ]
+}

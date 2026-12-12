@@ -142,6 +142,35 @@ export class Store {
     return Object.keys(d).length > 1 ? d : null;
   }
 
+  /**
+   * Takes a delta made by another process's store, for a server that mirrors a poller instead of polling (relay.ts).
+   * Applying the same delta twice changes nothing, so a mirror may replay deltas its snapshot already holds.
+   */
+  apply(d: Delta) {
+    for (const e of d.up ?? []) this.putEntity(e);
+    for (const p of d.patch ?? []) {
+      const was = this.entities.get(p.id); if (!was) continue;
+      const e: any = { ...was }; for (const [k, v] of Object.entries(p)) if (v === null) delete e[k]; else e[k] = v;
+      this.putEntity(e);
+    }
+    for (const id of d.del ?? []) this.dropEntity(id);
+    for (const e of d.ev ?? []) this.putEvent(e);
+    for (const id of d.evDel ?? []) this.dropEvent(id);
+    for (const r of d.env ?? []) this.setEnv(r);
+    for (const o of d.obs ?? []) this.putObservation({ ...o });
+    for (const id of d.obsDel ?? []) this.dropObservation(id);
+    for (const h of d.health ?? []) this.setHealth(h);
+  }
+  /** Becomes the whole state a snapshot describes: what it lacks is dropped, the rest applied. */
+  replace(s: Delta) {
+    const has = (l: { id: string }[] | undefined) => new Set((l ?? []).map((x) => x.id));
+    const ents = has(s.up), evs = has(s.ev), obs = has(s.obs);
+    for (const id of [...this.entities.keys()]) if (!ents.has(id)) this.dropEntity(id);
+    for (const id of [...this.events.keys()]) if (!evs.has(id)) this.dropEvent(id);
+    for (const id of [...this.observations.keys()]) if (!obs.has(id)) this.dropObservation(id);
+    this.apply(s);
+  }
+
   onDelta(fn: Listener) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   flush() { const d = this.drain(); if (d) for (const l of this.listeners) l(d); }
 

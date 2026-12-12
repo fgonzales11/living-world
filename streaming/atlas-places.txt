@@ -1,0 +1,20 @@
+san-francisco|San Francisco & Santa Cruz|37.3745|-122.2247|52.30368|San Francisco & Santa Cruz (65 miles across)
+los-angeles|Los Angeles|34.0522|-118.2437|16.09344|Los Angeles
+san-diego|San Diego|32.7157|-117.1611|16.09344|San Diego
+tampa-bay|Tampa Bay|27.9506|-82.4572|16.09344|Tampa Bay
+miami|Miami|25.7743|-80.1937|16.09344|Miami
+columbus-ohio|Columbus, Ohio|39.9612|-82.9988|16.09344|Ohio (Columbus)
+pittsburgh|Pittsburgh|40.4406|-79.9959|16.09344|Pittsburgh
+boston|Boston|42.3554|-71.0605|16.09344|Boston
+new-york|New York|40.7128|-74.0060|16.09344|New York
+san-juan|San Juan, Puerto Rico|18.4655|-66.1057|16.09344|Puerto Rico (San Juan)
+orange-county|Orange County|33.7455|-117.8677|16.09344|Orange County (Santa Ana)
+sacramento|Sacramento|38.5816|-121.4944|16.09344|Sacramento
+las-vegas|Las Vegas|36.1699|-115.1398|16.09344|Las Vegas
+houston|Houston|29.7604|-95.3698|16.09344|Houston
+dallas|Dallas|32.7767|-96.7970|16.09344|Dallas
+san-antonio|San Antonio|29.4241|-98.4936|16.09344|San Antonio
+green-bay|Green Bay|44.5133|-88.0133|16.09344|Green Bay
+chicago|Chicago|41.8781|-87.6298|16.09344|Chicago
+clemson|Clemson|34.6808|-82.8364|16.09344|Clemson
+washington-dc|Washington, DC|38.9072|-77.0369|16.09344|Washington, DC

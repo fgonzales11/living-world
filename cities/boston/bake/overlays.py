@@ -3,7 +3,7 @@
 The engine draws whatever is listed (web/src/live/overlays.ts). All of these are published openly by their makers:
   shore     the high-water line before the land was filled          MassGIS, Office of Coastal Zone Management
   flood9, flood21, flood36   a 1% yearly flood after 9, 21 and 36 inches of sea level rise   City of Boston, Climate Ready Boston
-  grid      transmission lines and substations                      HIFLD; NOAA via Massachusetts EEA
+  grid      underground transmission lines, and substations         HIFLD; NOAA via Massachusetts EEA
   tunnels   road tunnels                                            OpenStreetMap, already in the bake's street extract
   pilings   lots whose buildings stand on wood pilings              Boston Groundwater Trust"""
 import gzip, hashlib, json, os, pickle, sys, time, requests
@@ -69,8 +69,9 @@ add('shore', 'Shoreline before the land was filled', '#fff0c2', 'historical',
     ln=lines(layer(f'{MG}/AGOL/tidelands_juris/FeatureServer/5', 'shore_historic') + layer(f'{MG}/AGOL/tidelands_juris/FeatureServer/9', 'shore_inferred'), 2))
 for inches, lid, color in ((9, 7, '#8fd6ff'), (21, 1, '#4fb0ff'), (36, 4, '#2b7bff')):
     add(f'flood{inches}', f'Flood line with {inches} in of sea level rise', color, 'modelled', ln=lines(layer(f'{SLR}/{lid}', f'slr{inches}', offset=0.00003, page=10), 3))
-add('grid', 'Power transmission lines', '#ffe066', '',
-    ln=lines(layer('https://services1.arcgis.com/Hp6G80Pky0om7QvQ/arcgis/rest/services/Electric_Power_Transmission_Lines/FeatureServer/0', 'grid_lines', 'VOLTAGE,TYPE'), 3),
+# the lines under the ground only: the overhead ones are built with their towers by cities/tampa/bake/utilities.py, which bake.sh runs next
+add('grid', 'Underground transmission lines and substations', '#ffe066', '',
+    ln=lines([r for r in layer('https://services1.arcgis.com/Hp6G80Pky0om7QvQ/arcgis/rest/services/Electric_Power_Transmission_Lines/FeatureServer/0', 'grid_lines', 'VOLTAGE,TYPE') if 'UNDERGROUND' in str(r['a'].get('TYPE') or '').upper()], 3),
     pt=points(layer(f'{EEA}/New_England_Electrical_Transmission_Substations/FeatureServer/2', 'grid_subs', 'name')))
 roads = pickle.load(open(f'{G}/osm/layers.pkl', 'rb'))['road']          # (shape, class, link, bridge, tunnel, layer, name, ...), already in metres
 add('tunnels', 'Road tunnels', '#ff7f6e', '', ln=[[round(float(v), 1) for v in np.asarray(g.simplify(1.5).coords).ravel()] for g, cls, link, br, tn, *_ in roads if tn and cls <= 4 and g.length >= 40 and g.intersects(AREA)])
