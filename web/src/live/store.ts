@@ -1,3 +1,4 @@
+import { OFFLINE } from '../offline.ts';
 import type { CityEvent, Delta, Entity, EnvReading, Observation, SourceHealth } from '../../../shared/model.ts';
 
 type Fn = () => void;
@@ -9,6 +10,7 @@ export class Live {
   now() { return Date.now() + this.skew; }
   get<T = any>(k: string): T | undefined { return this.env.get(k)?.value as T; }
   start() {
+    if (OFFLINE) { this.state(true); return; }   // a standalone copy has no server to listen to
     this.es?.close(); const es = (this.es = new EventSource('/api/stream')); this.lastMsg = Date.now();
     es.addEventListener('s', (m) => { this.wait = 1000; this.snapshot(JSON.parse((m as MessageEvent).data)); this.state(true); });
     es.addEventListener('d', (m) => { this.lastMsg = Date.now(); this.delta(JSON.parse((m as MessageEvent).data), false); });

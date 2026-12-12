@@ -43,6 +43,11 @@ export interface City {
    * Each needs a source record of that name in the city's registry.
    */
   transit?: { id: string; name: string; vehicles: string; gtfs?: string }[];
+  /**
+   * Other sites whose video the page may fetch and play, each as an https origin ("https://video.example.org"). A camera's
+   * video goes from its owner to the visitor and is not relayed, so the page's content policy has to name where it comes from.
+   */
+  media?: string[];
   view: { open: Pose; openPhone?: Pose };
   /** saved views offered under Places */
   places?: [string, Partial<Pose>][];
@@ -132,6 +137,8 @@ export function check(c: any, id: string): City {
   const n = c.newsletter;
   if (n !== undefined && (!web(n?.action) || typeof n.label !== 'string' || !n.label || (n.tag !== undefined && !/^[a-z0-9-]+$/.test(n.tag)) || (n.credit !== undefined && !(Array.isArray(n.credit) && typeof n.credit[0] === 'string' && web(n.credit[1]))))) bad('"newsletter" needs an https "action" and a "label"; "tag" is lowercase letters, digits and hyphens; "credit" is [text, https address]');
   if (c.credit !== undefined && typeof c.credit !== 'boolean') bad('"credit" is true or false');
+  const origin = (v: unknown) => { try { return web(v) && new URL(v as string).origin === v; } catch { return false; } };
+  if (c.media !== undefined && !(Array.isArray(c.media) && c.media.every(origin))) bad('"media" is a list of https origins, such as "https://video.example.org"');
   return c as City;
 }
 

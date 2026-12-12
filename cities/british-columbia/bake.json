@@ -1,0 +1,11 @@
+{
+  "osm": [
+    "https://download.geofabrik.de/north-america/canada/british-columbia-latest.osm.pbf",
+    "https://download.geofabrik.de/north-america/us/washington-latest.osm.pbf"
+  ],
+  "buildings": { "db": "data/buildings_bc.duckdb", "table": "buildings_british_columbia" },
+  "elevation": "3dep",
+  "skipAreas": "Electoral Area|^Area [A-Z] \\(|Water Supply Area|^Rural ",
+  "utilities": ["transmission"],
+  "ground": 3
+}

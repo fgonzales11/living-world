@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>DuckDB-WASM against Overture</title>
+<pre id="log"></pre>
+<script type="module">
+// Times DuckDB-WASM reading Overture's GeoParquet in place, through streaming/index/, for one box. Results go to window.result.
+import * as duckdb from 'https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.33.1-dev57.0/+esm';
+const q = new URLSearchParams(location.search), [S, W, N, E] = (q.get('box') || '32.72545,-80.00161,32.83355,-79.87339').split(',').map(Number);
+const REL = q.get('release') || '2026-11-18.0', THEME = { building: 'buildings', segment: 'transportation', water: 'base', land_use: 'base', land: 'base', infrastructure: 'base' };
+const out = { box: [S, W, N, E] }, log = (s) => { document.getElementById('log').textContent += s + '\n'; console.log(s); };
+const T = performance.now();
+// the engine from jsDelivr, as a page would take it: the worker is started from a blob, since a worker cannot be loaded from another origin
+const B = await duckdb.selectBundle(duckdb.getJsDelivrBundles());
+const wurl = URL.createObjectURL(new Blob([`importScripts("${B.mainWorker}");`], { type: 'text/javascript' }));
+async function engine() {
+  const d = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING), new Worker(wurl));
+  await d.instantiate(B.mainModule, B.pthreadWorker);
+  // range requests only: left to itself DuckDB-WASM may fall back to reading a 500 MB file whole
+  await d.open({ filesystem: { reliableHeadRequests: true, allowFullHTTPReads: false, forceFullHTTPReads: false } });
+  return d;
+}
+const db = await engine(); out.bundle = B.mainModule.split('/').pop();
+const MANY = q.get('engines') === 'many';
+out.startMs = Math.round(performance.now() - T); log(`DuckDB-WASM up in ${out.startMs} ms`);
+async function one(type, conn) {
+  const ix = await (await fetch(`/index/${REL}/${type}.json`)).json();
+  const hit = ix.rg.filter((r) => r[2] < E && r[4] > W && r[3] < N && r[5] > S), files = [...new Set(hit.map((r) => ix.files[r[0]]))];
+  const src = files.map((f) => `'https://overturemaps-us-west-2.s3.amazonaws.com/release/${REL}/theme=${THEME[type]}/type=${type}/${f}'`).join(',');
+  const sql = `select count(*)::int n, sum(octet_length(geometry))::bigint b from read_parquet([${src}]) where bbox.xmin < ${E} and bbox.xmax > ${W} and bbox.ymin < ${N} and bbox.ymax > ${S}`;
+  const r = {}; for (const run of ['cold', 'warm']) { const t = performance.now(); const res = (await conn.query(sql)).toArray()[0]; r[run] = Math.round(performance.now() - t); r.rows = res.n; r.mb = +(Number(res.b) / 1e6).toFixed(2); }
+  r.files = files.length; r.rowGroups = hit.length; log(`${type}: ${JSON.stringify(r)}`); return r;
+}
+try {
+  const c = await db.connect(); await c.query('set enable_geoparquet_conversion = false'); out.serial = {};
+  for (const t of ['building']) out.serial[t] = await one(t, c);
+  // the other layers together, each on a connection of its own, as a page would ask for them
+  const t2 = performance.now(), types = ['segment', 'water', 'land_use', 'land', 'infrastructure'];
+  const res = await Promise.all(types.map(async (t) => { const k = await (MANY ? await engine() : db).connect(); await k.query('set enable_geoparquet_conversion = false'); return one(t, k); }));
+  out.parallel = Object.fromEntries(types.map((t, i) => [t, res[i]])); out.parallelMs = Math.round(performance.now() - t2);
+  log(`five more layers together: ${out.parallelMs} ms`);
+} catch (e) { out.error = String(e); log('error ' + e); }
+out.totalMs = Math.round(performance.now() - T); window.result = out; log('done in ' + out.totalMs + ' ms');
+</script>

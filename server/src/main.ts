@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { createReadStream, readFileSync, statSync, type Stats } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync, type Stats } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
+import { extname, join, normalize, resolve } from 'node:path';
 import { brotliCompressSync, constants, gunzipSync, gzip, gzipSync } from 'node:zlib';
 import { promisify } from 'node:util';
 import type { Entity } from '../../shared/model.ts';
@@ -9,11 +9,14 @@ import { Busy, BodyCache, clientKey, Gate, RateLimiter } from './core/guard.ts';
 import { installLog } from './core/log.ts';
 import { startWatchdog } from './core/watchdog.ts';
 import { Streams } from './core/stream.ts';
-import { Db } from './core/db.ts';
+import { Db, type History } from './core/db.ts';
+import { PgDb } from './core/pg.ts';
+import { Mirror, publish } from './core/relay.ts';
 import { loadEnv } from './core/env.ts';
-import { cityHelper, loadAdapters, loadRegistry, loadRules, ROOT, tilesCity, tilesDir } from './core/load.ts';
+import { builtDir, cityHelper, loadAdapters, loadRegistry, loadRules, ROOT, tilesCity, tilesDir } from './core/load.ts';
 import type { AdapterContext } from './core/adapter.ts';
 import { CITY } from '../../shared/city.ts';
+import { readTenant, tenantView, type TenantView } from './core/tenant.ts';
 import { Runner } from './core/runtime.ts';
 import { Store } from './core/store.ts';
 import { userAgent } from './core/http.ts';
@@ -25,37 +28,58 @@ const PORT = +(process.env.PORT ?? 8787), HOST = process.env.HOST ?? '0.0.0.0';
 const DATA = join(ROOT, process.env.DATA_DIR ?? 'data');
 const FRAME_HOURS = +(process.env.FRAME_HOURS ?? 48), EVENT_DAYS = +(process.env.EVENT_DAYS ?? 30), FRAME_MS = 15000;
 
+/**
+ * What this process does. all: everything, on one machine with a lasting disk (the Docker and VPS setup). poller: polls the
+ * feeds, keeps history and publishes the live city, serving only /api/health (a Vercel daemon). web: serves the page, the
+ * tiles and the API from what a poller publishes (a Vercel container). poller and web meet in Postgres (POSTGRES_URL).
+ * --role= on the command line wins over ROLE in the environment: on Vercel the project sets ROLE=web, and the daemon's
+ * command in vercel.json says --role=poller (Vercel applies a command to a daemon, not to a container service).
+ */
+const ROLE = (process.argv.find((a) => a.startsWith('--role='))?.slice(7) ?? process.env.ROLE ?? 'all') as 'all' | 'poller' | 'web';
+if (!['all', 'poller', 'web'].includes(ROLE)) { console.error(`unknown role "${ROLE}": all, poller or web`); process.exit(1); }
+const PG_URL = process.env.POSTGRES_URL ?? '';
+if (ROLE !== 'all' && !PG_URL) { console.error(`--role=${ROLE} needs a Postgres database: set POSTGRES_URL`); process.exit(1); }
+
 const store = new Store();
-let db: Db | null = null;
-try { db = new Db(join(DATA, 'living.db')); } catch (e) { console.error('history disabled:', e); }
+let db: History | null = null, pg: PgDb | null = null;
+if (PG_URL) {
+  try { db = pg = await PgDb.open(PG_URL, { kv: ROLE !== 'web' }); console.log('history in postgres'); }
+  catch (e) { console.error('postgres unavailable:', e); if (ROLE !== 'all') process.exit(1); }
+} else try { db = new Db(join(DATA, 'living.db')); } catch (e) { console.error('history disabled:', e); }
 // History belongs to one place. A data folder first filled by another city is refused, not mixed in.
-{ const was = db?.kvGet('city'); if (was && was !== CITY.id) { console.error(`${DATA} holds the history of "${was}", and this is "${CITY.id}". Set DATA_DIR to another folder, or remove this one.`); process.exit(1); } if (db && !was) db.kvSet('city', CITY.id); }
+if (ROLE !== 'web') { const was = db?.kvGet('city'); if (was && was !== CITY.id) { console.error(`${DATA} holds the history of "${was}", and this is "${CITY.id}". Set DATA_DIR to another folder, or remove this one.`); process.exit(1); } if (db && !was) db.kvSet('city', CITY.id); }
 const registry = loadRegistry();
 const skip = (process.env.DISABLE_ADAPTERS ?? '').split(',').filter(Boolean).map((s) => new RegExp(s.trim()));
 const adapters = (await loadAdapters()).filter((a) => !skip.some((r) => r.test(a.id)));
-const runners = adapters.map((a) => new Runner(a, store, db));
+// a web server never starts its runners: it keeps them for the context an on-demand lookup needs (/api/predictions)
+const runners = adapters.map((a) => new Runner(a, store, ROLE === 'web' ? null : db));
 console.log(`${adapters.length} adapters, ${registry.length} registry records`);
 // moving things first, everything else staggered so start-up is gentle on everyone
-const startPolling = () => runners.sort((a, b) => a.adapter.intervalMs - b.adapter.intervalMs).forEach((r, i) => r.start(Math.min(i * 220, 20000)));
+const startPolling = () => ROLE !== 'web' && runners.sort((a, b) => a.adapter.intervalMs - b.adapter.intervalMs).forEach((r, i) => r.start(Math.min(i * 220, 20000)));
 for (const a of adapters) if (!registry.some((r) => r.id === a.id)) console.warn(`adapter ${a.id} has no registry record`);
 
-const intel = new Intelligence(store, db, await loadRules());
+const intel = ROLE === 'web' ? null : new Intelligence(store, db, await loadRules());
 const seen = new Map<string, string>();
 const safe = (name: string, fn: () => void) => () => { try { fn(); } catch (e) { console.error(`${name}:`, e); } };
-const timers = [
+const timers = ROLE === 'web' ? [setInterval(safe('flush', () => store.flush()), 1000)] : [
   setInterval(safe('flush', () => store.flush()), 1000),
   setInterval(safe('sweep', () => { store.sweep(); runners.forEach((r) => r.checkStale()); }), 10000),
   setInterval(safe('frame', () => db?.writeFrame(store)), FRAME_MS),
   setInterval(safe('events', () => db?.writeEvents(store, seen)), 60000),
   setInterval(safe('prune', () => db?.prune(FRAME_HOURS, EVENT_DAYS)), 15 * 60e3),
-  setInterval(safe('intel', () => intel.tick()), 20000),
+  setInterval(safe('intel', () => intel?.tick()), 20000),
 ];
-setTimeout(safe('intel', () => intel.tick()), 15000);
+if (intel) setTimeout(safe('intel', () => intel.tick()), 15000);
+const mirror = ROLE === 'web' ? new Mirror(store, pg!) : null; mirror?.start();
+const unpublish = ROLE === 'poller' ? publish(store, pg!) : null;
 
 // ---------------------------------------------------------------- protection
-const TRUST = process.env.TRUST_PROXY ?? '';
+// behind Vercel every request comes from its proxy, which puts the visitor's address in x-forwarded-for
+const TRUST = process.env.TRUST_PROXY ?? (ROLE === 'web' ? 'proxy' : '');
 const limiter = new RateLimiter(), heavy = new Gate(2, 12), relay = new Gate(4, 24), blocks = new BodyCache(24e6);
 setInterval(() => limiter.prune(), 60000);
+// a web server's streams end before Vercel's 300 s limit would cut them (STREAM_MAX_S in core/stream.ts)
+if (ROLE === 'web') process.env.STREAM_MAX_S ??= '280';
 const streams = new Streams(store, +(process.env.MAX_CLIENTS ?? 400), +(process.env.MAX_STREAMS_PER_IP ?? 8));
 const tally = { req: 0, limited: 0, err: 0 };
 /** [tokens per second, burst] per visitor. Sized so an enthusiastic person never notices. */
@@ -74,14 +98,26 @@ function send(req: IncomingMessage, res: ServerResponse, body: unknown, status =
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': cache, 'x-content-type-options': 'nosniff', ...(gz ? { 'content-encoding': 'gzip' } : {}) });
   res.end(gz ? gzipSync(s, { level: 5 }) : s);
 }
-const DIST = join(ROOT, 'dist'), PUB = join(tilesDir(), '..');
+// the built page: dist, or DIST_DIR when several cities are built side by side (npm run tenant), or this city's own in an
+// image that holds several (BUILT_DIR)
+const BUILT = builtDir(), DIST = process.env.DIST_DIR ? resolve(ROOT, process.env.DIST_DIR) : BUILT ? join(BUILT, 'dist') : join(ROOT, 'dist'), PUB = join(tilesDir(), '..');
+if (BUILT && !process.env.DIST_DIR && ROLE !== 'poller' && !existsSync(join(DIST, 'index.html'))) {
+  const have = readdirSync(join(BUILT, '..')).filter((c) => existsSync(join(BUILT, '..', c, 'dist/index.html')));
+  console.error(`This image holds no page for "${CITY.id}". It holds: ${have.join(', ') || 'none'}. Set CITY to one of them.`); process.exit(1);
+}
+/** The set of cities this one belongs to, when TENANT names a file in tenants/: the page offers the others. */
+let TENANT: TenantView | null = null;
+if (process.env.TENANT) try { TENANT = tenantView(readTenant(process.env.TENANT), CITY.id); } catch (e) { console.error((e as Error).message); process.exit(1); }
+if (ROLE === 'web' && !tilesCity()) console.warn(`no city in ${tilesDir()}: the image was built without it (build with WITH_CITY=1)`);
 { const of = tilesCity(); if (of && of !== CITY.id) { console.error(`The tiles in ${tilesDir()} were baked for "${of}", and this is "${CITY.id}". Bake this city (npm run bake), or set TILES_DIR.`); process.exit(1); } }
 /** Files never change under a running server, so their stats (and brotli of small text) are cached. */
 const stats = new Map<string, Stats | null>(); const brs = new Map<string, Buffer>(); const tiles = new BodyCache(+(process.env.TILE_CACHE_MB ?? 96) * 1e6);
 const stat = (p: string) => { let x = stats.get(p); if (x === undefined) { try { x = statSync(p); if (!x.isFile()) x = null; } catch { x = null; } if (stats.size > 20000) stats.clear(); stats.set(p, x); } return x; };
 const SECURITY = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'permissions-policy': 'camera=(), microphone=(), geolocation=()', 'x-frame-options': 'SAMEORIGIN' };
 // a form may post nowhere, unless the city has an email signup: then to that one address
-const CSP = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; frame-ancestors 'self'; base-uri 'none'; form-action " + (CITY.newsletter ? new URL(CITY.newsletter.action).origin : "'none'");
+// video a city plays from its owner (city.json "media"): the player fetches the stream itself and hands it to the page as a blob
+const MEDIA = (CITY.media ?? []).map((o) => ' ' + o).join('');
+const CSP = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'" + (MEDIA && ' blob:' + MEDIA) + "; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com" + MEDIA + "; frame-ancestors 'self'; base-uri 'none'; form-action " + (CITY.newsletter ? new URL(CITY.newsletter.action).origin : "'none'");
 /** Absolute URLs for link previews need the public address. */
 const PUBLIC_URL = (process.env.PUBLIC_URL ?? '').replace(/\/+$/, '');
 let indexHtml: Buffer | null = null;
@@ -130,34 +166,39 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
   const key = clientKey(req, TRUST), P = u.pathname, cls = P === '/api/stream' ? 'stream' : P.startsWith('/api/history/') || P === '/api/snapshot' ? 'history' : P === '/api/predictions' || P === '/api/img' ? 'lookup' : 'api';
   if (P !== '/api/health' && !allow(key, cls)) return tooMany(res);
   switch (u.pathname) {
-    case '/api/stream': if (streams.open(req, res, key) === 'full') tooMany(res, 30); return;
-    case '/api/snapshot': { const raw = streams.snapshot().raw; return body(res, await cachedBody('snap', 2000, () => gz(raw, { level: 4 })), 'no-store'); }
+    case '/api/stream': await mirror?.fresh(); if (streams.open(req, res, key) === 'full') tooMany(res, 30); return;
+    case '/api/snapshot': { await mirror?.fresh(); const raw = streams.snapshot().raw; return body(res, await cachedBody('snap', 2000, () => gz(raw, { level: 4 })), 'no-store'); }
     case '/api/health': {
+      if (mirror) {
+        await mirror.fresh(); const hs = [...store.health.values()], up = hs.filter((h) => h.state === 'ok').length, age = mirror.sourceAt ? Date.now() - mirror.sourceAt : null;
+        return send(req, res, { ok: age !== null && age < 120000, role: ROLE, sources: { ok: up, total: hs.length }, entities: store.entities.size, events: store.events.size, viewers: streams.size, sourceAgeS: age === null ? null : Math.round(age / 1000), uptimeS: Math.round(process.uptime()), rssMb: Math.round(process.memoryUsage().rss / 1e6) });
+      }
       const up = runners.filter((r) => r.health.state === 'ok').length;
       return send(req, res, { ok: up > 0, sources: { ok: up, total: runners.length }, entities: store.entities.size, events: store.events.size, viewers: streams.size, uptimeS: Math.round(process.uptime()), rssMb: Math.round(process.memoryUsage().rss / 1e6) });
     }
+    case '/api/tenant': return send(req, res, TENANT ?? { cities: [] }, 200, 'public, max-age=60');
     case '/api/sources': {
-      return body(res, await cachedBody('sources', 10000, () => {
-        const past = new Map((db?.health() ?? []).map((h) => [h.id, h]));
+      return body(res, await cachedBody('sources', 10000, async () => {
+        const past = new Map(((await db?.health()) ?? []).map((h) => [h.id, h]));
         return gz(JSON.stringify(registry.map((r) => { const h = store.health.get(r.id), p = past.get(r.id); return { ...r, health: h ?? null, lastSuccess: h?.lastSuccess ?? p?.last_success ?? null, reliability: p && p.ok + p.fail ? p.ok / (p.ok + p.fail) : null }; })));
       }), 'public, max-age=10');
     }
     case '/api/near': {
-      const lat = num(q.get('lat'), NaN), lon = num(q.get('lon'), NaN), r = Math.min(num(q.get('r'), 800), 5000);
+      await mirror?.fresh(5000); const lat = num(q.get('lat'), NaN), lon = num(q.get('lon'), NaN), r = Math.min(num(q.get('r'), 800), 5000);
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) return send(req, res, { error: 'lat, lon required' }, 400);
       return send(req, res, { entities: store.entityIndex.near(lat, lon, r).slice(0, 60).map((x) => ({ ...x.v, d: Math.round(x.d) })), events: store.eventIndex.near(lat, lon, r).slice(0, 60).map((x) => ({ ...x.v, d: Math.round(x.d) })) });
     }
-    case '/api/history/range': return send(req, res, db ? { ...db.range(), density: await cached('density', 60000, async () => db!.density()) } : { from: 0, to: 0, frames: 0, density: [] });
+    case '/api/history/range': return send(req, res, db ? { ...(await db.range()), density: await cached('density', 60000, async () => db!.density()) } : { from: 0, to: 0, frames: 0, density: [] });
     case '/api/history/block': {
       // whole five-minute blocks: identical for everyone, so the CDN and a small cache absorb replays
       const b = num(q.get('b'), NaN), end = (b + 1) * 300e3; if (!db || !Number.isInteger(b) || b < 5e6 || b > 2e7) return send(req, res, { error: 'bad block' }, 400);
       const closed = end < Date.now() - 20e3, k = `b${b}${closed ? '' : ':' + Math.floor(Date.now() / 15000)}`; let out = blocks.get(k);
-      if (!out) { out = await heavy.run(async () => { const hit = blocks.get(k); if (hit) return hit; const f = db!.block(b); return gz('[' + f.map((x) => `{"t":${x.t * 1000},"rows":${gunzipSync(x.body).toString()}}`).join(',') + ']', { level: 5 }); }); blocks.set(k, out); }
+      if (!out) { out = await heavy.run(async () => { const hit = blocks.get(k); if (hit) return hit; const f = await db!.block(b); return gz('[' + f.map((x) => `{"t":${x.t * 1000},"rows":${gunzipSync(x.body).toString()}}`).join(',') + ']', { level: 5 }); }); blocks.set(k, out); }
       return body(res, out, closed ? 'public, max-age=86400' : 'public, max-age=10');
     }
     case '/api/history/context': {
       const t = Math.floor(num(q.get('t'), Date.now()) / 300e3) * 300e3;
-      return body(res, await cachedBody('ctx' + t, 60000, () => heavy.run(() => gz(JSON.stringify({ env: db?.envAt(t) ?? [], events: [], obs: db?.obsBetween(t - 3600e3, t + 300e3) ?? [] })))), 'public, max-age=60');
+      return body(res, await cachedBody('ctx' + t, 60000, () => heavy.run(async () => gz(JSON.stringify({ env: (await db?.envAt(t)) ?? [], events: [], obs: (await db?.obsBetween(t - 3600e3, t + 300e3)) ?? [] })))), 'public, max-age=60');
     }
     case '/api/predictions': {
       const id = q.get('stop') ?? '';
@@ -169,7 +210,7 @@ async function api(req: IncomingMessage, res: ServerResponse, u: URL) {
       const r = p && runners.find((x) => x.adapter.id === p.adapter); if (!p || !r) return send(req, res, []);
       return send(req, res, await cached('p:' + id, 25000, () => { predictBudget--; return p.run(r.ctx, id); }));
     }
-    case '/api/img': return image(req, res, q);
+    case '/api/img': await mirror?.fresh(15000); return image(req, res, q);
   }
   send(req, res, { error: 'not found' }, 404);
 }
@@ -252,33 +293,57 @@ async function wiki(req: IncomingMessage, res: ServerResponse, rel: string) {
 }
 async function image(req: IncomingMessage, res: ServerResponse, q: URLSearchParams) {
   const url = q.get('u') ?? '';
-  if (!allowedImage(url)) return send(req, res, { error: 'not allowed' }, 403);
+  const ttl = allowedImage(url); if (!ttl) return send(req, res, { error: 'not allowed' }, 403);
   try {
-    const { type, body } = await cached('i:' + url, 60000, () => relay.run(async () => {
-      const r = await fetch(url, { signal: AbortSignal.timeout(15000), headers: { 'user-agent': userAgent() }, redirect: 'error' });
+    const { type, body } = await cached('i:' + url, ttl, () => relay.run(async () => {
+      const get = (u: string, redirect: 'manual' | 'error') => fetch(u, { signal: AbortSignal.timeout(15000), headers: { 'user-agent': userAgent() }, redirect });
+      // a camera's "newest picture" may answer with that picture's own address: followed once, and only on the same site
+      let r = await get(url, 'manual'); const to = r.status >= 300 && r.status < 400 ? r.headers.get('location') : null;
+      if (to) { const next = new URL(to, url); if (next.origin !== new URL(url).origin) throw new Error('redirect elsewhere'); r = await get(next.href, 'error'); }
       const type = r.headers.get('content-type') ?? '';
       if (!r.ok || !/^image\/(png|jpe?g|gif|webp)/.test(type)) throw new Error('upstream ' + r.status);
       const body = Buffer.from(await r.arrayBuffer()); if (body.length > 6e6) throw new Error('too large');
       return { type, body };
     }));
-    res.writeHead(200, { 'content-type': type, 'cache-control': 'public, max-age=60', 'x-content-type-options': 'nosniff' }).end(body);
+    res.writeHead(200, { 'content-type': type, 'cache-control': 'public, max-age=' + Math.round(ttl / 1000), 'x-content-type-options': 'nosniff' }).end(body);
   } catch { res.writeHead(502).end(); }
 }
-let imgAt = 0, imgSet = new Set<string>(), imgPrefix: string[] = [];
-function allowedImage(url: string) {
-  if (!url.startsWith('https://')) return false;
+let imgAt = 0, imgSet = new Map<string, number>(), imgPrefix: string[] = [];
+/**
+ * How long a picture may be kept, in milliseconds, or 0 when it is not one the live data points to. A minute, unless the
+ * picture's own entity says it is renewed more often (props.refresh, in seconds): then that long, and never under ten seconds.
+ */
+function allowedImage(url: string): number {
+  if (!url.startsWith('https://')) return 0;
   if (Date.now() - imgAt > 15000) {
-    imgAt = Date.now(); imgSet = new Set(); imgPrefix = [];
-    for (const e of store.entities.values() as Iterable<Entity>) if (typeof e.props.image === 'string') imgSet.add(e.props.image);
+    imgAt = Date.now(); imgSet = new Map(); imgPrefix = [];
+    for (const e of store.entities.values() as Iterable<Entity>) if (typeof e.props.image === 'string') { const s = +(e.props.refresh as number); imgSet.set(e.props.image, s > 0 ? Math.min(60, Math.max(10, s)) * 1000 : 60000); }
     const r: any = store.envs.get('radar')?.value;
-    if (r) { if (r.url) imgSet.add(r.url); for (const f of r.frames ?? []) if (f.url) imgSet.add(f.url); for (const u of [r.template, r.url, ...(r.frames ?? []).map((f: any) => f.url)]) { const i = typeof u === 'string' ? u.indexOf('{') : -1; if (i > 12) imgPrefix.push(u.slice(0, i)); } }
+    if (r) { if (r.url) imgSet.set(r.url, 60000); for (const f of r.frames ?? []) if (f.url) imgSet.set(f.url, 60000); for (const u of [r.template, r.url, ...(r.frames ?? []).map((f: any) => f.url)]) { const i = typeof u === 'string' ? u.indexOf('{') : -1; if (i > 12) imgPrefix.push(u.slice(0, i)); } }
   }
-  return imgSet.has(url) || imgPrefix.some((p) => url.startsWith(p) && !url.includes('..'));
+  return imgSet.get(url) ?? (imgPrefix.some((p) => url.startsWith(p) && !url.includes('..')) ? 60000 : 0);
+}
+
+/**
+ * Vercel's CDN keeps only what CDN-Cache-Control lets it keep, so a web server repeats there whatever it marks public: the tiles,
+ * whole history blocks and the source list are then served from the edge, and the container only makes them once.
+ */
+const CDN = ROLE === 'web' || process.env.CDN_CACHE === '1';
+function forCdn(res: ServerResponse) {
+  const head = res.writeHead;
+  res.writeHead = function (this: ServerResponse, ...a: any[]) {
+    const h = a.find((x, i) => i > 0 && x && typeof x === 'object' && !Array.isArray(x)), cc = h?.['cache-control'];
+    if (typeof cc === 'string' && cc.startsWith('public')) h['cdn-cache-control'] = cc;
+    return (head as any).apply(this, a);
+  } as typeof res.writeHead;
 }
 
 const server = createServer({ keepAliveTimeout: 65000, headersTimeout: 15000, requestTimeout: 20000, maxHeaderSize: 16384 }, (req, res) => {
   tally.req++; let u: URL; try { u = new URL(req.url ?? '/', 'http://x'); } catch { res.writeHead(400).end(); return; }
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
+  // a poller answers only its liveness check
+  if (ROLE === 'poller' && u.pathname !== '/api/health') { res.writeHead(404).end(); return; }
+  if (CDN) forCdn(res);
   const fail = (e: unknown) => { if (e instanceof Busy) return res.headersSent ? void res.destroy() : tooMany(res, 5); tally.err++; console.error(u.pathname, e); if (!res.headersSent) send(req, res, { error: 'internal' }, 500); else res.destroy(); };
   if (u.pathname.startsWith('/api/')) api(req, res, u).catch(fail); else try { file(req, res, u); } catch (e) { fail(e); }
 });
@@ -293,7 +358,10 @@ process.on('uncaughtException', (e) => { console.error('uncaught', e); if (++fau
 let closing = false;
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => {
   if (closing) process.exit(0); closing = true;
-  runners.forEach((r) => r.stop()); timers.forEach(clearInterval);
-  safe('final', () => { db?.writeEvents(store, seen); db?.close(); })();
-  streams.closeAll(); server.closeIdleConnections(); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1500);
+  runners.forEach((r) => r.stop()); timers.forEach(clearInterval); mirror?.stop(); unpublish?.();
+  if (ROLE !== 'web') safe('final', () => db?.writeEvents(store, seen))();
+  streams.closeAll(); server.closeIdleConnections();
+  // the server stops taking requests at once; the history's last writes (to Postgres, over the network) are waited for
+  let left = 2; const done = () => { if (--left === 0) process.exit(0); };
+  server.close(done); Promise.resolve().then(() => db?.close()).catch((e) => console.error('closing history:', e)).finally(done); setTimeout(() => process.exit(0), 8000).unref();
 });

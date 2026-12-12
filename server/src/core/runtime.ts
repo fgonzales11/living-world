@@ -1,6 +1,6 @@
 import type { SourceHealth } from '../../../shared/model.ts';
 import { HttpError, type Adapter, type AdapterContext } from './adapter.ts';
-import type { Db } from './db.ts';
+import type { History } from './db.ts';
 import { Http } from './http.ts';
 import type { Store } from './store.ts';
 
@@ -22,7 +22,7 @@ export class Runner {
   private keep: { at: number; newest?: number; ent: Record<string, any[]>; ev: Record<string, any[]>; env: Record<string, any> } = { at: 0, ent: {}, ev: {}, env: {} };
   private get slow() { return !!this.adapter.poll && this.adapter.intervalMs >= 5 * 60e3; }
 
-  constructor(public adapter: Adapter, private store: Store, private db: Db | null, private env = process.env) {
+  constructor(public adapter: Adapter, private store: Store, private db: History | null, private env = process.env) {
     const a = adapter, id = a.id;
     this.http = new Http(this.abort.signal);
     this.health = { id, state: 'starting', failures: 0, entities: 0, events: 0, intervalMs: a.intervalMs };

@@ -1,0 +1,396 @@
+{
+  "v": 1,
+  "id": "pittsburgh",
+  "name": "Pittsburgh",
+  "title": "Spatial Intelligence",
+  "region": "Pittsburgh and its three rivers",
+  "description": "A spatial digital twin of Pittsburgh and its three rivers.",
+  "tz": "America/New_York",
+  "center": {
+    "lat": 40.441,
+    "lon": -80.0
+  },
+  "bounds": {
+    "south": 40.28,
+    "west": -80.32,
+    "north": 40.62,
+    "east": -79.7
+  },
+  "air": {
+    "lat": 40.45,
+    "lon": -80.05,
+    "nm": 40
+  },
+  "airport": {
+    "icao": "KPIT",
+    "iata": "PIT",
+    "name": "Pittsburgh International",
+    "lat": 40.4915,
+    "lon": -80.2329,
+    "groundM": 367,
+    "geoidM": -33,
+    "runways": [
+      [
+        "10L",
+        40.5023,
+        -80.271202,
+        "28R",
+        40.5014,
+        -80.233398
+      ],
+      [
+        "10C",
+        40.489916,
+        -80.24793,
+        "28C",
+        40.488901,
+        -80.209215
+      ],
+      [
+        "10R",
+        40.486698,
+        -80.2519,
+        "28L",
+        40.4856,
+        -80.210602
+      ],
+      [
+        "14",
+        40.495998,
+        -80.224899,
+        "32",
+        40.4799,
+        -80.204803
+      ]
+    ]
+  },
+  "view": {
+    "open": {
+      "x": -350,
+      "z": 20,
+      "dist": 3400,
+      "az": 105,
+      "tilt": 24
+    },
+    "openPhone": {
+      "x": -350,
+      "z": 20,
+      "dist": 4420,
+      "az": 105,
+      "tilt": 26
+    }
+  },
+  "places": [
+    [
+      "Downtown Pittsburgh",
+      {
+        "x": 0,
+        "z": 0,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 34
+      }
+    ],
+    [
+      "Pittsburgh",
+      {
+        "x": 1700,
+        "z": 110,
+        "dist": 24000,
+        "az": 0,
+        "tilt": 44
+      }
+    ],
+    [
+      "Whole region",
+      {
+        "x": -850,
+        "z": -1000,
+        "dist": 80000,
+        "az": 0,
+        "tilt": 62
+      }
+    ],
+    [
+      "Point State Park",
+      {
+        "x": -670,
+        "z": -70,
+        "dist": 2200,
+        "az": 60,
+        "tilt": 34
+      }
+    ],
+    [
+      "North Shore: PNC Park and Acrisure Stadium",
+      {
+        "x": -930,
+        "z": -640,
+        "dist": 2600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Mount Washington",
+      {
+        "x": -590,
+        "z": 970,
+        "dist": 2600,
+        "az": 200,
+        "tilt": 34
+      }
+    ],
+    [
+      "Strip District",
+      {
+        "x": 1780,
+        "z": -1220,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "South Side",
+      {
+        "x": 2120,
+        "z": 1390,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Oakland: Pitt and Carnegie Mellon",
+      {
+        "x": 4330,
+        "z": -330,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Schenley Park",
+      {
+        "x": 4920,
+        "z": 670,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Lawrenceville",
+      {
+        "x": 3390,
+        "z": -3220,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Squirrel Hill",
+      {
+        "x": 6530,
+        "z": 330,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Highland Park and the zoo",
+      {
+        "x": 7130,
+        "z": -4660,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Homestead",
+      {
+        "x": 7640,
+        "z": 3660,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Kennywood",
+      {
+        "x": 11540,
+        "z": 6000,
+        "dist": 2600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "McKeesport",
+      {
+        "x": 11520,
+        "z": 10350,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Monroeville",
+      {
+        "x": 17980,
+        "z": 2200,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Oakmont",
+      {
+        "x": 13380,
+        "z": -8960,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "North Park",
+      {
+        "x": -340,
+        "z": -17430,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Neville Island",
+      {
+        "x": -10010,
+        "z": -7440,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Sewickley",
+      {
+        "x": -15650,
+        "z": -10600,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Pittsburgh International",
+      {
+        "x": -19760,
+        "z": -5610,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Mount Lebanon",
+      {
+        "x": -4240,
+        "z": 7110,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "South Park",
+      {
+        "x": 420,
+        "z": 15100,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ]
+  ],
+  "text": {
+    "picture": "Downtown Pittsburgh and its three rivers as a 3D miniature",
+    "searchHint": "Try “Grant Street”, “Point State Park”, “Carnegie Mellon” or a flight.",
+    "buildingRest": "Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints). Height is estimated from the kind of building where none is recorded",
+    "form": "Buildings, streets and water are OpenStreetMap and Overture Maps data, and the ground’s height is from the USGS 3D Elevation Program. Colors, windows and trees are stylized.",
+    "credits": [
+      "City form: © ",
+      [
+        "OpenStreetMap contributors",
+        "https://www.openstreetmap.org/copyright"
+      ],
+      " and ",
+      [
+        "Overture Maps Foundation",
+        "https://overturemaps.org/"
+      ],
+      " (buildings, with Microsoft and Esri Community Maps footprints); elevation from the ",
+      [
+        "USGS 3D Elevation Program",
+        "https://www.usgs.gov/3d-elevation-program"
+      ],
+      ", with gaps filled from ",
+      [
+        "Terrain Tiles on AWS",
+        "https://registry.opendata.aws/terrain-tiles/"
+      ],
+      ". Transmission lines: OpenStreetMap. Aircraft: ",
+      [
+        "adsb.fi",
+        "https://adsb.fi/"
+      ],
+      " and ",
+      [
+        "adsb.lol",
+        "https://adsb.lol/"
+      ],
+      " (ODbL). Weather: ",
+      [
+        "Open-Meteo",
+        "https://open-meteo.com/"
+      ],
+      " (CC BY 4.0). "
+    ],
+    "standing": "An independent experiment. Not affiliated with or endorsed by any data provider. Not for navigation, safety or travel decisions."
+  },
+  "labels": {
+    "water": [
+      [
+        "Allegheny River",
+        2210,
+        -2720,
+        8
+      ],
+      [
+        "Monongahela River",
+        2250,
+        830,
+        8
+      ],
+      [
+        "Ohio River",
+        -3100,
+        -1450,
+        8
+      ]
+    ]
+  },
+  "by": {
+    "name": "Spatial Inc.",
+    "url": "https://spatialintel.app"
+  }
+}

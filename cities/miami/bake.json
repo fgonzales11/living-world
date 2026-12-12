@@ -1,0 +1,34 @@
+{
+  "osm": "https://download.geofabrik.de/north-america/us/florida/florida-latest.osm.pbf",
+  "buildings": { "db": "data/buildings.duckdb", "table": "buildings_miami", "fill": "osm" },
+  "elevation": "3dep",
+  "utilities": ["transmission"],
+  "ground": 1.6,
+  "bridges": [
+    {
+      "name": "MacArthur Causeway, the bridge at the mainland",
+      "deck": [
+        [-80.18532, 25.78703, null], [-80.18181, 25.7872, 23], [-80.18051, 25.78727, 23], [-80.1794, 25.78733], [-80.17818, 25.78716, null]
+      ]
+    },
+    {
+      "name": "Port Boulevard Bridge",
+      "deck": [
+        [-80.18558, 25.78039, null], [-80.18436, 25.78032], [-80.18319, 25.78003], [-80.18264, 25.77982, 23], [-80.18147, 25.77931, 23],
+        [-80.17834, 25.77793, null]
+      ]
+    },
+    {
+      "name": "Julia Tuttle Causeway, the west bridge",
+      "deck": [
+        [-80.18525, 25.81139, null], [-80.18411, 25.81112, 12], [-80.18297, 25.81085, null]
+      ]
+    },
+    {
+      "name": "Julia Tuttle Causeway, the east bridge",
+      "deck": [
+        [-80.147, 25.81036, null], [-80.14564, 25.81034, 12], [-80.14428, 25.81033, null]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,790 @@
+{
+  "v": 1,
+  "id": "pittsburgh-ohio",
+  "name": "Pittsburgh and Ohio",
+  "title": "Spatial Intelligence",
+  "region": "Pittsburgh, Ohio and the Lake Erie shore",
+  "description": "A spatial digital twin of Pittsburgh and of Ohio from Lake Erie south to Dayton, Chillicothe and Marietta.",
+  "tz": "America/New_York",
+  "center": {
+    "lat": 40.441,
+    "lon": -80.0
+  },
+  "bounds": {
+    "south": 39.2884,
+    "west": -84.83,
+    "north": 41.9899,
+    "east": -79.7
+  },
+  "air": {
+    "lat": 40.45,
+    "lon": -80.05,
+    "nm": 40
+  },
+  "airport": {
+    "icao": "KPIT",
+    "iata": "PIT",
+    "name": "Pittsburgh International",
+    "lat": 40.4915,
+    "lon": -80.2329,
+    "groundM": 367,
+    "geoidM": -33,
+    "runways": [
+      [
+        "10L",
+        40.5023,
+        -80.271202,
+        "28R",
+        40.5014,
+        -80.233398
+      ],
+      [
+        "10C",
+        40.489916,
+        -80.24793,
+        "28C",
+        40.488901,
+        -80.209215
+      ],
+      [
+        "10R",
+        40.486698,
+        -80.2519,
+        "28L",
+        40.4856,
+        -80.210602
+      ],
+      [
+        "14",
+        40.495998,
+        -80.224899,
+        "32",
+        40.4799,
+        -80.204803
+      ]
+    ]
+  },
+  "view": {
+    "open": {
+      "x": -350,
+      "z": 20,
+      "dist": 3400,
+      "az": 105,
+      "tilt": 24
+    },
+    "openPhone": {
+      "x": -350,
+      "z": 20,
+      "dist": 4420,
+      "az": 105,
+      "tilt": 26
+    }
+  },
+  "places": [
+    [
+      "Downtown Pittsburgh",
+      {
+        "x": 0,
+        "z": 0,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 34
+      }
+    ],
+    [
+      "Pittsburgh",
+      {
+        "x": 1700,
+        "z": 110,
+        "dist": 24000,
+        "az": 0,
+        "tilt": 44
+      }
+    ],
+    [
+      "Whole region",
+      {
+        "x": -192170,
+        "z": -22010,
+        "dist": 640000,
+        "az": 0,
+        "tilt": 78
+      }
+    ],
+    [
+      "Ohio",
+      {
+        "x": -233320,
+        "z": -17660,
+        "dist": 420000,
+        "az": 0,
+        "tilt": 70
+      }
+    ],
+    [
+      "Point State Park",
+      {
+        "x": -670,
+        "z": -70,
+        "dist": 2200,
+        "az": 60,
+        "tilt": 34
+      }
+    ],
+    [
+      "North Shore: PNC Park and Acrisure Stadium",
+      {
+        "x": -930,
+        "z": -640,
+        "dist": 2600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Mount Washington",
+      {
+        "x": -590,
+        "z": 970,
+        "dist": 2600,
+        "az": 200,
+        "tilt": 34
+      }
+    ],
+    [
+      "Strip District",
+      {
+        "x": 1780,
+        "z": -1220,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "South Side",
+      {
+        "x": 2120,
+        "z": 1390,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Oakland: Pitt and Carnegie Mellon",
+      {
+        "x": 4330,
+        "z": -330,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Schenley Park",
+      {
+        "x": 4920,
+        "z": 670,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Lawrenceville",
+      {
+        "x": 3390,
+        "z": -3220,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Squirrel Hill",
+      {
+        "x": 6530,
+        "z": 330,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Highland Park and the zoo",
+      {
+        "x": 7130,
+        "z": -4660,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Homestead",
+      {
+        "x": 7640,
+        "z": 3660,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Kennywood",
+      {
+        "x": 11540,
+        "z": 6000,
+        "dist": 2600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "McKeesport",
+      {
+        "x": 11520,
+        "z": 10350,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Monroeville",
+      {
+        "x": 17980,
+        "z": 2200,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Oakmont",
+      {
+        "x": 13380,
+        "z": -8960,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "North Park",
+      {
+        "x": -340,
+        "z": -17430,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Neville Island",
+      {
+        "x": -10010,
+        "z": -7440,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Sewickley",
+      {
+        "x": -15650,
+        "z": -10600,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Pittsburgh International",
+      {
+        "x": -19760,
+        "z": -5610,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Mount Lebanon",
+      {
+        "x": -4240,
+        "z": 7110,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "South Park",
+      {
+        "x": 420,
+        "z": 15100,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Cleveland",
+      {
+        "x": -143840,
+        "z": -117540,
+        "dist": 4600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Cleveland: University Circle",
+      {
+        "x": -136170,
+        "z": -118540,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Cleveland Hopkins International",
+      {
+        "x": -156940,
+        "z": -107790,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Columbus",
+      {
+        "x": -254420,
+        "z": 53280,
+        "dist": 4600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Columbus: Ohio State University",
+      {
+        "x": -256200,
+        "z": 48780,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "John Glenn Columbus International",
+      {
+        "x": -245350,
+        "z": 49190,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Toledo",
+      {
+        "x": -300160,
+        "z": -134560,
+        "dist": 4600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Akron",
+      {
+        "x": -128870,
+        "z": -71110,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Dayton",
+      {
+        "x": -355620,
+        "z": 75740,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Wright-Patterson Air Force Base",
+      {
+        "x": -343470,
+        "z": 68280,
+        "dist": 7000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Youngstown",
+      {
+        "x": -55100,
+        "z": -73160,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Canton",
+      {
+        "x": -116950,
+        "z": -39740,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Lorain",
+      {
+        "x": -185160,
+        "z": -112350,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Sandusky and Cedar Point",
+      {
+        "x": -228220,
+        "z": -114260,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Lake Erie Islands: Put-in-Bay",
+      {
+        "x": -239250,
+        "z": -134700,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Mansfield",
+      {
+        "x": -213410,
+        "z": -35250,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Springfield",
+      {
+        "x": -323150,
+        "z": 57390,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Lima",
+      {
+        "x": -348290,
+        "z": -33490,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Findlay",
+      {
+        "x": -309660,
+        "z": -66980,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Zanesville",
+      {
+        "x": -170800,
+        "z": 55600,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Newark",
+      {
+        "x": -203730,
+        "z": 42520,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Lancaster",
+      {
+        "x": -220530,
+        "z": 80760,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Chillicothe",
+      {
+        "x": -253030,
+        "z": 123020,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Athens: Ohio University",
+      {
+        "x": -178280,
+        "z": 123460,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Marietta",
+      {
+        "x": -123430,
+        "z": 113890,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Steubenville",
+      {
+        "x": -53790,
+        "z": 7910,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Wheeling, West Virginia",
+      {
+        "x": -61160,
+        "z": 41860,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Morgantown, West Virginia",
+      {
+        "x": 3740,
+        "z": 90110,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Erie shore: Ashtabula",
+      {
+        "x": -67010,
+        "z": -158140,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Middletown and Hamilton",
+      {
+        "x": -380090,
+        "z": 108930,
+        "dist": 9000,
+        "az": 20,
+        "tilt": 36
+      }
+    ]
+  ],
+  "text": {
+    "picture": "Downtown Pittsburgh and its three rivers as a 3D miniature",
+    "searchHint": "Try “Grant Street”, “Point State Park”, “Columbus”, “Cleveland” or “Ohio State University”.",
+    "buildingRest": "Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints). Height is estimated from the kind of building where none is recorded",
+    "form": "Buildings, streets and water are OpenStreetMap and Overture Maps data, and the ground’s height is from the USGS 3D Elevation Program. Colors, windows and trees are stylized. East and west are drawn to Pittsburgh’s scale, so the far corners of Ohio are up to 2% wider or narrower than they are.",
+    "credits": [
+      "City form: © ",
+      [
+        "OpenStreetMap contributors",
+        "https://www.openstreetmap.org/copyright"
+      ],
+      " and ",
+      [
+        "Overture Maps Foundation",
+        "https://overturemaps.org/"
+      ],
+      " (buildings, with Microsoft and Esri Community Maps footprints); elevation from the ",
+      [
+        "USGS 3D Elevation Program",
+        "https://www.usgs.gov/3d-elevation-program"
+      ],
+      ", with gaps filled from ",
+      [
+        "Terrain Tiles on AWS",
+        "https://registry.opendata.aws/terrain-tiles/"
+      ],
+      ". Transmission lines: OpenStreetMap. Aircraft: ",
+      [
+        "adsb.fi",
+        "https://adsb.fi/"
+      ],
+      " and ",
+      [
+        "adsb.lol",
+        "https://adsb.lol/"
+      ],
+      " (ODbL). Weather: ",
+      [
+        "Open-Meteo",
+        "https://open-meteo.com/"
+      ],
+      " (CC BY 4.0). "
+    ],
+    "standing": "An independent experiment. Not affiliated with or endorsed by any data provider. Not for navigation, safety or travel decisions."
+  },
+  "labels": {
+    "water": [
+      [
+        "Allegheny River",
+        2210,
+        -2720,
+        8
+      ],
+      [
+        "Monongahela River",
+        2250,
+        830,
+        8
+      ],
+      [
+        "Ohio River",
+        -3100,
+        -1450,
+        8
+      ],
+      [
+        "Lake Erie",
+        -173930,
+        -157570,
+        160
+      ],
+      [
+        "Lake Erie",
+        -84840,
+        -159790,
+        100
+      ],
+      [
+        "Sandusky Bay",
+        -243500,
+        -114260,
+        30
+      ],
+      [
+        "Maumee Bay",
+        -290160,
+        -140910,
+        24
+      ],
+      [
+        "Ohio River",
+        -39880,
+        -19880,
+        14
+      ],
+      [
+        "Ohio River",
+        -71270,
+        80060,
+        16
+      ],
+      [
+        "Ohio River",
+        -121320,
+        115600,
+        16
+      ],
+      [
+        "Scioto River",
+        -255370,
+        60070,
+        10
+      ],
+      [
+        "Cuyahoga River",
+        -144230,
+        -116480,
+        8
+      ],
+      [
+        "Maumee River",
+        -302890,
+        -130920,
+        12
+      ],
+      [
+        "Grand Lake St. Marys",
+        -381790,
+        -9880,
+        30
+      ],
+      [
+        "Pymatuning Reservoir",
+        -42420,
+        -126480,
+        26
+      ],
+      [
+        "Mosquito Creek Lake",
+        -64480,
+        -102050,
+        22
+      ],
+      [
+        "Berlin Lake",
+        -87390,
+        -64290,
+        16
+      ]
+    ]
+  },
+  "by": {
+    "name": "Spatial Inc.",
+    "url": "https://spatialintel.app"
+  }
+}

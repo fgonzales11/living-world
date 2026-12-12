@@ -1,0 +1,12 @@
+{
+  "name": "living-streaming",
+  "private": true,
+  "type": "module",
+  "description": "Builds a place anywhere in the United States from data streamed by HTTP range requests: no extract, no footprint table.",
+  "dependencies": {
+    "@duckdb/duckdb-wasm": "^1.33.1-dev57.0",
+    "@mapbox/vector-tile": "^2.0.4",
+    "pbf": "^4.0.1",
+    "pmtiles": "^4.3.0"
+  }
+}

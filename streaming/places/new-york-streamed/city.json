@@ -1,0 +1,100 @@
+{
+  "v": 1,
+  "id": "new-york-streamed",
+  "name": "New York",
+  "title": "Living New York",
+  "region": "New York",
+  "description": "New York built on request from data streamed from Overture Maps and the USGS.",
+  "tz": "America/New_York",
+  "center": {
+    "lat": 40.7128,
+    "lon": -74.006
+  },
+  "bounds": {
+    "south": 40.56781,
+    "west": -74.19673,
+    "north": 40.85779,
+    "east": -73.81527
+  },
+  "view": {
+    "open": {
+      "x": 0,
+      "z": 0,
+      "dist": 3400,
+      "az": 20,
+      "tilt": 26
+    },
+    "openPhone": {
+      "x": 0,
+      "z": 0,
+      "dist": 4400,
+      "az": 20,
+      "tilt": 28
+    }
+  },
+  "places": [
+    [
+      "New York",
+      {
+        "x": 0,
+        "z": 0,
+        "dist": 3400,
+        "az": 20,
+        "tilt": 30
+      }
+    ],
+    [
+      "The whole frame",
+      {
+        "x": 0,
+        "z": 0,
+        "dist": 41843,
+        "az": 0,
+        "tilt": 50
+      }
+    ]
+  ],
+  "text": {
+    "buildingRest": "Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints). Height is estimated from the kind of building where none is recorded",
+    "form": "Buildings, streets and water are Overture Maps data, streamed when the place was asked for, and the ground’s height is from the USGS 3D Elevation Program. Colors, windows and trees are stylized.",
+    "credits": [
+      "City form: ",
+      [
+        "Overture Maps Foundation",
+        "https://overturemaps.org/"
+      ],
+      " (with © ",
+      [
+        "OpenStreetMap contributors",
+        "https://www.openstreetmap.org/copyright"
+      ],
+      ", Microsoft and Esri Community Maps footprints); elevation from the ",
+      [
+        "USGS 3D Elevation Program",
+        "https://www.usgs.gov/3d-elevation-program"
+      ],
+      ", with gaps filled from ",
+      [
+        "Terrain Tiles on AWS",
+        "https://registry.opendata.aws/terrain-tiles/"
+      ],
+      ". Aircraft: ",
+      [
+        "adsb.fi",
+        "https://adsb.fi/"
+      ],
+      " and ",
+      [
+        "adsb.lol",
+        "https://adsb.lol/"
+      ],
+      " (ODbL). Weather: ",
+      [
+        "Open-Meteo",
+        "https://open-meteo.com/"
+      ],
+      " (CC BY 4.0). "
+    ],
+    "standing": "An independent experiment. Not affiliated with or endorsed by any data provider. Not for navigation, safety or travel decisions."
+  }
+}

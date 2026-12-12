@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "id": "spatial",
+  "name": "Spatial Inc.",
+  "cities": [
+    { "id": "boston", "port": 8787, "url": "https://spatialintel.vercel.app/" },
+    { "id": "tampa", "port": 8788, "tiles": "data/tampa", "data": "data/tampa", "url": "https://spatialintel-tampa.vercel.app/" },
+    { "id": "miami", "port": 8789, "tiles": "data/miami", "data": "data/miami", "url": "https://spatialintel-miami.vercel.app/" },
+    { "id": "san-francisco", "port": 8790, "tiles": "data/san-francisco", "data": "data/san-francisco", "url": "https://spatialintel-san-francisco.vercel.app/" },
+    { "id": "san-diego", "port": 8791, "tiles": "data/san-diego", "data": "data/san-diego", "url": "https://spatialintel-san-diego.vercel.app/" },
+    { "id": "houston", "port": 8792, "tiles": "data/houston", "data": "data/houston", "url": "https://spatialintel-houston.vercel.app/" },
+    { "id": "austin", "port": 8793, "tiles": "data/austin", "data": "data/austin", "url": "https://spatialintel-austin.vercel.app/" },
+    { "id": "clemson", "port": 8794, "tiles": "data/clemson", "data": "data/clemson", "url": "https://spatialintel-clemson.vercel.app/" },
+    { "id": "pittsburgh", "port": 8795, "tiles": "data/pittsburgh", "data": "data/pittsburgh", "url": "https://spatialintel-pittsburgh.vercel.app/" }
+  ]
+}

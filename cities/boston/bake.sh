@@ -30,6 +30,8 @@ get https://cdn.mbta.com/MBTA_GTFS.zip "$G/misc/gtfs.zip"
 "$PY" $B/records.py "$G/records" "$OUT"
 # lines under and around the city (old shoreline, flood lines, grid, tunnels, pilings), also a layer of their own
 "$PY" $B/overlays.py "$G" "$OUT"
+# overhead transmission lines, built with their towers: the step of Tampa's recipe, for that one layer. It keeps the overlays above
+"$PY" cities/tampa/bake/utilities.py "$G/osm/ma.osm.pbf" "$G" "$OUT" transmission
 # which maps and air photographs of earlier years exist, for laying on the ground
 "$PY" $B/pastmaps.py "$G" "$OUT"
 # buildings that are approved or rising, from the sibling of the layer the city is baked from
