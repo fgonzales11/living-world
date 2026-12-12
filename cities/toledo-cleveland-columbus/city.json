@@ -1,0 +1,962 @@
+{
+  "v": 1,
+  "id": "toledo-cleveland-columbus",
+  "name": "Toledo, Cleveland and Columbus",
+  "title": "Spatial Intelligence",
+  "region": "Northern and central Ohio, from Indiana to Pennsylvania and from Lake Erie to Columbus",
+  "description": "A spatial digital twin of northern and central Ohio: Toledo, Cleveland, Akron and Youngstown, south through Mansfield and Lima to Columbus, Springfield and Dayton.",
+  "tz": "America/New_York",
+  "center": {
+    "lat": 40.79,
+    "lon": -82.66
+  },
+  "bounds": {
+    "south": 39.55,
+    "west": -84.85,
+    "north": 42.03,
+    "east": -80.47
+  },
+  "air": {
+    "lat": 41.45,
+    "lon": -81.8,
+    "nm": 40
+  },
+  "airport": {
+    "icao": "KCLE",
+    "iata": "CLE",
+    "name": "Cleveland Hopkins",
+    "lat": 41.4117,
+    "lon": -81.8498,
+    "groundM": 241,
+    "geoidM": -34,
+    "runways": [
+      [
+        "10",
+        41.417024,
+        -81.854233,
+        "28",
+        41.416071,
+        -81.832369
+      ],
+      [
+        "6L",
+        41.399887,
+        -81.873479,
+        "24R",
+        41.415762,
+        -81.848396
+      ],
+      [
+        "6R",
+        41.397743,
+        -81.86982,
+        "24L",
+        41.415312,
+        -81.842067
+      ]
+    ]
+  },
+  "view": {
+    "open": {
+      "x": 81560,
+      "z": -78800,
+      "dist": 3400,
+      "az": 345,
+      "tilt": 24
+    },
+    "openPhone": {
+      "x": 81560,
+      "z": -78800,
+      "dist": 4420,
+      "az": 345,
+      "tilt": 26
+    }
+  },
+  "places": [
+    [
+      "Cleveland",
+      {
+        "x": 81410,
+        "z": -78790,
+        "dist": 4600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Columbus",
+      {
+        "x": -28590,
+        "z": 92040,
+        "dist": 4600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Toledo",
+      {
+        "x": -74090,
+        "z": -95810,
+        "dist": 4600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Whole region",
+      {
+        "x": 0,
+        "z": 8000,
+        "dist": 670000,
+        "az": 0,
+        "tilt": 85
+      }
+    ],
+    [
+      "Cleveland: the lakefront and the Rock and Roll Hall of Fame",
+      {
+        "x": 81410,
+        "z": -79790,
+        "dist": 2600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Cleveland: University Circle",
+      {
+        "x": 89050,
+        "z": -79790,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Cleveland: Ohio City and the West Side Market",
+      {
+        "x": 80770,
+        "z": -77150,
+        "dist": 2600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Lakewood",
+      {
+        "x": 72740,
+        "z": -76850,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Cleveland Heights",
+      {
+        "x": 93150,
+        "z": -81070,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Cleveland Hopkins International",
+      {
+        "x": 68380,
+        "z": -69040,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Mentor and Headlands Beach",
+      {
+        "x": 113940,
+        "z": -104390,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Cuyahoga Valley National Park",
+      {
+        "x": 92930,
+        "z": -52300,
+        "dist": 9000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Akron",
+      {
+        "x": 96310,
+        "z": -32360,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Kent State University",
+      {
+        "x": 111280,
+        "z": -39870,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Canton",
+      {
+        "x": 108170,
+        "z": -990,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Youngstown",
+      {
+        "x": 169690,
+        "z": -34410,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Warren",
+      {
+        "x": 155430,
+        "z": -49710,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Salem",
+      {
+        "x": 152190,
+        "z": -12320,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Erie shore: Ashtabula",
+      {
+        "x": 157850,
+        "z": -119390,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Conneaut",
+      {
+        "x": 177730,
+        "z": -128550,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Columbus: Short North and the Arena District",
+      {
+        "x": -29030,
+        "z": 90170,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Columbus: German Village",
+      {
+        "x": -28110,
+        "z": 93730,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Columbus: Ohio State University",
+      {
+        "x": -30360,
+        "z": 87540,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Columbus: Easton",
+      {
+        "x": -21520,
+        "z": 82070,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "John Glenn Columbus International",
+      {
+        "x": -19570,
+        "z": 87950,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Rickenbacker International",
+      {
+        "x": -22600,
+        "z": 108410,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Dublin",
+      {
+        "x": -38330,
+        "z": 76710,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Westerville",
+      {
+        "x": -22710,
+        "z": 73710,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Delaware",
+      {
+        "x": -34440,
+        "z": 54560,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Marysville",
+      {
+        "x": -59680,
+        "z": 61480,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Toledo: Old West End and the Museum of Art",
+      {
+        "x": -75910,
+        "z": -96440,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "University of Toledo",
+      {
+        "x": -80520,
+        "z": -96390,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Toledo Zoo",
+      {
+        "x": -77650,
+        "z": -92120,
+        "dist": 2600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Maumee and Perrysburg",
+      {
+        "x": -82710,
+        "z": -85620,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Toledo Express Airport",
+      {
+        "x": -96880,
+        "z": -88480,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Maumee Bay State Park",
+      {
+        "x": -60350,
+        "z": -98830,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Bowling Green State University",
+      {
+        "x": -81870,
+        "z": -65410,
+        "dist": 3600,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Defiance",
+      {
+        "x": -143130,
+        "z": -54910,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Bryan",
+      {
+        "x": -159730,
+        "z": -76050,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Lima",
+      {
+        "x": -121970,
+        "z": 5260,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Van Wert",
+      {
+        "x": -162400,
+        "z": -8830,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Wapakoneta",
+      {
+        "x": -129440,
+        "z": 24680,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Lorain",
+      {
+        "x": 40310,
+        "z": -73600,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Elyria",
+      {
+        "x": 46620,
+        "z": -64230,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Oberlin College",
+      {
+        "x": 37220,
+        "z": -55860,
+        "dist": 3000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Medina",
+      {
+        "x": 67210,
+        "z": -38690,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Sandusky and Cedar Point",
+      {
+        "x": -2530,
+        "z": -75510,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Lake Erie Islands: Put-in-Bay",
+      {
+        "x": -13500,
+        "z": -95950,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Kelleys Island",
+      {
+        "x": -4220,
+        "z": -89950,
+        "dist": 6500,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Port Clinton",
+      {
+        "x": -23440,
+        "z": -80180,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Fremont",
+      {
+        "x": -38990,
+        "z": -62220,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Tiffin",
+      {
+        "x": -43720,
+        "z": -36040,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Findlay",
+      {
+        "x": -83540,
+        "z": -28230,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Mansfield",
+      {
+        "x": 12210,
+        "z": 3500,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Ashland",
+      {
+        "x": 28850,
+        "z": -8740,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Wooster",
+      {
+        "x": 61180,
+        "z": -1680,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Marion",
+      {
+        "x": -39540,
+        "z": 22350,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Mount Vernon",
+      {
+        "x": 14710,
+        "z": 44040,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Newark",
+      {
+        "x": 21840,
+        "z": 81280,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Zanesville",
+      {
+        "x": 54590,
+        "z": 94360,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Lancaster",
+      {
+        "x": 5120,
+        "z": 119520,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Springfield",
+      {
+        "x": -96960,
+        "z": 96150,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Urbana",
+      {
+        "x": -92200,
+        "z": 75690,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Bellefontaine",
+      {
+        "x": -92820,
+        "z": 47620,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Dayton",
+      {
+        "x": -129270,
+        "z": 114500,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Wright-Patterson Air Force Base",
+      {
+        "x": -117180,
+        "z": 107040,
+        "dist": 7000,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Troy",
+      {
+        "x": -130260,
+        "z": 83340,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Coshocton",
+      {
+        "x": 67560,
+        "z": 57520,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "New Philadelphia",
+      {
+        "x": 102490,
+        "z": 33340,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Cambridge",
+      {
+        "x": 90440,
+        "z": 84260,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Steubenville",
+      {
+        "x": 171000,
+        "z": 46670,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "East Liverpool",
+      {
+        "x": 175780,
+        "z": 19020,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ],
+    [
+      "Wheeling, West Virginia",
+      {
+        "x": 163670,
+        "z": 80620,
+        "dist": 4200,
+        "az": 20,
+        "tilt": 36
+      }
+    ]
+  ],
+  "text": {
+    "picture": "Downtown Cleveland on the Lake Erie shore as a 3D miniature",
+    "searchHint": "Try “Public Square”, “Ohio State University”, “Toledo”, “Cedar Point” or “Akron”.",
+    "buildingRest": "Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints). Height is estimated from the kind of building where none is recorded",
+    "form": "Buildings, streets and water are OpenStreetMap and Overture Maps data, and the ground’s height is from the USGS 3D Elevation Program. Colors, windows and trees are stylized. East and west are drawn to the scale of the middle of the map, near Mansfield, so the Lake Erie shore and the south edge are up to 1.9% wider or narrower than they are.",
+    "credits": [
+      "City form: © ",
+      [
+        "OpenStreetMap contributors",
+        "https://www.openstreetmap.org/copyright"
+      ],
+      " and ",
+      [
+        "Overture Maps Foundation",
+        "https://overturemaps.org/"
+      ],
+      " (buildings, with Microsoft and Esri Community Maps footprints); elevation from the ",
+      [
+        "USGS 3D Elevation Program",
+        "https://www.usgs.gov/3d-elevation-program"
+      ],
+      ", with gaps filled from ",
+      [
+        "Terrain Tiles on AWS",
+        "https://registry.opendata.aws/terrain-tiles/"
+      ],
+      ". Transmission lines: OpenStreetMap. Aircraft: ",
+      [
+        "adsb.fi",
+        "https://adsb.fi/"
+      ],
+      " and ",
+      [
+        "adsb.lol",
+        "https://adsb.lol/"
+      ],
+      " (ODbL). Weather: ",
+      [
+        "Open-Meteo",
+        "https://open-meteo.com/"
+      ],
+      " (CC BY 4.0). "
+    ],
+    "standing": "An independent experiment. Not affiliated with or endorsed by any data provider. Not for navigation, safety or travel decisions."
+  },
+  "labels": {
+    "water": [
+      [
+        "Lake Erie",
+        38820,
+        -109940,
+        130
+      ],
+      [
+        "Lake Erie",
+        119010,
+        -118820,
+        110
+      ],
+      [
+        "Lake Erie",
+        -38820,
+        -107720,
+        70
+      ],
+      [
+        "Sandusky Bay",
+        -17730,
+        -75510,
+        30
+      ],
+      [
+        "Maumee Bay",
+        -64150,
+        -102160,
+        24
+      ],
+      [
+        "Ohio River",
+        153610,
+        118820,
+        16
+      ],
+      [
+        "Scioto River",
+        -29540,
+        98830,
+        10
+      ],
+      [
+        "Cuyahoga River",
+        81030,
+        -77730,
+        8
+      ],
+      [
+        "Maumee River",
+        -76810,
+        -92170,
+        12
+      ],
+      [
+        "Grand Lake St. Marys",
+        -155300,
+        28880,
+        30
+      ],
+      [
+        "Pymatuning Reservoir",
+        182310,
+        -87730,
+        26
+      ],
+      [
+        "Mosquito Creek Lake",
+        160360,
+        -63300,
+        22
+      ],
+      [
+        "Berlin Lake",
+        137570,
+        -25540,
+        16
+      ],
+      [
+        "Alum Creek Lake",
+        -24900,
+        63850,
+        14
+      ],
+      [
+        "Hoover Reservoir",
+        -18150,
+        71070,
+        14
+      ],
+      [
+        "Buckeye Lake",
+        15190,
+        96610,
+        16
+      ],
+      [
+        "Indian Lake",
+        -102970,
+        34980,
+        20
+      ]
+    ]
+  },
+  "by": {
+    "name": "Spatial Inc.",
+    "url": "https://spatialintel.app"
+  }
+}

@@ -3,7 +3,9 @@
 The worldwide extract (tools/bake/osm_extract.py) with two layers more, each written beside layers.pkl:
   coast.pkl   natural=coastline ways, in the direction they were drawn (land on the left), for coast.py
   admin.pkl   named municipalities and census places, for areas.py
-Objects without tags are dropped before they reach Python, which is most of a state file."""
+Objects without tags are dropped before they reach Python, which is most of a state file.
+The first argument is one extract, or several with commas between them for a place that lies across a border. Extracts
+overlap a little (each holds whole the ways and areas that cross its edge), so an object is taken from the first that has it."""
 import sys, pickle, osmium, shapely, numpy as np, time
 from shapely import wkb
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
@@ -30,14 +32,21 @@ def inb(lon, lat): return W - PAD < lon < E + PAD and S - PAD < lat < N + PAD
 # a way or area that starts half a degree away is not ours: say so before its geometry is built
 def far(loc): return loc.valid() and not (W - .5 < loc.lon < E + .5 and S - .5 < loc.lat < N + .5)
 t0 = time.time(); n = 0
-fp = osmium.FileProcessor(pbf).with_locations().with_areas().with_filter(osmium.filter.EmptyTagFilter())
-for o in fp:
+SEEN = {'n': set(), 'w': set(), 'a': set()}; MANY = ',' in pbf
+def scan():
+    for f in pbf.split(','):
+        print('reading', f, flush=True)
+        yield from osmium.FileProcessor(f).with_locations().with_areas().with_filter(osmium.filter.EmptyTagFilter())
+for o in scan():
     n += 1
     if n % 5000000 == 0: print(n, round(time.time() - t0), {k: len(v) for k, v in L.items()}, flush=True)
     t = o.tags
     if not t: continue
     if o.is_node():
         if not inb(o.location.lon, o.location.lat): continue
+        if MANY:
+            if o.id in SEEN['n']: continue
+            SEEN['n'].add(o.id)
         x, y = fwd(o.location.lon, o.location.lat); x, y = float(x), float(y)
         if t.get('natural') == 'tree': L['tree'].append((x, y, t.get('leaf_type', ''), t.get('height', '')))
         if t.get('highway') == 'street_lamp': L['lamp'].append((x, y))
@@ -49,17 +58,20 @@ for o in fp:
         continue
     if o.is_way():
         if far(o.nodes[0].location): continue
+        if o.id in SEEN['w']: continue
         hw, rw, ww = t.get('highway'), t.get('railway'), t.get('waterway')
         ae, mm = t.get('aeroway'), t.get('man_made')
         if t.get('natural') == 'coastline':
             try:
                 g = wkb.loads(fab.create_linestring(o), hex=True); c = shapely.get_coordinates(g)
+                if MANY: SEEN['w'].add(o.id)
                 if ((c[:, 0] > W - CPAD) & (c[:, 0] < E + CPAD) & (c[:, 1] > S - CPAD) & (c[:, 1] < N + CPAD)).any(): COAST.append(to_local(g))
             except Exception: pass
         if not (hw or rw or ww or ae or mm == 'breakwater' or t.get('barrier') in ('city_wall', 'wall')): continue
         if o.is_closed() and (t.get('area') == 'yes'): continue
         try: g = wkb.loads(fab.create_linestring(o), hex=True)
         except Exception: continue
+        if MANY: SEEN['w'].add(o.id)   # after its line was built, as with areas below: a way cut short in one extract may be whole in the next
         c = shapely.get_coordinates(g)
         if not (inb(*c[0]) or inb(*c[-1])): continue
         g = to_local(g)
@@ -86,9 +98,10 @@ for o in fp:
         if 'name' in t:
             for k, vs in POI.items():
                 if t.get(k) in vs: poi = (k, t[k]); break
-        if not (want or cls or poi): continue
+        if not (want or cls or poi) or o.id in SEEN['a']: continue
         try: g = wkb.loads(fab.create_multipolygon(o), hex=True)
         except Exception: continue
+        if MANY: SEEN['a'].add(o.id)   # after its shape was built: an area cut short in one extract may be whole in the next
         c = g.bounds
         if c[2] < W - PAD or c[0] > E + PAD or c[3] < S - PAD or c[1] > N + PAD: continue
         g = to_local(g)

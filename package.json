@@ -16,6 +16,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "probe": "tsx server/src/probe.ts",
+    "export-html": "node tools/export-html.mjs",
+    "export-atlas": "node streaming/export-atlas.mjs",
     "registry": "tsx tools/registry-report.ts",
     "bake": "sh tools/bake.sh",
     "new-city": "node tools/new-city.mjs",

@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 import { cpSync, createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { join, normalize, resolve } from 'node:path';
@@ -16,7 +17,7 @@ const MIME: Record<string, string> = { '.jpg': 'image/jpeg', '.png': 'image/png'
 /** The city in use (CITY, boston when unset): its facts inlined for the browser, its words in the page, its own static files served and shipped. */
 const city: Plugin = {
   name: 'city',
-  config: () => ({ define: { __CITY__: JSON.stringify(CITY) } }),
+  config: () => ({ define: { __CITY__: process.env.ATLAS_EXPORT === '1' ? 'globalThis.__ATLAS_CITY__' : JSON.stringify(CITY) } }),
   transformIndexHtml(html) {
     const boot = existsSync(join(cityDir, 'boot.svg')) ? readFileSync(join(cityDir, 'boot.svg'), 'utf8').trim() : BOOT;
     // what search engines and link previews read: the site and who made it, as schema.org data (%PUBLIC_URL% is filled in by the server)
@@ -45,10 +46,32 @@ const city: Plugin = {
   closeBundle() { if (existsSync(cityStatic)) cpSync(cityStatic, out, { recursive: true }); },
 };
 
+// Only San Francisco needs the extra street-level scene. The standalone
+// exporter embeds its compressed copy directly, including in multi-city atlases.
+const waterfront: Plugin = {
+  name: 'sf-waterfront',
+  apply: () => CITY.id === 'san-francisco' || CITY.id === 'san-francisco-streamed',
+  configureServer(server) {
+    server.middlewares.use('/sf-waterfront.html', (_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Encoding': 'gzip' });
+      createReadStream(join(root, 'sf/sf-waterfront.html.gz')).pipe(res);
+    });
+  },
+  generateBundle() {
+    this.emitFile({ type: 'asset', fileName: 'sf-waterfront.html', source: gunzipSync(readFileSync(join(root, 'sf/sf-waterfront.html.gz'))) });
+    this.emitFile({ type: 'asset', fileName: 'sf-notices.txt', source: readFileSync(join(root, 'sf/sf-notices.txt')) });
+  },
+};
+
 export default defineConfig({
   root,
   publicDir: join(root, 'static'),
   build: { outDir: out, emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 1200 },
-  server: { port: 5173, host: true, proxy: { '/api': 'http://localhost:8787' } },
-  plugins: [city],
+  server: {
+    port: 5173,
+    host: true,
+    open: process.env.VITE_OPEN_BROWSER === '1',
+    proxy: { '/api': `http://localhost:${process.env.PORT ?? 8787}` },
+  },
+  plugins: [city, waterfront],
 });

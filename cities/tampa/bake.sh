@@ -4,13 +4,17 @@
 # Run through `CITY=tampa npm run bake` (tools/bake.sh), which sets CITY, ROOT, G (downloads) and OUT (tiles) and puts tools/bake on PYTHONPATH.
 # Needs: uv (or python3.12 + pip), curl, ~2 GB disk, ~12 GB RAM, ~15 min.
 # cities/<CITY>/bake.json names the sources:
-#   "osm"        an OpenStreetMap extract that covers the place (download.geofabrik.de lists them)
+#   "osm"        an OpenStreetMap extract that covers the place (download.geofabrik.de lists them), or a list of them
+#                for a place that lies across a border (cities/british-columbia): each is read, and what two of them
+#                both hold is taken once
 #   "buildings"  { "db", "table" }: a DuckDB database and the table in it that holds the place's footprints
 #                (data/load_building_footprints.sql fills one table a region from Overture Maps).
 #                "tables": [..] in place of "table" joins several; "fill": "osm" draws OpenStreetMap's own
 #                buildings wherever the frame reaches past what the tables cover
-#   "elevation"  "3dep" takes the ground's height from the USGS 3D Elevation Program (the United States only).
+#   "elevation"  "3dep" takes the ground's height from the USGS 3D Elevation Program (the United States, and what its
+#                service holds across the border: all of the frame of cities/british-columbia).
 #                Left out, it comes from the open Terrarium tiles alone, which in places hold roofs and not ground
+#   "skipAreas"  optional: a regular expression for boundaries OpenStreetMap holds that should not name an area
 #   "bridges"    optional: how high the decks of the place's great bridges run, and their towers and cables
 #                (bake/bake.py says how each is written; cities/san-francisco/bake.json is an example)
 #   "utilities"  optional: power lines and gas pipelines as layers to switch on, from the extract and, for
@@ -31,8 +35,9 @@ get() { [ -s "$2" ] || { echo "downloading $1"; curl -fSL --retry 3 -o "$2.part"
 OSM=$(cfg osm); DB=$(cfg buildings.db); TABLE=$(cfg buildings.tables); [ -n "$TABLE" ] || TABLE=$(cfg buildings.table)
 [ -n "$OSM" ] || { echo "$C/bake.json needs \"osm\": the address of an .osm.pbf extract that covers the place"; exit 1; }
 [ -n "$DB" ] && [ -n "$TABLE" ] || { echo "$C/bake.json needs \"buildings\": { \"db\": a DuckDB file, \"table\": the table of footprints in it }"; exit 1; }
-PBF=$ROOT/.geo/osm/$(basename "$OSM"); mkdir -p "$ROOT/.geo/osm"
-get "$OSM" "$PBF"
+# one extract or several: PBF is their files, with commas between them as bake.json's list comes
+mkdir -p "$ROOT/.geo/osm"; PBF=
+for u in $(echo "$OSM" | tr ',' ' '); do p=$ROOT/.geo/osm/$(basename "$u"); get "$u" "$p"; PBF=${PBF:+$PBF,}$p; done
 # streets, land use, water, trees and names; and beside them the coastline and the towns' boundaries
 [ -s "$G/osm/layers.pkl" ] || "$PY" "$B/osm_extract.py" "$PBF" "$G/osm/layers.pkl"
 # the sea, from the coastline

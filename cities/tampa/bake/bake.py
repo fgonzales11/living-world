@@ -24,6 +24,7 @@ areas.geojson beside it (see docs/NEW_CITY.md).
     f/{x}_{y}.bin                 ground, 4 km far LOD
     b/{x}_{y}.bin  m/  l/         buildings: full, mid, far (4 km)
     t/{x}_{y}.bin                 trees + street lights
+    v/{x}_{y}.bin                 the region, 32 km: only where bake.json says "region": true (a whole state, baked in chunks)
 """
 import sys, os, json, struct, pickle, gzip, math, time, collections, traceback, re
 import numpy as np, shapely, shapely.ops, mapbox_earcut as earcut
@@ -41,7 +42,7 @@ GEO, OUT = sys.argv[1], sys.argv[2]
 BAKE = json.load(open(os.path.join(CITY_DIR, 'bake.json'), encoding='utf8')) if os.path.exists(os.path.join(CITY_DIR, 'bake.json')) else {}
 ONLY = sys.argv[3] if len(sys.argv) > 3 else ''
 Q = 16.0
-for d in 'gfbmlt': os.makedirs(f'{OUT}/{d}', exist_ok=True)
+for d in 'gfbmltv': os.makedirs(f'{OUT}/{d}', exist_ok=True)
 MAT = {k: i for i, k in enumerate(['land', 'park', 'wood', 'grass', 'pitch', 'cemetery', 'golf', 'beach', 'wetland', 'rock', 'residential', 'commercial', 'industrial', 'campus', 'railyard', 'construction', 'parking', 'plaza', 'aerodrome', 'apron', 'pier', 'seawall', 'track', 'playground', 'scrub', 'reserve', 'pool', 'sidewalk', 'footpath', 'service', 'street', 'avenue', 'highway', 'runway', 'taxiway', 'rail', 'breakwater', 'water', 'deckside', 'busway', 'concourse', 'steel', 'vermilion', 'amber'])}
 t0 = time.time()
 def log(*a): print(f'[{time.time() - t0:6.1f}]', *a, flush=True)
@@ -51,6 +52,10 @@ def log(*a): print(f'[{time.time() - t0:6.1f}]', *a, flush=True)
 L = pickle.load(open(GEO + '/osm/layers.pkl', 'rb'))
 import duckdb
 ocean = pickle.load(open(GEO + '/osm/ocean.pkl', 'rb'))
+# bake.json "lake": {"name": "Lake Erie", "level": 173.6}: the coastline here is a great lake's and not the sea's. Its water is then
+# inland water, level at that height (left out, half a metre under what the ground's raster holds across it), and the place has no sea.
+LAKE = BAKE.get('lake'); lake_parts = []
+if LAKE: lake_parts = [p for g in ocean for p in shapely.get_parts(g) if not p.is_empty]; ocean = []
 inland = [(g, n) for g, w, n, s, td in L['water'] if g.area > 200 and w not in ('wastewater',)]
 piers = [g for g, k, fl in L['pier'] if fl != 'yes' and g.area > 20]
 log('water', len(ocean), len(inland), 'piers', len(piers))
@@ -63,7 +68,9 @@ if FLAT:
 else:
     dtm = np.load(GEO + '/ras/dtm10f.npy'); H10, W10 = dtm.shape
     T10 = Affine(10, 0, GX0, 0, -10, N_END)
-    wet_geoms = [g for g in ocean + [g for g, _ in inland] if not g.is_empty]
+    wet_geoms = [g for g in ocean + lake_parts + [g for g, _ in inland] if not g.is_empty]
+    if LAKE and lake_parts and LAKE.get('level') is None:
+        LAKE['level'] = round(float(np.median(dtm[rasterize([(g, 1) for g in lake_parts], out_shape=dtm.shape, transform=T10, dtype='u1').astype(bool)])) - 0.5, 1)
     wet = rasterize([(g, 1) for g in wet_geoms], out_shape=dtm.shape, transform=T10, dtype='u1', all_touched=True).astype(bool) if wet_geoms else np.zeros(dtm.shape, bool)
     pier_r = rasterize([(g, 1) for g in piers], out_shape=dtm.shape, transform=T10, dtype='u1').astype(bool) if piers else np.zeros_like(wet)
     wet &= ~pier_r
@@ -104,6 +111,8 @@ for g, n in inland:
             b = p.buffer(10); tidal = sum(b.intersection(ocean_parts[k]).area for k in oc_tree.query(b, predicate='intersects')) > 20
         lvl = None if (hi - lo > 5 and p.area > 60000) else max(0.6, lo - 0.5)
         W_ITEMS.append([p, lvl, tidal and not fresh(n), n])
+if lake_parts: log('lake', LAKE.get('name'), len(lake_parts), 'pieces at', LAKE.get('level'), 'm')
+LAKE_K0 = len(W_ITEMS); W_ITEMS += [[p, float(LAKE.get('level') or 0.6), False, LAKE.get('name') or ''] for p in lake_parts]
 wt_geo = [w[0] for w in W_ITEMS]
 wt_tree, pier_tree = STRtree(wt_geo), STRtree(piers)
 # a river is drawn in stretches and only the last one touches the sea. On level ground whatever is joined to the
@@ -389,7 +398,7 @@ class Mesh:
     def __init__(s): s.v = []; s.a = []; s.i = []; s.n = 0
     def add(s, xyz, attr, idx):
         s.v.append(xyz); s.a.append(attr); s.i.append(np.asarray(idx, 'i8').reshape(-1) + s.n); s.n += len(xyz)
-    def arrays(s, ox, on):
+    def arrays(s, ox, on, Q=Q):
         if not s.n: return None
         v = np.concatenate(s.v); a = np.concatenate(s.a); i = np.concatenate(s.i).astype('u4')
         p = np.empty((len(v), 4), 'i2'); p[:, 0] = np.clip(np.round((v[:, 0] - ox) * Q), -32767, 32767); p[:, 1] = np.clip(np.round(v[:, 2] * Q), -32767, 32767)
@@ -403,8 +412,8 @@ def write(path, head, secs):
     h = json.dumps({**head, 's': tab}, separators=(',', ':'), ensure_ascii=True).encode(); h += b' ' * (-len(h) % 4)
     d = struct.pack('<4sI', b'LBT1', len(h)) + h + body
     with open(path + '.gz', 'wb') as f: f.write(gzip.compress(d, 6))
-def secs(prefix, mesh, ox, on):
-    r = mesh.arrays(ox, on)
+def secs(prefix, mesh, ox, on, q=Q):
+    r = mesh.arrays(ox, on, q)
     if r is None: return {}
     p, a, i = r
     if len(p) < 65536: i = i.astype('u2')
@@ -427,9 +436,10 @@ def drape(mesh, g, cells, ctree, mat, hf, rnd=0):
         if not len(hit): continue
         shapely.prepare(p)
         full = shapely.contains_properly(p, cells[hit])
-        for c in hit[full]:
-            v = shapely.get_coordinates(cells[c])[:4]; z = hf(v[:, 0], v[:, 1])
-            mesh.add(np.column_stack([v, z, np.zeros(4)]), np.tile([mat, 128, 0, rnd], (4, 1)), [0, 1, 2, 0, 2, 3])
+        if full.any():
+            # the cells that lie whole inside: one grid of them, each corner written once and shared by the cells around it
+            v = shapely.get_coordinates(cells[hit[full]]).reshape(-1, 5, 2)[:, :4].reshape(-1, 2); P, k = np.unique(v, axis=0, return_inverse=True); k = k.reshape(-1, 4)   # sorted, which the codec packs well
+            mesh.add(np.column_stack([P, hf(P[:, 0], P[:, 1]), np.zeros(len(P))]), np.tile([mat, 128, 0, rnd], (len(P), 1)), k[:, [0, 1, 2, 0, 2, 3]])
         for q in shapely.intersection(p, cells[hit[~full]]):
             for r in polys(q):
                 try: v, t = tri_poly(r)
@@ -571,8 +581,8 @@ def ground_tile(tx, ty):
 
 def far_tile(tx, ty):
     SZ = 4000; x0, n0 = tx * SZ, ty * SZ; bx = box(x0, n0, x0 + SZ, n0 + SZ)
-    if not bx.intersects(LIMIT): return None
-    bx = bx.intersection(LIMIT)
+    if not bx.intersects(CLIP): return None
+    bx = bx.intersection(CLIP)
     land, oc, inl, wt, pr = land_water(bx, 6)
     # open water is not made, unless a main road crosses it on a bridge
     if land.is_empty and inl.is_empty and (tx, ty) not in XTRA_F and not any(ROADS[k][1] <= 4 for k in rd_tree.query(bx, predicate='intersects')): return None
@@ -608,8 +618,62 @@ def far_tile(tx, ty):
     write(f'{OUT}/f/{tx}_{ty}.bin', {}, S_)
     return (tx, ty, base.n, ov_.n)
 
+# ------------------------------------------------------------------ the region, 32 km tiles
+# A whole state is thousands of 4 km tiles, too many to draw when all of it is in view. bake.json "region": true adds a level above
+# them: the ground on a 500 m grid, the water and the land use of some size, and the main roads drawn wide enough to see. A tile's
+# numbers are half metres and not sixteenths, so that 32 km fit in them; the engine draws it eight times as large (web/src/engine/tiles.ts).
+VSZ, VQ, VN = 32000, Q / 8, 64
+def region_tile(tx, ty):
+    x0, n0 = tx * VSZ, ty * VSZ; bx = box(x0, n0, x0 + VSZ, n0 + VSZ)
+    if not bx.intersects(CLIP): return None
+    bx = bx.intersection(CLIP); s = VSZ / VN
+    gh_ = height(*np.meshgrid(x0 + np.arange(VN + 1) * s, n0 + np.arange(VN + 1) * s))   # [row north, column east]
+    def hv(x, n):
+        """The ground as this tile draws it: each cell two flat triangles, so what lies on the ground lies on those."""
+        fx = np.clip((np.asarray(x, 'f8') - x0) / s, 0, VN - 1e-9); fn = np.clip((np.asarray(n, 'f8') - n0) / s, 0, VN - 1e-9)
+        i, j = fx.astype(int), fn.astype(int); u, v = fx - i, fn - j
+        h00, h10, h01, h11 = gh_[j, i], gh_[j, i + 1], gh_[j + 1, i], gh_[j + 1, i + 1]
+        return np.where(u + v >= 1, h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11), h00 + u * (h10 - h00) + v * (h01 - h00))
+    ws = []
+    for k in wt_tree.query(bx, predicate='intersects'):
+        if k < LAKE_K0 and wt_geo[k].area < 150000: continue
+        g = wt_geo[k] if k >= LAKE_K0 else wt_geo[k].simplify(40); q = shapely.intersection(g if g.is_valid else g.buffer(0), bx)
+        if not q.is_empty and q.area > 1: ws.append((q, k))
+    for k in oc_tree.query(bx, predicate='intersects'):
+        q = shapely.intersection(ocean_parts[k], bx)
+        if q.area > 1: ws.append((q, -1))
+    wet = shapely.union_all([q for q, _ in ws]) if ws else Polygon()
+    land = bx.difference(wet) if ws else bx; land = land if land.is_valid else land.buffer(0)
+    cells = grid_cells(x0, n0, VSZ, VN); ct = STRtree(cells); base, ov_, wa = Mesh(), Mesh(), Mesh()
+    drape(base, land, cells, ct, MAT['land'], hv)
+    for q, k in ws:
+        if k < 0: continue   # the sea is the engine's own plane
+        lvl = W_ITEMS[k][1]; hf = (lambda x, n, l=lvl: np.full(np.shape(x), l)) if lvl is not None else (lambda x, n: np.maximum(bil(LOWG, x, n) - 0.4, 0.75))
+        drape(wa, q.buffer(0), cells, ct, MAT['water'], hf)
+    byc = collections.defaultdict(list)
+    for k in ar_tree.query(bx, predicate='intersects'):
+        if AREAS[k][0].area > 300000 and AREAS[k][1] not in ('parking', 'pitch', 'track', 'playground', 'pool', 'plaza', 'apron', 'construction'): byc[AREAS[k][1]].append(k)
+    up3 = lambda x, n: hv(x, n) + 3
+    for c in area_order:
+        for k in byc.get(c, []):
+            g = AREAS[k][0].simplify(50); q = shapely.intersection(g if g.is_valid else g.buffer(0), land)
+            drape(ov_, q, cells, ct, MAT[c], up3, rnd=k % 256)
+    for k in sorted(rd_tree.query(bx, predicate='intersects'), key=lambda k: -ROADS[k][1]):
+        g, cl, mat, w, br, ly, one, nl, _, link, _ = ROADS[k]
+        if cl > 2 or link: continue
+        for p in clip_lines(g.simplify(30), bx):
+            c = densify(shapely.get_coordinates(p)[:, :2], 250); ribbon(ov_, c, (110, 80, 50)[cl], mat, hv(c[:, 0], c[:, 1]) + 6, 0, cap=False)
+    S_ = {**secs('b', base, x0 + VSZ / 2, n0 + VSZ / 2, VQ), **secs('o', ov_, x0 + VSZ / 2, n0 + VSZ / 2, VQ), **secs('w', wa, x0 + VSZ / 2, n0 + VSZ / 2, VQ)}
+    if not S_: return None
+    write(f'{OUT}/v/{tx}_{ty}.bin', {}, S_)
+    return (tx, ty, base.n, ov_.n)
+
 # ------------------------------------------------------------------ buildings, areas, trees & lights
 LIMIT = box(X0, N0, X1, N1)
+# A chunk of a wide place (tools/bake/chunked.py) makes only its own tiles, BAKE_CORE as tx0,ty0,tx1,ty1: the frame it reads is
+# wider by a margin, which is there for the tiles at its edge to be drawn from and belongs to its neighbours.
+CORE = [int(v) for v in os.environ['BAKE_CORE'].split(',')] if os.environ.get('BAKE_CORE') else None
+CLIP = box(CORE[0] * TILE, CORE[1] * TILE, (CORE[2] + 1) * TILE, (CORE[3] + 1) * TILE) if CORE else LIMIT
 STY = {k: i for i, k in enumerate(['wood', 'brick', 'brownstone', 'stone', 'concrete', 'glass', 'industrial', 'civic', 'structure', 'modern'])}
 # named areas, drawn by someone local in cities/<id>/areas.geojson (polygons with a "name"). Until someone has, the
 # towns and census places OpenStreetMap holds stand in (areas.py). With neither, the 2.5 km about the centre is one
@@ -629,7 +693,12 @@ TOWNS = set(BAKE.get('dense') or [n for n, _ in HOODS])
 
 def parse_num(s):
     m = re.search(r'[\d.]+', str(s or ''))
-    return float(m.group(0)) if m else None
+    if m is None:
+        return None
+    try:
+        return float(m.group(0))
+    except ValueError:
+        return None
 
 # OSM buildings lookup for heights, levels, names, and building type
 OB = []
@@ -883,30 +952,35 @@ def building_tile(tx, ty):
         tr[:, 1] = np.clip(np.round(z * Q), -32767, 32767)
         tr[:, 2] = np.clip(np.round(-(pts[:, 1] - 500) * Q), -32767, 32767)
         tr[:, 3] = np.clip(np.round(pts[:, 2] * 10), 20, 350)
-        tr = tr[np.random.default_rng((tx + 100) * 1000 + ty + 100).permutation(len(tr))]
+        # Written neighbour after neighbour, along a Z-order curve, which packs to two thirds of what a shuffled list does. The page
+        # shuffles them when it reads the tile ("ord" in its head, web/src/engine/tiles.ts): it thins a wood by drawing the first of its trees.
+        def sp(v): v = (v.astype('i8') + 32768); v = (v | (v << 8)) & 0x00FF00FF; v = (v | (v << 4)) & 0x0F0F0F0F; v = (v | (v << 2)) & 0x33333333; return (v | (v << 1)) & 0x55555555
+        tr = tr[np.argsort(sp(tr[:, 0]) | (sp(tr[:, 2]) << 1), kind='stable')]
     li = LIGHTS.get((tx, ty)); la = np.zeros((0, 4), 'i2')
     if li is not None and len(li):
         z = height(li[:, 0], li[:, 1]); la = np.zeros((len(li), 4), 'i2')
         la[:, 0] = np.clip(np.round((li[:, 0] - ox) * Q), -32767, 32767)
         la[:, 1] = np.clip(np.round(z * Q), -32767, 32767)
         la[:, 2] = np.clip(np.round(-(li[:, 1] - on) * Q), -32767, 32767)
-    if len(tr) or len(la): write(f'{OUT}/t/{tx}_{ty}.bin', {}, {'t': tr if len(tr) else None, 'l': la if len(la) else None})
+    if len(tr) or len(la): write(f'{OUT}/t/{tx}_{ty}.bin', {'ord': 1} if len(tr) else {}, {'t': tr if len(tr) else None, 'l': la if len(la) else None})
     keep = [t for t in tall if t[5] - t[1] > 10 or t[6] > 320]
     return (tx, ty, B.n, M.n, len(tr), len(la), keep)
 
 def run(job):
     k, tx, ty = job
-    try: return k, {'g': ground_tile, 'f': far_tile, 'b': building_tile}[k](tx, ty)
+    try: return k, {'g': ground_tile, 'f': far_tile, 'b': building_tile, 'v': region_tile}[k](tx, ty)
     except Exception: print('ERR', job, traceback.format_exc()[-900:], flush=True); return k, None
 
 if __name__ == '__main__':
     jobs = []
     rng = [(tx, ty) for tx in range(TX0, TX1 + 1) for ty in range(TY0, TY1 + 1)]
     if ONLY == 'core': rng = [(x, y) for x, y in rng if -14 <= x <= 14 and -12 <= y <= 12]
+    if CORE: rng = [(x, y) for x, y in rng if CORE[0] <= x <= CORE[2] and CORE[1] <= y <= CORE[3]]
     jobs += [('b', *t) for t in rng] + [('g', *t) for t in rng]
     fr = sorted({(math.floor(x / 4), math.floor(y / 4)) for x, y in rng}); jobs += [('f', *t) for t in fr]
-    jobs.sort(key=lambda j: (abs(j[1]) + abs(j[2])) * (4 if j[0] == 'f' else 1))
-    man = {'g': [], 'f': [], 'b': [], 'm': [], 'l': [], 't': []}; far = collections.defaultdict(list); tot = collections.Counter()
+    if BAKE.get('region'): jobs += [('v', *t) for t in sorted({(math.floor(x / 32), math.floor(y / 32)) for x, y in rng})]
+    jobs.sort(key=lambda j: (abs(j[1]) + abs(j[2])) * (32 if j[0] == 'v' else 4 if j[0] == 'f' else 1))
+    man = {'g': [], 'f': [], 'b': [], 'm': [], 'l': [], 't': [], 'v': []}; far = collections.defaultdict(list); tot = collections.Counter()
     ncpu = int(os.environ.get('BAKE_PROCS') or min(16, max(4, (os.cpu_count() or 8) - 1)))
     # Fork the workers and freeze what is loaded, so that all of them read the one copy of the region the parent holds.
     # macOS starts workers afresh by default, and each would then load the whole region again.
@@ -918,6 +992,7 @@ if __name__ == '__main__':
             if r is None: continue
             if k == 'g': man['g'].append(r[:2]); tot['gbase'] += r[2]; tot['gover'] += r[3]
             elif k == 'f': man['f'].append(r[:2]); tot['fover'] += r[3]
+            elif k == 'v': man['v'].append(r[:2]); tot['vbase'] += r[2]
             else:
                 tx, ty, bn, mn, tn, ln, keep = r; tot['bv'] += bn; tot['mv'] += mn; tot['trees'] += tn; tot['lamps'] += ln
                 if bn: man['b'].append((tx, ty))
@@ -944,6 +1019,7 @@ if __name__ == '__main__':
         if name and c <= 5:
             p = g.interpolate(.5, normalized=True); k = (name, round(p.x / 2500), round(p.y / 2500))
             if k not in st or g.length > st[k][2]: st[k] = (round(p.x), round(p.y), g.length)
+    if not man['v']: del man['v']
     json.dump(dict(lat0=LAT0, lon0=LON0, mLat=M_LAT, mLon=M_LON, tile=TILE, cell=CELL, gx0=GX0, gn0=GN0, gw=GW, gh=GH, mats=list(MAT), styles=list(STY), tiles=man, hoods=hd, built=time.strftime('%Y-%m-%d'), city=CITY_ID, decks=DECKS), open(f'{OUT}/meta.json', 'w'), separators=(',', ':'))
     json.dump(dict(places=places, poi=poi, streets=[[k[0], v[0], v[1]] for k, v in st.items()]), open(f'{OUT}/places.json', 'w'), separators=(',', ':'))
     log('done', dict(tot), {k: len(v) for k, v in man.items()})

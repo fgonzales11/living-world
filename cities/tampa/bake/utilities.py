@@ -1,5 +1,6 @@
 """Power lines and gas pipelines, baked as switchable layers beside the tiles: the overlays the engine draws (web/src/live/overlays.ts).
   utilities.py <PBF> <G> <OUT> [<layers>]     keeps what it read in <G>/utilities, writes <OUT>/o/meta.json and <OUT>/o/<id>.json.gz
+<PBF> is one extract, or several with commas between them for a place that lies across a border; a line both hold is taken once.
 A city asks for this step with "utilities" in its bake.json: true for every layer, or a list of the ones it wants, such as
 ["transmission"]. Layers that another step baked into <OUT>/o (Boston's own overlays) are kept as they are and listed first.
 The layers, each left out where the sources hold nothing:
@@ -35,11 +36,13 @@ def osm():
     """Every power line, power cable and pipeline of the extract that has a point in the city's box: (tags, [[lon, lat], ...])."""
     p = f'{SRC}/osm.json'
     if os.path.exists(p) and os.path.getsize(p): return json.load(open(p))
-    rows, keep = [], ('power', 'man_made', 'voltage', 'location', 'substance', 'type')
-    fp = osmium.FileProcessor(PBF).with_locations().with_filter(osmium.filter.EntityFilter(osmium.osm.WAY)).with_filter(osmium.filter.KeyFilter('power', 'man_made'))
-    for o in fp:
+    rows, keep, seen = [], ('power', 'man_made', 'voltage', 'location', 'substance', 'type'), set()
+    def scan():
+        for f in PBF.split(','): yield from osmium.FileProcessor(f).with_locations().with_filter(osmium.filter.EntityFilter(osmium.osm.WAY)).with_filter(osmium.filter.KeyFilter('power', 'man_made'))
+    for o in scan():
         t = o.tags
-        if t.get('power') not in ('line', 'minor_line', 'cable') and t.get('man_made') != 'pipeline': continue
+        if t.get('power') not in ('line', 'minor_line', 'cable') and t.get('man_made') != 'pipeline' or o.id in seen: continue
+        seen.add(o.id)
         c = [[round(n.location.lon, 7), round(n.location.lat, 7)] for n in o.nodes if n.location.valid()]
         if len(c) >= 2 and any(W - PAD < x < E + PAD and S - PAD < y < N + PAD for x, y in c): rows.append([{k: t[k] for k in keep if k in t}, c])
     json.dump(rows, open(p + '.part', 'w'), separators=(',', ':')); os.replace(p + '.part', p); log('osm', len(rows), 'ways'); return rows

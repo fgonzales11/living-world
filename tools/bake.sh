@@ -8,5 +8,5 @@ OUT=$ROOT/$TILES; case "$TILES" in /*) OUT=$TILES;; esac
 G=$ROOT/.geo; [ "$CITY" = boston ] || G=$ROOT/.geo/$CITY
 have=$(tiles_city); [ -z "$have" ] || [ "$have" = "$CITY" ] || { echo "$TILES holds tiles for $have. Move them, or set TILES_DIR to another folder, before baking $CITY."; exit 1; }
 export CITY ROOT G OUT PYTHONPATH="$ROOT/tools/bake${PYTHONPATH:+:$PYTHONPATH}"
-if [ -f "$CITY_DIR/bake.sh" ]; then exec sh "$CITY_DIR/bake.sh"; fi
+if [ -f "$CITY_DIR/bake.sh" ]; then exec sh "$CITY_DIR/bake.sh" "$@"; fi
 exec sh tools/bake/world.sh

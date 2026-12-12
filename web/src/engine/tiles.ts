@@ -1,3 +1,4 @@
+import { cityPack } from '../offline.ts';
 import * as THREE from 'three';
 import { U } from './env.ts';
 import { groundMaterial } from './ground.ts';
@@ -8,7 +9,8 @@ import { lampMaterial, treeDepth, treeGeometry, treeMaterial, treeUniforms } fro
 
 export interface CityMeta {
   lat0: number; lon0: number; tile: number; cell: number; gx0: number; gn0: number; gw: number; gh: number; built: string; v?: string;
-  tiles: Record<'g' | 'f' | 'b' | 'm' | 'l' | 't', [number, number][]>; hoods: { n: string; x: number; y: number; a: number; r: [number, number][] }[]; styles: string[];
+  /** v: a wide region's 32 km tiles, drawn in place of its far tiles when it is seen from a long way off (the bake's bake.json "region"). */
+  tiles: Record<'g' | 'f' | 'b' | 'm' | 'l' | 't', [number, number][]> & { v?: [number, number][] }; hoods: { n: string; x: number; y: number; a: number; r: [number, number][] }[]; styles: string[];
   /** The line and height of each great bridge's deck, as x, z, y every 40 m (bake.json "bridges"). */
   decks?: number[][];
 }
@@ -33,6 +35,10 @@ export class City {
   group = new THREE.Group();
   heightData!: Float32Array; meta!: CityMeta; version = ''; private decks: { p: number[]; x0: number; x1: number; z0: number; z1: number }[] = [];
   private have: Record<string, Set<string>> = {};
+  /** The 32 km tiles of a wide region, where the bake made them: with them, far tiles are fetched only near the view and let go again. */
+  private regions: { tx: number; ty: number; cx: number; cz: number }[] = [];
+  /** Has the place simplified buildings for the middle distance? A bake may leave them out to be smaller (bake.json "mid": false), and the full ones are drawn there. */
+  private mid = true;
   private tiles = new Map<string, Tile>();
   private queue: Tile[] = []; private inflight = 0; private ready: (() => void)[] = [];
   private mats = { base: groundMaterial('base'), overlay: groundMaterial('overlay'), structure: groundMaterial('structure'), far: groundMaterial('far'), farov: groundMaterial('faroverlay'), bld: buildingMaterial(false), bldFar: buildingMaterial(true), water: waterMaterial('inland'), waterFar: waterMaterial('far'), sea: waterMaterial('sea') };
@@ -45,11 +51,13 @@ export class City {
   private workers: Worker[] = []; private jobs = new Map<number, { ok: (d: Decoded) => void; no: (e: unknown) => void }>(); private jid = 0;
   private decode(url: string): Promise<Decoded> {
     if (!this.workers.length) for (let i = 0; i < Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 4) - 1)); i++) { const w = new Worker(new URL('./tile.worker.ts', import.meta.url), { type: 'module' }); w.onmessage = (e) => { const j = this.jobs.get(e.data.id); this.jobs.delete(e.data.id); if (e.data.error) j?.no(e.data.error); else j?.ok(e.data); }; this.workers.push(w); }
-    return new Promise((ok, no) => { const id = ++this.jid; this.jobs.set(id, { ok, no }); this.workers[id % this.workers.length].postMessage({ id, url: new URL(url, location.href).href }); });
+    return new Promise((ok, no) => { const id = ++this.jid; this.jobs.set(id, { ok, no }); const w = this.workers[id % this.workers.length], pack = cityPack(); if (pack) void pack.get(url).then((buf) => { if (buf) w.postMessage({ id, buf }, [buf]); else { this.jobs.delete(id); no('404'); } }, (e) => { this.jobs.delete(id); no(e); }); else w.postMessage({ id, url: new URL(url, location.href).href }); });
   }
   async init(onProgress: (s: string) => void) {
     this.meta = await (await fetch('/city/meta.json', { cache: 'no-cache' })).json(); this.version = this.meta.v ?? this.meta.built;
     for (const [k, v] of Object.entries(this.meta.tiles)) this.have[k] = new Set(v.map(([x, y]) => `${x}_${y}`));
+    this.mid = (this.meta.tiles.m ?? []).length > 0;
+    this.regions = (this.meta.tiles.v ?? []).map(([tx, ty]) => ({ tx, ty, cx: tx * 32000 + 16000, cz: -(ty * 32000 + 16000) }));
     this.decks = (this.meta.decks ?? []).map((p) => { const xs = p.filter((_, i) => i % 3 === 0), zs = p.filter((_, i) => i % 3 === 1); return { p, x0: Math.min(...xs) - 45, x1: Math.max(...xs) + 45, z0: Math.min(...zs) - 45, z1: Math.max(...zs) + 45 }; });
     onProgress('terrain');
     const m = this.meta, h = decodeHeight(await (await fetch('/city/height.bin?v=' + this.version)).arrayBuffer(), m.gw, m.gh);
@@ -61,6 +69,7 @@ export class City {
       const b = await (await fetch('/city/shore.bin?v=' + this.version)).arrayBuffer(), dv = new Float32Array(b, 0, 6), [x, z, w, hh, nw, nh] = dv; this.shoreData = new Uint8Array(b, 24); this.shoreBox = [x, z, w, hh, nw, nh];
       const st = new THREE.DataTexture(new Uint8Array(b, 24), nw, nh, THREE.RedFormat); st.minFilter = st.magFilter = THREE.LinearFilter; st.wrapS = st.wrapT = THREE.ClampToEdgeWrapping; st.needsUpdate = true;
       shore.uShore.value = st; shore.uShoreBox.value.set(x, z, w, hh);
+      U.uNoSea.value = this.shoreData.some((v) => v > 0) ? 0 : 1;   // the field is the distance to land, so all zeros is a place with no sea: its east edge is land's, not open water
     } catch { /* sea still renders, without depth tint */ }
     const sg = new THREE.PlaneGeometry(260000, 260000, 1, 1); sg.rotateX(-Math.PI / 2); { const a = sg.getAttribute('position'), q = new Float32Array(a.count * 4); for (let i = 0; i < a.count; i++) q.set([a.getX(i), a.getY(i), a.getZ(i), 0], i * 4); sg.setAttribute('pos4', new THREE.BufferAttribute(q, 4)); }
     this.sea = new THREE.Mesh(sg, this.mats.sea); this.sea.frustumCulled = false; this.sea.renderOrder = 9; /* after the land, so hidden water costs nothing */ this.group.add(this.sea);
@@ -88,18 +97,23 @@ export class City {
   /** Scene objects for a loaded tile, hidden until chosen. */
   private build(t: Tile, d: Decoded) {
     const { head, s } = d; t.bytes = d.bytes;
+    // a region tile's numbers are half metres, a sixteenth of a metre everywhere else
+    const K = t.kind === 'v' ? 8 : 1;
+    // the culling sphere stands at the tile's own ground: at 40 m it lies under a city 1300 m up (Salt Lake City), and the tile is culled while in view
+    const yc = (this.height(t.cx, t.cz) + 40) / (SC * K);
     const add = (o: THREE.Mesh, order: number, cast = false) => {
-      o.position.set(t.cx, 0, t.cz); o.scale.setScalar(SC); o.renderOrder = order; o.matrixAutoUpdate = false; o.updateMatrix(); o.visible = false; if (cast) { o.userData.cast = true; o.userData.depth = depthMaterial; }
+      if (o.geometry.boundingSphere) o.geometry.boundingSphere.center.y = yc;
+      o.position.set(t.cx, 0, t.cz); o.scale.setScalar(SC * K); o.renderOrder = order; o.matrixAutoUpdate = false; o.updateMatrix(); o.visible = false; if (cast) { o.userData.cast = true; o.userData.depth = depthMaterial; }
       this.group.add(o); t.objs.push(o); o.updateMatrixWorld(true);
     };
     const masked = (o: THREE.Mesh, which: 'gmask' | 'bmask') => { o.onBeforeRender = (_r, _s, _c, _g, mat: any) => { if (!mat.uniforms?.uMaskLo) return; mat.uniforms.uMaskLo.value = (t as any)[which] ?? 0; mat.uniformsNeedUpdate = true; }; };
-    const R = t.kind === 'f' || t.kind === 'l' ? 2900 : 740;
+    const R = t.kind === 'v' ? 23200 / K : t.kind === 'f' || t.kind === 'l' ? 2900 : 740;
     if (t.kind === 'g') {
       if (s.bp) add(new THREE.Mesh(geom(s.bp, s.ba, s.bi, R), this.mats.base), 0);
       if (s.wp) { add(new THREE.Mesh(geom(s.wp, s.wa, s.wi, R), this.mats.water), 4); (t as any).wet = Math.abs(this.height(t.cx, t.cz) - 2) < 6; }
       if (s.op) add(new THREE.Mesh(geom(s.op, s.oa, s.oi, R), this.mats.overlay), 1);
       if (s.sp) add(new THREE.Mesh(geom(s.sp, s.sa, s.si, R + 500), this.mats.structure), 6, true);
-    } else if (t.kind === 'f') {
+    } else if (t.kind === 'f' || t.kind === 'v') {
       if (s.bp) { const o = new THREE.Mesh(geom(s.bp, s.ba, s.bi, R), this.mats.far); masked(o, 'gmask'); add(o, 0); }
       if (s.wp) { const o = new THREE.Mesh(geom(s.wp, s.wa, s.wi, R), this.mats.waterFar); masked(o, 'gmask'); add(o, 4); }
       if (s.op) { const o = new THREE.Mesh(geom(s.op, s.oa, s.oi, R), this.mats.farov); masked(o, 'gmask'); add(o, 1); }
@@ -108,6 +122,13 @@ export class City {
     } else if (t.kind === 'l') { const o = new THREE.Mesh(geom(s.p, s.a, s.i, R), this.mats.bldFar); masked(o, 'bmask'); add(o, 7, true); (t as any).bmesh = o; (t as any).dated = false; if (this.yearOn) void this.dated(t); }
     else if (t.kind === 't') {
       if (s.t) {
+        if (head.ord) {   // baked neighbour after neighbour, which packs small: shuffled here, the same way each time, so that drawing the first of them thins the wood evenly
+          const a = s.t as Int16Array; let st = (Math.imul(t.tx, 73856093) ^ Math.imul(t.ty, 19349663)) | 0;
+          for (let i = (a.length >> 2) - 1; i > 0; i--) {
+            st = (st + 0x6d2b79f5) | 0; let x = Math.imul(st ^ (st >>> 15), 1 | st); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+            const j = (((x ^ (x >>> 14)) >>> 0) % (i + 1)) << 2, k = i << 2; for (let c = 0; c < 4; c++) { const v = a[k + c]; a[k + c] = a[j + c]; a[j + c] = v; }
+          }
+        }
         const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', this.treeGeo[0].getAttribute('position')); g.setAttribute('inst', once(new THREE.InstancedBufferAttribute(s.t, 4, true))); g.instanceCount = s.t.length / 4; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 20, 0), R);
         const o = new THREE.Mesh(g, treeMaterial); o.position.set(t.cx, 0, t.cz); o.renderOrder = 8; o.visible = false; o.matrixAutoUpdate = false; o.updateMatrix(); o.userData.cast = true; o.userData.depth = treeDepth; o.userData.n = s.t.length / 4; this.group.add(o); t.objs.push(o); o.updateMatrixWorld(true);
       }
@@ -120,7 +141,7 @@ export class City {
   private get(kind: string, tx: number, ty: number): Tile | null {
     const k = `${tx}_${ty}`; if (!this.have[kind]?.has(k)) return null;
     const key = kind + k; let t = this.tiles.get(key);
-    if (!t) { const S = kind === 'f' || kind === 'l' ? 4000 : 1000; t = { key, kind, tx, ty, cx: tx * S + S / 2, cz: -(ty * S + S / 2), state: 0, objs: [], used: 0, bytes: 0, wantT: 0, fails: 0 }; this.tiles.set(key, t); }
+    if (!t) { const S = kind === 'v' ? 32000 : kind === 'f' || kind === 'l' ? 4000 : 1000; t = { key, kind, tx, ty, cx: tx * S + S / 2, cz: -(ty * S + S / 2), state: 0, objs: [], used: 0, bytes: 0, wantT: 0, fails: 0 }; this.tiles.set(key, t); }
     return t;
   }
   private want(t: Tile | null, pri: number) { if (!t) return; t.used = this.frame; t.wantT = pri; if (t.state === 0) { t.state = 1; this.queue.push(t); } }
@@ -147,30 +168,56 @@ export class City {
     for (const t of this.tiles.values()) if (t.state === 2) for (const o of t.objs) o.visible = false;
     const gmask = new Map<string, number>(), bmask = new Map<string, number>(); this.casters.length = 0; this.lights.length = 0;
     const cp = cam.position; let miss = 0;
-    const X0 = this.meta.gx0 / 1000, X1 = X0 + (this.meta.gw - 1) / 32, Y0 = this.meta.gn0 / 1000, Y1 = Y0 + (this.meta.gh - 1) / 32;
+    const X0 = this.meta.gx0 / 1000, X1 = X0 + ((this.meta.gw - 1) * this.meta.cell) / 1000, Y0 = this.meta.gn0 / 1000, Y1 = Y0 + ((this.meta.gh - 1) * this.meta.cell) / 1000;
     // near tiles in a window around the focus
     const reach = Math.ceil(Math.min(MID, cp.distanceTo(focus) * 2.2) / 1000) + 1, fx = Math.floor(focus.x / 1000), fy = Math.floor(-focus.z / 1000), rr = Math.min(reach, 20);
     for (let ty = Math.max(Y0, fy - rr); ty <= Math.min(Y1 - 1, fy + rr); ty++) for (let tx = Math.max(X0, fx - rr); tx <= Math.min(X1 - 1, fx + rr); tx++) {
-      const cx = tx * 1000 + 500, cz = -(ty * 1000 + 500), d = Math.max(1, Math.hypot(cp.x - cx, cp.y, cp.z - cz) - 500);
+      const cx = tx * 1000 + 500, cz = -(ty * 1000 + 500), gy = this.height(cx, cz), d = Math.max(1, Math.hypot(cp.x - cx, cp.y - gy, cp.z - cz) - 500);
       if (d > MID) continue;
-      sph.center.set(cx, 60, cz); sph.radius = 800; const vis = frustum.intersectsSphere(sph); sph.radius = 1500; const nearVis = vis || frustum.intersectsSphere(sph);
+      sph.center.set(cx, gy + 60, cz); sph.radius = 800; const vis = frustum.intersectsSphere(sph); sph.radius = 1500; const nearVis = vis || frustum.intersectsSphere(sph);
       if (!nearVis) continue;
       const pk = `${Math.floor(tx / 4)}_${Math.floor(ty / 4)}`, bit = 2 ** ((((ty % 4) + 4) % 4) * 4 + (((tx % 4) + 4) % 4)), pri = d + (vis ? 0 : 1e5);
       if (d < NEAR_G) { const g = this.get('g', tx, ty); if (g) { this.want(g, pri); if (g.state === 2) { if (vis) { this.show(g, true); if ((g as any).wet) water = true; } gmask.set(pk, (gmask.get(pk) ?? 0) + bit); } else if (vis) miss++; } }
-      const full = d < FULL, b = full ? this.get('b', tx, ty) : null, m = this.get('m', tx, ty); this.want(b, pri + 50); let shown: Tile | null = null;
+      const full = d < FULL || !this.mid, b = full ? this.get('b', tx, ty) : null, m = this.get('m', tx, ty); this.want(b, pri + 50); let shown: Tile | null = null;
       if (b && b.state === 2) shown = b; else { this.want(m, pri + 20); if (m && m.state === 2) shown = m; else if (full === false) { const b2 = this.tiles.get(`b${tx}_${ty}`); if (b2?.state === 2) shown = b2; } if (vis && (full ? b : m && !shown)) miss++; }
       if (shown) { shown.used = this.frame; bmask.set(pk, (bmask.get(pk) ?? 0) + bit); for (const o of shown.objs) { o.visible = vis; this.casters.push(o); } }
       const gt = this.tiles.get(`g${tx}_${ty}`); if (gt?.state === 2 && d < NEAR_G) for (const o of gt.objs) if (o.userData.cast) this.casters.push(o);
       if (d < TREE && this.showTrees) { const t = this.get('t', tx, ty); this.want(t, pri + 400); if (t?.state === 2) for (const o of t.objs) { if (o.userData.lamp) { o.visible = vis && U.uLamps.value > 0.02; if (U.uLamps.value > 0.02) this.lights.push(o); } else { o.visible = vis; const g = (o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry, src = this.treeGeo[d < TREE1 ? 0 : 1].getAttribute('position'); if (g.getAttribute('position') !== src) g.setAttribute('position', src); const k = Math.min(1, Math.max(0.22, 1.25 - d / TREE)); g.instanceCount = Math.round(o.userData.n * k * (0.4 + 0.6 * Math.min(1, q))); if (d < TREE * 0.6) this.casters.push(o); } } }
     }
-    for (const kind of ['f', 'l'] as const) for (const k of this.have[kind] ?? []) {
-      const [tx, ty] = k.split('_').map(Number), cx = tx * 4000 + 2000, cz = -(ty * 4000 + 2000); sph.center.set(cx, 60, cz); sph.radius = 3000;
-      const full = (kind === 'f' ? gmask : bmask).get(k) ?? 0; if (!frustum.intersectsSphere(sph)) continue;
-      const d = Math.hypot(cp.x - cx, cp.y, cp.z - cz), t = this.get(kind, tx, ty)!; this.want(t, d * 0.5 + (kind === 'l' ? 3000 : 0)); (t as any).gmask = (t as any).bmask = full;
-      if (t.state === 2 && full < 65535) { for (const o of t.objs) { o.visible = true; if (kind === 'l' && d < MID * 1.6) this.casters.push(o); } } else if (t.state !== 2) miss++;
+    if (this.regions.length) {
+      // A wide region. Each 32 km tile is drawn whole from far off; nearer, its 4 km tiles stand in for it, and only those in view are fetched.
+      const VFAR = (30000 * q) / pxScale, far = new THREE.Sphere();
+      for (const r of this.regions) {
+        const v = this.get('v', r.tx, r.ty)!, dx = Math.max(Math.abs(cp.x - r.cx) - 16000, 0), dz = Math.max(Math.abs(cp.z - r.cz) - 16000, 0), ry = this.height(r.cx, r.cz), d = Math.hypot(dx, cp.y - ry, dz);
+        this.want(v, 4e5 + d * 0.01); sph.center.set(r.cx, ry + 200, r.cz); sph.radius = 23200; if (!frustum.intersectsSphere(sph)) continue;
+        let whole = d > VFAR, near = false; const kids: [Tile, number, 'f' | 'l', number][] = [];
+        if (!whole) {
+          let got = true;
+          for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) {
+            const tx = r.tx * 8 + i, ty = r.ty * 8 + j, k = `${tx}_${ty}`, cx = tx * 4000 + 2000, cz = -(ty * 4000 + 2000), fy = this.height(cx, cz); far.center.set(cx, fy + 60, cz); far.radius = 3000; if (!frustum.intersectsSphere(far)) continue;
+            const dd = Math.hypot(cp.x - cx, cp.y - fy, cp.z - cz);
+            for (const kind of ['f', 'l'] as const) {
+              const t = this.get(kind, tx, ty); if (!t) continue; const full = (kind === 'f' ? gmask : bmask).get(k) ?? 0; if (full) near = true;
+              this.want(t, dd * 0.5 + (kind === 'l' ? 3000 : 0)); (t as any).gmask = (t as any).bmask = full;
+              if (t.state === 2) kids.push([t, full, kind, dd]); else { miss++; if (kind === 'f') got = false; }
+            }
+          }
+          // until its far tiles are in, the region tile stands for them, unless near tiles are drawn in it, which it would cut through
+          if (!got && !near) whole = true;
+        }
+        if (whole) { if (v.state === 2) for (const o of v.objs) o.visible = true; else miss++; }
+        else for (const [t, full, kind, dd] of kids) if (full < 65535) for (const o of t.objs) { o.visible = true; if (kind === 'l' && dd < MID * 1.6) this.casters.push(o); }
+      }
+    } else {
+      for (const kind of ['f', 'l'] as const) for (const k of this.have[kind] ?? []) {
+        const [tx, ty] = k.split('_').map(Number), cx = tx * 4000 + 2000, cz = -(ty * 4000 + 2000), fy = this.height(cx, cz); sph.center.set(cx, fy + 60, cz); sph.radius = 3000;
+        const full = (kind === 'f' ? gmask : bmask).get(k) ?? 0; if (!frustum.intersectsSphere(sph)) continue;
+        const d = Math.hypot(cp.x - cx, cp.y - fy, cp.z - cz), t = this.get(kind, tx, ty)!; this.want(t, d * 0.5 + (kind === 'l' ? 3000 : 0)); (t as any).gmask = (t as any).bmask = full;
+        if (t.state === 2 && full < 65535) { for (const o of t.objs) { o.visible = true; if (kind === 'l' && d < MID * 1.6) this.casters.push(o); } } else if (t.state !== 2) miss++;
+      }
+      // Distant terrain and skyline are small. Once the first view is in, fetch all of it so no flight ever outruns the ground.
+      if (this.loadedOnce && q >= 0.7 && this.queue.length === 0 && this.inflight < 3) for (const kind of ['f', 'l'] as const) { let n = 0; for (const k of this.have[kind]) { const [tx, ty] = k.split('_').map(Number), t = this.get(kind, tx, ty)!; if (t.state === 0 && n++ < 2) this.want(t, 9e5); else if (t.state !== 0) t.used = this.frame; } }
     }
-    // Distant terrain and skyline are small. Once the first view is in, fetch all of it so no flight ever outruns the ground.
-    if (this.loadedOnce && q >= 0.7 && this.queue.length === 0 && this.inflight < 3) for (const kind of ['f', 'l'] as const) { let n = 0; for (const k of this.have[kind]) { const [tx, ty] = k.split('_').map(Number), t = this.get(kind, tx, ty)!; if (t.state === 0 && n++ < 2) this.want(t, 9e5); else if (t.state !== 0) t.used = this.frame; } }
     this.waterInView = water || this.seaInView(cam);
     this.pending = miss + this.ready.length; if (!this.loadedOnce && miss === 0 && this.frame > 5) this.loadedOnce = true;
     this.pump(); if (this.frame % 120 === 0) this.evict();
@@ -178,8 +225,13 @@ export class City {
     treeUniforms.uKeep.value = 1;
   }
   private evict() {
-    const list = [...this.tiles.values()].filter((t) => t.state === 2 && t.kind !== 'f' && t.kind !== 'l').sort((a, b) => a.used - b.used); let bytes = list.reduce((s, t) => s + t.bytes, 0); const cap = this.budget * Math.min(1, this.quality);
-    for (const t of list) { if (bytes < cap || this.frame - t.used < 240) break; bytes -= t.bytes; for (const o of t.objs) { this.group.remove(o); (o as THREE.Mesh).geometry.dispose(); } t.objs = []; t.state = 0; t.info = undefined; }
+    const list = [...this.tiles.values()].filter((t) => t.state === 2 && t.kind !== 'f' && t.kind !== 'l' && t.kind !== 'v').sort((a, b) => a.used - b.used); let bytes = list.reduce((s, t) => s + t.bytes, 0); const cap = this.budget * Math.min(1, this.quality);
+    const drop = (t: Tile) => { for (const o of t.objs) { this.group.remove(o); (o as THREE.Mesh).geometry.dispose(); } t.objs = []; t.state = 0; t.info = undefined; };
+    for (const t of list) { if (bytes < cap || this.frame - t.used < 240) break; bytes -= t.bytes; drop(t); }
+    if (!this.regions.length) return;
+    // a region's far tiles are too many to keep: the ones longest out of view go once they hold more than their share
+    const fl = [...this.tiles.values()].filter((t) => t.state === 2 && (t.kind === 'f' || t.kind === 'l')).sort((a, b) => a.used - b.used); let fb = fl.reduce((s, t) => s + t.bytes, 0);
+    for (const t of fl) { if (fb < 220e6 || this.frame - t.used < 600) break; fb -= t.bytes; drop(t); }
   }
   /** March a ray through building boxes of loaded tiles. Returns the first building hit; its id is the tile and the record's place in it. */
   // ---- the city in a chosen year. A city may bake, beside its tiles, the year of the building each vertex belongs to
@@ -209,7 +261,7 @@ export class City {
     let best: any = null, bt = Infinity, wide: any = null, wt = Infinity; const o = ray.origin, d = ray.direction;
     for (const t of this.tiles.values()) {
       if (!t.info || t.state !== 2 || this.frame - t.used > 5) continue;
-      const hit = new THREE.Sphere(new THREE.Vector3(t.cx, 60, t.cz), 820); if (!ray.intersectsSphere(hit)) continue;
+      const hit = new THREE.Sphere(new THREE.Vector3(t.cx, this.height(t.cx, t.cz) + 60, t.cz), 820); if (!ray.intersectsSphere(hit)) continue;
       const I = t.info; for (let k = 0; k < I.length; k += 7) {
         const x0 = t.cx + I[k] / 4, z1 = t.cz - I[k + 1] / 4, x1 = t.cx + I[k + 2] / 4, z0 = t.cz - I[k + 3] / 4, y0 = I[k + 4] / 4, y1 = I[k + 5] / 4; const big = x1 - x0 > 250 || z0 - z1 > 250 || z1 - z0 > 250; let lo = 0, hi = big ? wt : bt;
         let a = (x0 - o.x) / d.x, b = (x1 - o.x) / d.x; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); a = (z0 - o.z) / d.z; b = (z1 - o.z) / d.z; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); a = (y0 - o.y) / d.y; b = (y1 - o.y) / d.y; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b));
