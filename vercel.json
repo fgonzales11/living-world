@@ -39,100 +39,10 @@
         "failureThreshold": 4
       }
     },
-    "poller-miami": {
-      "root": ".",
-      "entrypoint": "Dockerfile#miami",
-      "command": ["env", "CITY=miami", "node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
-      "instances": { "sfo1": 1 },
-      "resources": { "requests": { "memory": "1Gi" } },
-      "terminationGracePeriodSeconds": 20,
-      "livenessProbe": {
-        "httpGet": { "port": 8787, "path": "/api/health" },
-        "initialDelaySeconds": 60,
-        "periodSeconds": 30,
-        "timeoutSeconds": 5,
-        "failureThreshold": 4
-      }
-    },
-    "poller-tampa": {
-      "root": ".",
-      "entrypoint": "Dockerfile#tampa",
-      "command": ["env", "CITY=tampa", "node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
-      "instances": { "sfo1": 1 },
-      "resources": { "requests": { "memory": "1Gi" } },
-      "terminationGracePeriodSeconds": 20,
-      "livenessProbe": {
-        "httpGet": { "port": 8787, "path": "/api/health" },
-        "initialDelaySeconds": 60,
-        "periodSeconds": 30,
-        "timeoutSeconds": 5,
-        "failureThreshold": 4
-      }
-    },
-    "poller-san-diego": {
-      "root": ".",
-      "entrypoint": "Dockerfile#san-diego",
-      "command": ["env", "CITY=san-diego", "node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
-      "instances": { "sfo1": 1 },
-      "resources": { "requests": { "memory": "1Gi" } },
-      "terminationGracePeriodSeconds": 20,
-      "livenessProbe": {
-        "httpGet": { "port": 8787, "path": "/api/health" },
-        "initialDelaySeconds": 60,
-        "periodSeconds": 30,
-        "timeoutSeconds": 5,
-        "failureThreshold": 4
-      }
-    },
     "poller-san-francisco": {
       "root": ".",
       "entrypoint": "Dockerfile#san-francisco",
       "command": ["env", "CITY=san-francisco", "node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
-      "instances": { "sfo1": 1 },
-      "resources": { "requests": { "memory": "1Gi" } },
-      "terminationGracePeriodSeconds": 20,
-      "livenessProbe": {
-        "httpGet": { "port": 8787, "path": "/api/health" },
-        "initialDelaySeconds": 60,
-        "periodSeconds": 30,
-        "timeoutSeconds": 5,
-        "failureThreshold": 4
-      }
-    },
-    "poller-houston": {
-      "root": ".",
-      "entrypoint": "Dockerfile#houston",
-      "command": ["env", "CITY=houston", "node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
-      "instances": { "sfo1": 1 },
-      "resources": { "requests": { "memory": "1Gi" } },
-      "terminationGracePeriodSeconds": 20,
-      "livenessProbe": {
-        "httpGet": { "port": 8787, "path": "/api/health" },
-        "initialDelaySeconds": 60,
-        "periodSeconds": 30,
-        "timeoutSeconds": 5,
-        "failureThreshold": 4
-      }
-    },
-    "poller-austin": {
-      "root": ".",
-      "entrypoint": "Dockerfile#austin",
-      "command": ["env", "CITY=austin", "node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
-      "instances": { "sfo1": 1 },
-      "resources": { "requests": { "memory": "1Gi" } },
-      "terminationGracePeriodSeconds": 20,
-      "livenessProbe": {
-        "httpGet": { "port": 8787, "path": "/api/health" },
-        "initialDelaySeconds": 60,
-        "periodSeconds": 30,
-        "timeoutSeconds": 5,
-        "failureThreshold": 4
-      }
-    },
-    "poller-clemson": {
-      "root": ".",
-      "entrypoint": "Dockerfile#clemson",
-      "command": ["env", "CITY=clemson", "node", "--import", "tsx", "server/src/main.ts", "--role=poller"],
       "instances": { "sfo1": 1 },
       "resources": { "requests": { "memory": "1Gi" } },
       "terminationGracePeriodSeconds": 20,

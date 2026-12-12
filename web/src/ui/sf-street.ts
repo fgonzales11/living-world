@@ -1,5 +1,7 @@
 import { OFFLINE } from '../offline.ts';
-import { h } from './dom.ts';
+import { h, svg } from './dom.ts';
+
+const FIGURE = 'M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM10 21l1-6-2-2 1-5 4 2 2 3M13 9l-3 1M12 15l3 6';
 import type { Engine } from '../engine/engine.ts';
 
 type Travel = 'walk' | 'drive';
@@ -44,8 +46,14 @@ export function streetControls(engine: Engine) {
       }
     }
   }
-  return h('div', { class: 'sf-entry', role: 'group', 'aria-label': 'Enter San Francisco' },
-    h('span', {}, 'Enter SF'),
-    h('button', { onclick: () => enter('walk') }, 'Walk'),
-    h('button', { onclick: () => enter('drive') }, 'Drive'));
+  const menu = h('div', { class: 'sf-menu', role: 'menu', hidden: true },
+    h('button', { role: 'menuitem', onclick: () => { close(); void enter('walk'); } }, 'Walk'),
+    h('button', { role: 'menuitem', onclick: () => { close(); void enter('drive'); } }, 'Drive'));
+  const toggle = h('button', { class: 'ib', id: 'b-sf', title: 'Enter SF', 'aria-label': 'Enter SF', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, svg(FIGURE));
+  function close() { menu.hidden = true; toggle.setAttribute('aria-expanded', 'false'); }
+  toggle.onclick = () => { menu.hidden = !menu.hidden; toggle.setAttribute('aria-expanded', String(!menu.hidden)); };
+  document.addEventListener('pointerdown', (e) => { if (!wrap.contains(e.target as Node)) close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  const wrap = h('div', { class: 'sf-entry' }, toggle, menu);
+  return wrap;
 }
