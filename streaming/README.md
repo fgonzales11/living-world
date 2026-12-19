@@ -56,7 +56,7 @@ refuses the same addresses. So the site keeps tiles of its own for the places it
 ```sh
 npx tsx tools/live_tiles.ts             # every place of tools/live_places.json that has no tiles yet
 npx tsx tools/live_tiles.ts chicago     # that place again;  --all for every place (after RELEASE changes in source.ts)
-npm run live:deploy                     # build the page, put the tiles beside it, deploy
+npm run live:publish                    # put the tiles where a build on Vercel fetches them (rewrites live/tiles.env)
 ```
 
 Each place gets four PMTiles archives in `.geo/live-tiles/<place>/` (not in git) and a line in
@@ -67,6 +67,14 @@ written is checked: the page's reader (`Source`) must make exactly the same of i
 stops. The page (`entry.ts`) reads `tiles/index.json`; a point within 5 km of a kept place opens that place's map,
 looking at the point, and reads nothing from Overture. Any other place is read from Overture as before, where its host
 serves the page; where it does not, the page says so and lists the places kept.
+
+The site is the Vercel project `living-places`, connected to this repository with `live/` as its Root Directory, so
+`live/vercel.json` is its configuration and the one at the top of the repository (the baked cities) is not read. A
+push to `main` deploys the site and a push to any other branch makes a preview. The build (`live/build.sh`) fetches
+the one archive `live/tiles.env` names from the `live` release of the public repository `si-city-tiles`, checks its
+hash, unpacks it into `.geo/live-tiles` and builds the page beside it. So new or remade tiles reach the site in three
+steps: make them, `npm run live:publish` (which uploads a new archive and rewrites `live/tiles.env`), then commit
+`live/tiles.env` and push. `npm run live:deploy` still deploys what is on this machine without a push.
 
 Made 19 December 2026 for 27 places (Santa Cruz, the 22 cities with civic data, Charleston, Pittsburgh, Bozeman,
 Lisbon): 2.8 GB as Overture sends those tiles, 841 MB kept, 5 to 50 s a place to make. Buildings are two thirds of

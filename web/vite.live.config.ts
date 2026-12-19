@@ -3,7 +3,7 @@
  * whatever place the address names (web/src/stream/). The place is known only when the page runs, so the city's facts are
  * read from a global the entry sets, and the page's words are general ones until then.
  */
-import { cpSync, createReadStream, existsSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, createReadStream, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mergeConfig, type Plugin } from 'vite';
@@ -14,12 +14,14 @@ const BOOT = '<svg viewBox="0 0 560 150" aria-hidden="true"><path class="ghost" 
 const SITE = (process.env.PUBLIC_URL ?? '').replace(/\/+$/, ''); let outDir = '';
 /** The places whose tiles the site keeps itself (tools/live_tiles.ts makes them): served at /tiles here, and put in the built site. */
 const TILES = fileURLToPath(new URL('../.geo/live-tiles', import.meta.url));
+/** The headers a static host should send, kept where a build on Vercel reads them (live/vercel.json). */
+const HOST = JSON.parse(readFileSync(new URL('../live/vercel.json', import.meta.url), 'utf8')) as { headers: unknown[] };
 const live: Plugin = {
   name: 'live',
   enforce: 'post',
   config: () => ({ define: { __CITY__: 'globalThis.__LIVE_CITY__' } }),
   // the built page is a static site of its own: its pictures are of a place drawn this way, not the base city's film,
-  // and it carries the headers a static host should send (vercel.json)
+  // and it carries the headers a static host should send
   configResolved(c: { build: { outDir: string } }) { outDir = c.build.outDir; },
   configureServer(s) {
     s.middlewares.use('/tiles', (req, res, next) => {
@@ -36,11 +38,8 @@ const live: Plugin = {
     if (!outDir || !existsSync(join(outDir, 'index.html'))) return; const media = join(outDir, 'media'), mine = fileURLToPath(new URL('./src/stream/media', import.meta.url));
     rmSync(media, { recursive: true, force: true }); cpSync(mine, media, { recursive: true });
     if (existsSync(join(TILES, 'index.json'))) cpSync(TILES, join(outDir, 'tiles'), { recursive: true });
-    writeFileSync(join(outDir, 'vercel.json'), JSON.stringify({ headers: [
-      { source: '/assets/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
-      { source: '/tiles/(.*)', headers: [{ key: 'Cache-Control', value: 'public, max-age=3600' }] },
-      { source: '/(.*)', headers: [{ key: 'X-Content-Type-Options', value: 'nosniff' }, { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }] },
-    ] }, null, 2) + '\n');
+    // a build on Vercel reads live/vercel.json itself; a folder deployed from here (npm run live:deploy) takes the headers with it
+    if (!process.env.VERCEL) writeFileSync(join(outDir, 'vercel.json'), JSON.stringify({ headers: HOST.headers }, null, 2) + '\n');
   },
   transformIndexHtml: {
     order: 'pre',

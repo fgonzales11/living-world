@@ -90,7 +90,7 @@ export interface City {
 }
 
 /** The engine's own credit, which every city shows in About unless its file says `"credit": false`. */
-export const ENGINE = { title: 'Spatial Intelligence', repo: 'https://living-places-beta.vercel.app/', world: ['Think Tank', 'https://thtank.com'] as [string, string] };
+export const ENGINE = { title: 'Spatial Intelligence', repo: 'https://si-inc.vercel.app/', world: ['Think Tank', 'https://thtank.com'] as [string, string] };
 
 declare const __CITY__: City | undefined;
 // held in a name so the bundler does not take the paths below for assets to ship
