@@ -17,6 +17,10 @@ import { type Ground, SEA_LEVEL } from './field.ts';
 
 export interface Out { head: Record<string, unknown>; s: Sections }
 const STY: Record<string, number> = Object.fromEntries(STYLES.map((k, i) => [k, i]));
+/** The tint that marks a roof with a shape of its own, so that its steep faces are drawn as roof and not as wall. */
+const ROOFED = 10;
+/** Roofs a whole building is built with as the map says; a house's pitched roof is left to the builder's own judgement of houses. */
+const SHAPED = new Set(['flat', 'pyramidal', 'dome', 'onion', 'spherical']);
 const ROADC: Record<string, number> = { motorway: 0, trunk: 1, primary: 2, secondary: 3, tertiary: 4, residential: 5, unclassified: 5, living_street: 5, service: 6, pedestrian: 7, footway: 8, cycleway: 8, path: 8, steps: 8, busway: 4, track: 9, unknown: 5, bridleway: 8, sidewalk: 8, crosswalk: 8 };
 const WIDTH = [3.7, 3.6, 3.5, 3.4, 3.2, 3.0, 2.8, 3.0, 2.0, 2.4], DEFL = [2, 2, 2, 2, 2, 2, 1, 2, 1, 1], RMAT = ['highway', 'highway', 'avenue', 'avenue', 'street', 'street', 'service', 'plaza', 'footpath', 'footpath'];
 const AREA_ORDER = ['residential', 'commercial', 'industrial', 'campus', 'aerodrome', 'railyard', 'cemetery', 'reserve', 'park', 'golf', 'wetland', 'wood', 'scrub', 'grass', 'beach', 'rock', 'construction', 'parking', 'apron', 'plaza', 'track', 'pitch', 'playground', 'pool'];
@@ -27,7 +31,12 @@ const lineBox = (c: Line): Box => { let a = Infinity, b = Infinity, x = -Infinit
 
 /** A road or a rail, whole or as much of it as the tiles at hand hold, of one kind from end to end: on the ground, or a bridge. */
 interface Road { id: string; c: Line; s: Float64Array; len: number; bb: Box; cls: number; mat: number; w: number; n: number; link: boolean; rail: string; svc: boolean; br: boolean; name: string; prof?: { s: Float64Array; p: Line; z: Float64Array } }
-interface Bld { p: Paths; h: number | null; fl: number | null; cls: string; sub: string; name: string; x: number; n: number; area: number }
+/** A part of a building, as the map records it: its outline, where its walls start and stop, and its roof. */
+interface Part { p: Paths; h: number | null; fl: number | null; lo: number; roof: string; rh: number; mat: string }
+interface Bld extends Part { id: string; cls: string; sub: string; name: string; x: number; n: number; area: number; parts: Part[] }
+/** One block to stand on the ground or on another: from lo to top above the building's foot z0, under a roof rh tall. wall is the height the walls are drawn for (the whole building's). */
+interface Solid { poly: Poly; z0: number; lo: number; top: number; wall: number; sty: number; r: number; area: number; roof: string; rh: number; part: boolean }
+const WALLS: Record<string, string> = { glass: 'glass', brick: 'brick', stone: 'stone', sandstone: 'stone', limestone: 'stone', marble: 'stone', granite: 'stone', concrete: 'concrete', cement_block: 'concrete', plaster: 'concrete', stucco: 'concrete', metal: 'modern', steel: 'modern', wood: 'wood', timber_framing: 'wood' };
 
 export class Builder {
   constructor(private f: Frame, private g: Ground, private src: Source) {}
@@ -191,17 +200,20 @@ export class Builder {
     for (const [x, y] of tilesOf(f, this.frame(grow(box, 60)), z)) add(x, y);
     const out: Bld[] = [], wide = grow(box, 400);
     for (let round = 0; ; round++) {
-      const tiles = await Promise.all(keys.values()), by = new Map<string, { t: BTile; b: BPiece }[]>(), before = keys.size; out.length = 0;
+      const tiles = await Promise.all(keys.values()), by = new Map<string, { t: BTile; b: BPiece }[]>(), before = keys.size, parts = new Map<string, Part[]>(); out.length = 0;
       for (const t of tiles) for (const b of t.b) { const l = by.get(b.id); if (l) l.push({ t, b }); else by.set(b.id, [{ t, b }]); }
       for (const ps of by.values()) {
         const one = ps.length === 1, p = one ? ps[0].b.p : unite(ps.flatMap((q) => q.b.p)), bb = boundsOf(p); if (!boxesMeet(bb, wide)) continue;
+        // a part waits for its building, which is cut where the part is and so brings the same tiles in
+        if (ps[0].b.of) { const q = ps[0].b, l = parts.get(q.of); if (l) l.push({ p, h: q.h, fl: q.fl, lo: q.lo, roof: q.roof, rh: q.rh, mat: q.mat }); else parts.set(q.of, [{ p, h: q.h, fl: q.fl, lo: q.lo, roof: q.roof, rh: q.rh, mat: q.mat }]); continue; }
         let a = 0, cx = 0, cy = 0; for (const r of p) for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const k = r[j].x * r[i].y - r[i].x * r[j].y; a += k; cx += (r[j].x + r[i].x) * k; cy += (r[j].y + r[i].y) * k; }
         if (Math.abs(a) < 1) continue; const x = cx / (3 * a) / S, n = cy / (3 * a) / S;
         // a piece that reaches the edge of its tile's margin goes on in the next tile: read that one too, if the building may be ours
         if (round < 3 && x > wide[0] && x < wide[2] && n > wide[1] && n < wide[3]) for (const { t, b } of ps) { if (b.cut & 1) add(t.x - 1, t.y); if (b.cut & 2) add(t.x + 1, t.y); if (b.cut & 4) add(t.x, t.y - 1); if (b.cut & 8) add(t.x, t.y + 1); }
         if (x < box[0] || x >= box[2] || n < box[1] || n >= box[3]) continue;
-        const b = ps[0].b; out.push({ p, h: b.h, fl: b.fl, cls: b.cls, sub: b.sub, name: b.name, x, n, area: a / 2 / (S * S) });
+        const b = ps[0].b; out.push({ id: b.id, p, h: b.h, fl: b.fl, lo: b.lo, roof: b.roof, rh: b.rh, mat: b.mat, cls: b.cls, sub: b.sub, name: b.name, x, n, area: a / 2 / (S * S), parts: [] });
       }
+      for (const b of out) b.parts = parts.get(b.id) ?? [];
       if (keys.size === before) break;
     }
     return out.sort((a, b) => a.x - b.x || a.n - b.n);
@@ -227,14 +239,37 @@ export class Builder {
     return Math.min(600, Math.max(2.6, h));
   }
   /** Walls and a flat roof on a footprint: x, n, z for each corner, and triangles. */
-  private extrude(p: Poly, z0: number, z1: number, below = 4): { v: number[]; i: number[] } {
+  private extrude(p: Poly, z0: number, z1: number, below = 4, under = false): { v: number[]; i: number[] } {
     const v: number[] = [], i: number[] = []; let n = 0;
     for (const r of [p.outer, ...p.holes]) {
       const k = r.length; for (const q of r) v.push(q.x / S, q.y / S, z0 - below); for (const q of r) v.push(q.x / S, q.y / S, z1);
       for (let a = 0; a < k; a++) { const j = (a + 1) % k; i.push(n + a, n + j, n + k + a, n + j, n + k + j, n + k + a); } n += 2 * k;
     }
     const { v: c, t } = triangulate(p); for (let q = 0; q < c.length; q += 2) v.push(c[q], c[q + 1], z1); for (const x of t) i.push(x + n);
+    if (under) { n += c.length / 2; for (let q = 0; q < c.length; q += 2) v.push(c[q], c[q + 1], z0 - below); for (const x of t) i.push(x + n); }
     return { v, i };
+  }
+  /** A roof that draws in to a point or a rounded top: rings of the outline, each smaller and higher than the last, and the tip. */
+  private taper(ring: { x: number; y: number }[], z0: number, z1: number, shape: string): { v: number[]; i: number[] } {
+    const k = ring.length, v: number[] = [], i: number[] = []; let cx = 0, cy = 0; for (const q of ring) { cx += q.x / S; cy += q.y / S; } cx /= k; cy /= k;
+    const steps: [number, number][] = shape === 'pyramidal' ? [[1, 0]] : shape === 'onion' ? [[1, 0], [1.22, 0.16], [1.12, 0.36], [0.72, 0.58], [0.3, 0.76], [0.08, 0.9]] : [[1, 0], [0.94, 0.34], [0.77, 0.64], [0.5, 0.87], [0.2, 0.98]];
+    for (const [s, f] of steps) for (const q of ring) v.push(cx + (q.x / S - cx) * s, cy + (q.y / S - cy) * s, z0 + (z1 - z0) * f);
+    for (let l = 0; l + 1 < steps.length; l++) for (let a = 0; a < k; a++) { const j = (a + 1) % k, u = l * k, w = u + k; i.push(u + a, u + j, w + a, u + j, w + j, w + a); }
+    const u = (steps.length - 1) * k, tip = v.length / 3; v.push(cx, cy, z1); for (let a = 0; a < k; a++) i.push(u + a, u + (a + 1) % k, tip);
+    return { v, i };
+  }
+  /** A block as the engine draws it: walls, with an underside where it stands on nothing, and its roof, which is given apart when it is a shape of its own. */
+  private solid(s: Solid, plain: boolean): { v: number[]; i: number[]; cap: { v: number[]; i: number[] } | null } | null {
+    const foot = plain ? this.mid(s.poly, s.area) : { outer: simplifyRing(s.poly.outer, 0.35), holes: s.poly.holes }; if (!foot || foot.outer.length < 3) return null;
+    const air = s.lo > 0.5, zb = s.z0 + (air ? s.lo : 0), below = air ? 0 : plain ? 3 : 4, zt = s.z0 + s.top, o = obb(foot.outer), span = zt - zb;
+    if (o && !foot.holes.length && (s.roof === 'pyramidal' || s.roof === 'dome' || s.roof === 'onion' || s.roof === 'spherical') && s.area / o.area > 0.5) {
+      const rh = Math.min(span, s.rh || (s.roof === 'onion' ? o.b : o.b * 0.5)), eave = zt - rh, cap = this.taper(foot.outer, eave, zt, s.roof);
+      return eave - zb > 0.3 ? { ...this.extrude(foot, zb, eave, below, air), cap } : { v: [], i: [], cap };
+    }
+    if (o && !foot.holes.length && (s.roof === 'gabled' || s.roof === 'hipped' || s.roof === 'half-hipped' || s.roof === 'gambrel' || s.roof === 'saltbox') && s.area / o.area > 0.8 && o.b > 3) {
+      const rh = Math.min(span - 0.5, s.rh || Math.min(o.b * 0.38, 4.5)); if (rh > 0.6) return { ...this.gable(o.c, zb, zt - rh, zt, s.roof === 'hipped' ? Math.min(0.4, (o.b / o.a) * 0.5) : 0, below), cap: null };
+    }
+    return { ...this.extrude(foot, zb, zt, below, air), cap: null };
   }
   private gable(c: [number, number][], z0: number, eave: number, ridge: number, hip: number, below = 4): { v: number[]; i: number[] } {
     let m1 = [(c[1][0] + c[2][0]) / 2, (c[1][1] + c[2][1]) / 2], m2 = [(c[3][0] + c[0][0]) / 2, (c[3][1] + c[0][1]) / 2]; const d = [m2[0] - m1[0], m2[1] - m1[1]];
@@ -249,13 +284,31 @@ export class Builder {
     const o = obb(foot.outer); if (!o) return null; if (area / Math.max(o.area, 1) > 0.72 || area < 350) return this.rectPoly(o.c);
     const s = simplifyRing(foot.outer, 2.5); return s.length >= 3 ? { outer: s, holes: [] } : this.rectPoly(o.c);
   }
-  private parts(b: Bld): { poly: Poly; z0: number; h: number; sty: number; r: number; area: number }[] {
-    const g = this.g, h = this.tall(b), r = rnd01(b.x, b.n), town = g.town(b.x, b.n), out: { poly: Poly; z0: number; h: number; sty: number; r: number; area: number }[] = [];
-    for (const poly of polysOf(b.p)) {
-      let z0 = Infinity; for (const ring of [poly.outer, ...poly.holes]) for (const q of ring) z0 = Math.min(z0, g.height(q.x / S, q.y / S));
-      const area = ringM2(poly.outer) + poly.holes.reduce((s, q) => s + ringM2(q), 0); out.push({ poly, z0, h, sty: STY[this.style(town, h, area, b.cls, b.sub, r)], r, area });
+  /** What a building is built of: its footprint, or the parts the map gives it (and what of the footprint they leave uncovered), with a box for each piece of the footprint. */
+  private solids(b: Bld): { list: Solid[]; boxes: { bb: Box; z0: number; top: number }[] } {
+    const g = this.g, h = this.tall(b), r = rnd01(b.x, b.n), town = g.town(b.x, b.n), list: Solid[] = [], boxes: { bb: Box; z0: number; top: number }[] = [], polys = polysOf(b.p);
+    const foot = (poly: Poly) => { let z = Infinity; for (const ring of [poly.outer, ...poly.holes]) for (const q of ring) z = Math.min(z, g.height(q.x / S, q.y / S)); return z; };
+    const m2 = (poly: Poly) => ringM2(poly.outer) + poly.holes.reduce((s, q) => s + ringM2(q), 0), bbOf = (poly: Poly): Box => { const [x0, n0, x1, n1] = boundsOf([poly.outer]); return [x0, n0, x1, n1]; };
+    const sty = (hh: number, area: number, mat: string) => STY[WALLS[mat] ?? this.style(town, hh, area, b.cls, b.sub, r)];
+    if (!b.parts.length) {
+      for (const poly of polys) { const z0 = foot(poly), area = m2(poly), st = sty(h, area, b.mat); list.push({ poly, z0, lo: 0, top: h, wall: h, sty: st, r, area, roof: b.roof, rh: b.rh, part: false }); boxes.push({ bb: bbOf(poly), z0, top: z0 + (st ? h : h * 0.9) }); }
+      return { list, boxes };
     }
-    return out;
+    // every part stands on the one foot and shares the one kind of wall, so that a tower and its podium read as a building
+    let z0 = Infinity; for (const poly of polys) z0 = Math.min(z0, foot(poly));
+    const raw: { p: Part; lo: number; top: number }[] = []; let high = 0, floor = Infinity;
+    for (const p of b.parts) {
+      const top = Math.min(600, p.h != null && p.h > 0.5 ? p.h : p.fl ? p.fl * 3.2 + 1.2 : h), lo = Math.min(p.lo, 590); if (top - lo < 0.4) continue;
+      raw.push({ p, lo, top }); high = Math.max(high, top); floor = Math.min(floor, lo > 0.5 ? lo : top);
+    }
+    if (!raw.length) { b.parts = []; return this.solids(b); }
+    const base = sty(high, b.area, b.mat);
+    for (const { p, lo, top } of raw) for (const poly of polysOf(p.p)) { const area = m2(poly); if (area < 1) continue; list.push({ poly, z0, lo, top, wall: high, sty: p.mat in WALLS ? STY[WALLS[p.mat]] : base, r, area, roof: p.roof, rh: p.rh, part: true }); }
+    // what the parts leave of the footprint stands as high as the lowest of them, and no higher than the building
+    const rest = less(b.p, unite(raw.flatMap((q) => q.p.p)));
+    if (areaOf(rest) > Math.max(20, b.area * 0.05)) for (const poly of polysOf(rest)) { const area = m2(poly); if (area >= 8) list.push({ poly, z0, lo: 0, top: Math.max(2.6, Math.min(h, floor)), wall: high, sty: base, r, area, roof: '', rh: 0, part: true }); }
+    for (const poly of polys) boxes.push({ bb: bbOf(poly), z0, top: z0 + high });
+    return { list, boxes };
   }
 
   /** b, m and t of one square kilometre: buildings in full and in plain, trees and street lamps. They share their inputs, so they are made together. */
@@ -265,11 +318,16 @@ export class Builder {
     const B = new BMesh(ox, on), M = new BMesh(ox, on), names = new Map<string, number>(), info: number[] = [], foot: Paths = [];
     for (const b of blds) {
       if (b.area < 12) continue; for (const r of b.p) foot.push(r);
-      for (const { poly, z0, h, sty, r, area } of this.parts(b)) {
-        const o = obb(poly.outer); if (!o) continue;
-        let x_0 = Infinity, n_0 = Infinity, x_1 = -Infinity, n_1 = -Infinity; for (const q of poly.outer) { x_0 = Math.min(x_0, q.x / S); x_1 = Math.max(x_1, q.x / S); n_0 = Math.min(n_0, q.y / S); n_1 = Math.max(n_1, q.y / S); }
-        let k = 0; if (b.name) { k = names.get(b.name) ?? 0; if (!k) names.set(b.name, k = names.size + 1); }
-        info.push(Math.round((x_0 - ox) * 4), Math.round((n_0 - on) * 4), Math.round((x_1 - ox) * 4), Math.round((n_1 - on) * 4), Math.round(z0 * 4), Math.round((z0 + h) * 4), k);
+      const { list, boxes } = this.solids(b); let k = 0; if (b.name) { k = names.get(b.name) ?? 0; if (!k) names.set(b.name, k = names.size + 1); }
+      for (const { bb, z0, top } of boxes) info.push(Math.round((bb[0] - ox) * 4), Math.round((bb[1] - on) * 4), Math.round((bb[2] - ox) * 4), Math.round((bb[3] - on) * 4), Math.round(z0 * 4), Math.round(top * 4), k);
+      for (const s of list) {
+        const { poly, z0, top: h, sty, r, area } = s, o = obb(poly.outer); if (!o) continue;
+        if (s.part || SHAPED.has(s.roof)) {
+          // a block the map describes: built as it is described, and in plain for the middle distance when it is large enough to be seen there
+          const full = this.solid(s, false); if (full) { if (full.v.length) B.add(full.v, z0, sty, r, full.i, z0 + s.wall); if (full.cap) B.add(full.cap.v, z0, sty, r, full.cap.i, z0 + s.wall, ROOFED); }
+          const far = s.area >= 20 || !s.part ? this.solid(s, true) : null; if (far) { if (far.v.length) M.add(far.v, z0, sty, r, far.i, z0 + s.wall); if (far.cap) M.add(far.cap.v, z0, sty, r, far.cap.i, z0 + s.wall, ROOFED); }
+          continue;
+        }
         if ((sty === 0 || sty === 1 || sty === 3) && area < 500 && area / o.area > 0.58 && h > 4 && h < 14.5 && o.b > 3.8) {
           let rise = Math.min(o.b * 0.38, h * 0.38, 3.6) * (0.65 + r * 0.35); rise = Math.min(rise, Math.max(1, h - 2.6)); const hip = r < 0.65 ? 0 : Math.min(0.28, (o.b / o.a) * 0.38);
           if (area / o.area > 0.82) { const { v, i } = this.gable(o.c, z0, z0 + h - rise, z0 + h, hip); B.add(v, z0, sty, r, i, z0 + h); }
@@ -323,7 +381,11 @@ export class Builder {
     const L = new BMesh(tx * SZ + 2000, ty * SZ + 2000);
     for (const b of await this.buildings(box)) {
       if (b.area < 12) continue;
-      for (const { poly, z0, h, sty, r, area } of this.parts(b)) { const top = z0 + (sty ? h : h * 0.9); if (!(top - z0 > 10 || area > 320)) continue; const mp = this.mid(poly, area); if (mp) { const { v, i } = this.extrude(mp, z0, top, 3); L.add(v, z0, sty, r, i, top); } }
+      for (const s of this.solids(b).list) {
+        const { poly, z0, top: h, sty, r, area } = s;
+        if (s.part || SHAPED.has(s.roof)) { if (!(area >= 60 && (h > 10 || area > 320))) continue; const far = this.solid(s, true); if (far) { if (far.v.length) L.add(far.v, z0, sty, r, far.i, z0 + s.wall); if (far.cap) L.add(far.cap.v, z0, sty, r, far.cap.i, z0 + s.wall, ROOFED); } continue; }
+        const top = z0 + (sty ? h : h * 0.9); if (!(top - z0 > 10 || area > 320)) continue; const mp = this.mid(poly, area); if (mp) { const { v, i } = this.extrude(mp, z0, top, 3); L.add(v, z0, sty, r, i, top); }
+      }
     }
     return { head: {}, s: L.secs() };
   }

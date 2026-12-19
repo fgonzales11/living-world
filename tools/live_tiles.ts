@@ -36,7 +36,11 @@ const tagsOf = (s: unknown): Record<string, string> => { if (typeof s !== 'strin
 type Props = Record<string, unknown>;
 /** The attributes of a feature the page reads, or nothing when it reads no such feature. A feature it might read is kept. */
 function used(theme: string, layer: string, type: number, q: Props): string[] | null {
-  if (theme === 'buildings') return layer === 'building' && type === 3 && !q.is_underground ? ['id', 'height', 'num_floors', 'class', 'subtype', '@name'] : null;
+  if (theme === 'buildings') {
+    if (type !== 3 || q.is_underground) return null;
+    if (layer === 'building') return ['id', 'height', 'num_floors', 'class', 'subtype', '@name', 'has_parts', 'min_height', 'roof_shape', 'roof_height', 'facade_material'];
+    return layer === 'building_part' && typeof q.building_id === 'string' ? ['id', 'building_id', 'height', 'num_floors', 'min_height', 'roof_shape', 'roof_height', 'facade_material'] : null;
+  }
   if (theme === 'transportation') {
     if (layer !== 'segment' || type !== 2) return null;
     if (q.subtype === 'road') return ['id', 'subtype', 'class', 'subclass', 'road_flags', '@name'];

@@ -85,6 +85,46 @@ Cruz 3.9 s and 3.3 MB, San Francisco 3.6 s and 5.8 MB (22 MB from Overture), New
 What a baked city has and this does not: the great bridges and landmarks modelled by hand, the 32 km region tiles,
 points of interest and building records, tours, and every live feed but the weather (read once from Open-Meteo).
 
+### Aerial photographs under the map
+
+In the United States the ground and the roofs of buildings under about 22 m take their colour from aerial photographs
+(`web/src/stream/imagery.ts`, read in the shaders by `imagery()` in `web/src/engine/env.ts`). The source is the U.S.
+Geological Survey's orthoimagery tile cache (The National Map, mostly USDA NAIP): public domain, no key, open to any page,
+and credited in the page's About text. It stops at zoom 16, about 2 m a pixel, and covers only the United States and its
+territories; one tile is asked for first, and where it is missing nothing else is asked and the map looks as it did.
+
+Three pictures are kept, each drawn in the place's own frame: the whole place (zoom 12 for a 24 km place), a window about
+the camera's focus (zoom 14) and a smaller one (zoom 16) that both follow the camera. The shader reads the finest that
+covers a point. Close to the ground, where a 2 m pixel would be a blur, the photograph fades to a soft wash under the
+map's own drawing; roofs read it blurred, so a roof is one colour, with a tree's green over it read as grey.
+
+Measured 19 December 2026 on this Mac: 123 requests and 2.8 to 3.7 MB for a first view, about 6 MB after five views of
+Santa Cruz; 0.2 to 0.4 ms a frame at 3000 by 1900 (4 to 8%). Settings has a switch, *Aerial imagery*, kept between
+visits; `?aerial=0` in the address turns it off for one visit. It is not drawn on the cyberpunk basemap, and not on the
+lightest rendering tier. Not done: anything finer than 2 m (the USGS image service has 0.3 to 0.6 m but takes 5 to 20 s
+a request), and imagery outside the United States.
+
+### Towers in their parts
+
+Where the map gives a building its parts (Overture's `building_part` layer, from OpenStreetMap's 3D tagging), the building
+is built from them and not from its footprint: a tower on its podium, setbacks, a penthouse, a spire. Each part has its
+own height and, often, the height its walls start at; a roof marked pyramidal, dome or onion is built as one (drawn in
+slate or green copper), gabled and hipped where the part is near enough a rectangle, anything else flat. What the parts
+leave of the footprint stands as high as the lowest of them. A wall material the map records (brick, glass, stone,
+concrete, metal, wood) picks the wall style. The plain forms for the middle distance and the skyline use the parts too.
+It is in `web/src/stream/build.ts` (`solids`, `solid`, `taper`); `?parts=0` in the address draws every building as its
+footprint, for comparison.
+
+Coverage is what mappers have drawn: 10,638 parts on 1,531 buildings in nine tiles about Midtown Manhattan, under a
+thousand each about downtown San Francisco and Chicago, few in most suburbs. Measured 19 December 2026 in Lower
+Manhattan: 8% more triangles in view (1.94 to 2.10 million), 60 frames a second either way (capped), the near building
+tiles about a third larger (186 to 246 kB each). The kept tiles grow by 1 to 4% (New York's buildings 38.7 to 40.1 MB), and a place's kept
+tiles made before this have no parts until `tools/live_tiles.ts` makes them again. Not done: skillion, round and mansard
+roofs (drawn flat), and the colours the map records for walls and roofs.
+
+Heights are kept to 255 m. A tower that reaches that may go on above it, so its windows now run to its top, and it has
+no crown or beacon.
+
 ## Offline city atlas
 
 ```sh

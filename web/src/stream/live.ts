@@ -10,7 +10,7 @@
 import { makeFrame, CELL, TILE } from './frame.ts';
 import type { Fields, Hood, Place } from './field.ts';
 
-export interface Where { lat: number; lon: number; half: number; /** the folder of this place's own tiles, when the page keeps them; Overture's archives otherwise */ tiles?: string }
+export interface Where { lat: number; lon: number; half: number; /** the folder of this place's own tiles, when the page keeps them; Overture's archives otherwise */ tiles?: string; /** every building as its footprint alone, without the parts the map gives the tall ones */ whole?: boolean }
 interface Decoded { id: number; head: any; s: Record<string, any>; bytes: number }
 export interface LiveCity {
   tile(url: string): Promise<Decoded>;
@@ -43,7 +43,7 @@ export async function install(w: Where, say: (s: string) => void = () => {}): Pr
   netW.onmessage = (e) => { if (e.data.type === 'stats') { asks.get(e.data.id)?.(e.data.stats); asks.delete(e.data.id); } };
 
   say('Reading the land');
-  const place = { type: 'init', lat: w.lat, lon: w.lon, half: w.half };
+  const place = { type: 'init', lat: w.lat, lon: w.lon, half: w.half, whole: w.whole === true };
   build[0].postMessage({ ...place, port: chans[0].port2 }, [chans[0].port2]);
   const fm = await fieldsMsg, F: Fields = fm.fields, hoods: Hood[] = fm.hoods, places: Place[] = fm.places;
   build.slice(1).forEach((wk, i) => wk.postMessage({ ...place, port: chans[i + 1].port2, fields: F }, [chans[i + 1].port2]));

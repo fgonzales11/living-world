@@ -58,7 +58,7 @@ async function sky(): Promise<{ tz: string; env: unknown[] }> {
 
 say('Finding ' + name);
 // the map's sources can refuse the page (a host that blocks the site it is served from, a dropped connection): say so and stop
-const [here, live] = await Promise.all([sky(), install({ lat, lon, half, tiles: home ? tilesAt + home.slug + '/' : undefined }, say)]).catch((e) => {
+const [here, live] = await Promise.all([sky(), install({ lat, lon, half, tiles: home ? tilesAt + home.slug + '/' : undefined, whole: q.get('parts') === '0' }, say)]).catch((e) => {
   const p = boot?.querySelector('p');
   if (home || !kept.length || !p) say('The map data for this place could not be reached, so there is nothing to draw. Reload to try again.');
   else {
@@ -80,11 +80,12 @@ const reach = half * 1000, mLat = 111320, mLon = 111320 * Math.cos((lat * Math.P
   places: [[name, { ...spot, dist: 3400, az: 20, tilt: 30 }], ['From above', { x: 0, z: 0, dist: 9000, az: 0, tilt: 62 }], ['The whole map', { x: 0, z: 0, dist: reach * 1.3, az: 0, tilt: 50 }]],
   text: {
     buildingRest: 'Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints). Height is estimated from the kind of building where none is recorded',
-    form: 'Buildings, streets, water and land are Overture Maps data and the ground’s height is Mapterhorn’s, both built into this map in your browser while you look. Colors, windows and trees are stylized.',
-    credits: ['City form: ', ['Overture Maps Foundation', 'https://overturemaps.org/'], ' (with © ', ['OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'], ', Microsoft and Esri Community Maps footprints); elevation: ', ['Mapterhorn', 'https://mapterhorn.com/attribution'], '. Weather: ', ['Open-Meteo', 'https://open-meteo.com/'], ' (CC BY 4.0). Place search: ', ['Photon', 'https://photon.komoot.io/'], ' (© OpenStreetMap contributors). '],
+    form: 'Buildings, streets, water and land are Overture Maps data and the ground’s height is Mapterhorn’s, both built into this map in your browser while you look. In the United States the ground and low roofs are colored from U.S. Geological Survey aerial photographs. Walls, windows and trees are stylized.',
+    credits: ['City form: ', ['Overture Maps Foundation', 'https://overturemaps.org/'], ' (with © ', ['OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'], ', Microsoft and Esri Community Maps footprints); elevation: ', ['Mapterhorn', 'https://mapterhorn.com/attribution'], '; aerial imagery, in the United States: ', ['U.S. Geological Survey, The National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map'], ' (public domain). Weather: ', ['Open-Meteo', 'https://open-meteo.com/'], ' (CC BY 4.0). Place search: ', ['Photon', 'https://photon.komoot.io/'], ' (© OpenStreetMap contributors). '],
     standing: 'Proof of concept for an electric utility digital twin.',
   },
 };
 console.info('[live]', name, live.note);
 await import('../main.ts');
 void import('./goto.ts').then((m) => m.mount({ lat, lon, half, name }, kept));
+void import('./imagery.ts').then((m) => m.mount({ lat, lon, half }));

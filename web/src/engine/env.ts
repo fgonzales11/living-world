@@ -11,6 +11,9 @@ export const U = {
   uNoise: { value: null as THREE.Texture | null }, uHeight: { value: null as THREE.Texture | null }, uHeightBox: { value: new THREE.Vector4(0, 0, 1, 1) },
   uCloudOff: { value: new THREE.Vector2() }, uCloud: f(0.2), uWind: { value: new THREE.Vector2(1, 0) }, uTide: f(0), uWave: f(0.4), uNoSea: f(0),
   uRefl: f(0), uReflOn: f(0), uReflTex: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) }, uTraffic: f(0.5), uTrafficOn: f(1), uXray: f(0), uPx: f(0.001), uMoonDir: v3(-0.4, 0.5, 0.2), uMoon: f(0), uFlash: f(0), uPlain: f(0), uNeon: f(0),
+  /** aerial photographs under the map (stream/imagery.ts): three pictures, fine to coarse, each with the box it covers as x, z, 1/width, 1/depth */
+  uImg0: { value: null as THREE.Texture | null }, uImg1: { value: null as THREE.Texture | null }, uImg2: { value: null as THREE.Texture | null },
+  uImgBox0: { value: new THREE.Vector4() }, uImgBox1: { value: new THREE.Vector4() }, uImgBox2: { value: new THREE.Vector4() }, uImgOn: f(0),
 };
 
 export const COMMON_FRAG = /* glsl */ `
@@ -19,6 +22,7 @@ uniform vec3 uSunDir,uSunCol,uSkyCol,uGndCol,uHorizon,uZenith,uFogCol,uMoonDir;
 uniform float uFogDen,uHaze,uFocusDist,uNight,uLamps,uTime,uHour,uWet,uSnow,uLeaf,uAutumn,uSpring,uGrass,uShadowOn,uShadowTexel,uShadowWorld,uCloud,uXray,uPx,uMoon,uFlash,uPlain,uNeon,uTraffic,uTrafficOn,uTide,uWave,uRefl,uReflOn,uNoSea;
 uniform vec2 uCloudOff,uWind; uniform vec4 uHeightBox;
 uniform sampler2DShadow uShadowMap; uniform sampler2D uNoise,uHeight; uniform mat4 uShadowMat;
+uniform sampler2D uImg0,uImg1,uImg2; uniform vec4 uImgBox0,uImgBox1,uImgBox2; uniform float uImgOn;
 // true where a 4 km far tile must give way to a loaded 1 km tile. Integer maths, because floating-point powers of two are not exact on every GPU.
 bool farMasked(vec2 L,float mask){ vec2 c=floor((vec2(L.x,-L.y)+2000.)/1000.); if(c.x<0.||c.x>3.||c.y<0.||c.y>3.) return false; int b=int(c.y)*4+int(c.x); return ((int(mask+.5)>>b)&1)==1; }
 // the mirrored pass for water reflections keeps only what stands above the water
@@ -46,6 +50,18 @@ float cloudAt(vec2 xz){
 }
 float cloudShadow(vec3 wp){ return 1.-.5*cloudAt(wp.xz-uSunDir.xz/max(uSunDir.y,.25)*1400.)*smoothstep(0.,.15,uCloud)*(1.-smoothstep(.8,1.,uCloud)); }
 vec3 sky(vec3 d){ float h=max(d.y,0.); vec3 c=mix(uHorizon,uZenith,1.-exp(-h*3.6)); float s=max(dot(d,uSunDir),0.); c+=uSunCol*(pow(s,350.)*1.2+pow(s,9.)*.055)*(1.-uCloud*.85); return c; }
+// Aerial photographs over the place: the colour at a point, and in .a how much of it there is (none where no picture reaches).
+// The finest picture that covers the point wins, and a coarser one is read only where that one runs out. dx and dy are the
+// point's change across a pixel, so the caller sets the blur (and, being given, they let a picture be read inside a branch).
+vec4 imgLevel(sampler2D t,vec4 b,vec2 xz,vec2 dx,vec2 dy){ vec2 uv=(xz-b.xy)*b.zw, e=min(uv,1.-uv); float k=smoothstep(0.,.06,min(e.x,e.y)); if(k<=0.) return vec4(0.); vec4 c=textureGrad(t,uv,dx*b.zw,dy*b.zw); return vec4(c.rgb/max(c.a,.004),c.a*k); }
+vec4 imagery(vec2 xz,vec2 dx,vec2 dy){
+  vec4 n=imgLevel(uImg2,uImgBox2,xz,dx,dy); vec3 acc=n.rgb*n.a; float w=n.a;
+  if(w<.999){ vec4 m=imgLevel(uImg1,uImgBox1,xz,dx,dy); acc+=m.rgb*m.a*(1.-w); w+=m.a*(1.-w);
+    if(w<.999){ vec4 f=imgLevel(uImg0,uImgBox0,xz,dx,dy); acc+=f.rgb*f.a*(1.-w); w+=f.a*(1.-w); } }
+  return vec4(acc/max(w,.004),w*uImgOn*(1.-uNeon)*(1.-uPlain));
+}
+// A photograph is already lit. As a surface colour it is brought up to the brightness of the map's own colours, and what lay in shadow is lifted, since the map casts its own.
+vec3 imgAlb(vec3 c){ float l=max(c.r,max(c.g,c.b)), bx=(c.b-max(c.r,c.g))/max(l,.02); c=mix(c,vec3(dot(c,vec3(.3,.5,.2))),smoothstep(.1,.4,bx)*smoothstep(.35,.12,l)); return c*(1.5+1.2*smoothstep(.09,0.,l)); }
 vec3 lit(vec3 alb, vec3 N, vec3 wp, float ao){
   float ndl=max(dot(N,uSunDir),0.); float sh=ndl>0.?shadowAt(wp,N)*cloudShadow(wp):0.;
   vec3 amb=mix(uGndCol,uSkyCol,N.y*.5+.5);

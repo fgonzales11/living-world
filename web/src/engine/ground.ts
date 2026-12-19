@@ -27,7 +27,10 @@ void main(){
   REFLCLIP
   if(uMode>1.5&&farMasked(vL,uMaskLo)) discard;
   float px=max(length(dFdx(vW)),length(dFdy(vW)));
-  vec3 alb=uPal[m]; vec3 N=terrainN(vW.xz,2.1); float rough=noise(vW.xz*.011)*.6+noise(vW.xz*.0017)*.4; vec3 emit=vec3(0.); float road=0.;
+  vec3 alb=uPal[m]; vec3 N=terrainN(vW.xz,2.1);
+  ${'' /* the photograph is the ground's colour where there is one; the lines, wear and seasons below are drawn over it. Close to, where it would be a blur, it is a wash of colour */}
+  vec2 gx=dFdx(vW.xz), gy=dFdy(vW.xz);
+  if(uImgOn>.01&&m!=37&&m!=21&&m<41){ float nk=smoothstep(.12,.6,px), s=mix(9.,1.,nk); vec4 im=imagery(vW.xz,gx*s,gy*s); alb=mix(alb,imgAlb(im.rgb),im.a*(m>=28&&m<=34||m==39?mix(.3,.85,nk):mix(.5,1.,nk))); } float rough=noise(vW.xz*.011)*.6+noise(vW.xz*.0017)*.4; vec3 emit=vec3(0.); float road=0.;
   bool veg=(m>=1&&m<=6)||m==8||m==18||m==24||m==25;
   if(m==21||m==38||m>=41||m==20&&abs(normalize(cross(dFdx(vW),dFdy(vW))).y)<.4){ N=normalize(cross(dFdx(vW),dFdy(vW))); if(m==21) alb*=.82+.18*step(.12,fract(vW.y*.8)); }
   if(veg||m==10||m==13){

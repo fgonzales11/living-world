@@ -73,7 +73,9 @@ const num = (v: unknown): number | null => { const m = /[\d.]+/.exec(String(v ??
 const shade = (id: unknown) => { const s = String(id ?? ''); let h = 0; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0; return (h >>> 0) % 256; };
 
 // ---------------------------------------------------------------- buildings
-export interface BPiece { id: string; p: Paths; cut: number; h: number | null; fl: number | null; cls: string; sub: string; name: string }
+/** A building, or a part of one (a tower on its podium, a setback, a spire): `of` names the building a part belongs to, `has` marks a building that has parts.
+ *  lo is the height its walls start at, roof and rh the shape of its roof and how tall that is, mat what its walls are made of. */
+export interface BPiece { id: string; p: Paths; cut: number; h: number | null; fl: number | null; cls: string; sub: string; name: string; of: string; has: boolean; lo: number; roof: string; rh: number; mat: string }
 export interface BTile { x: number; y: number; box: Box; b: BPiece[] }
 // ---------------------------------------------------------------- roads and rails
 export interface Flag { values: string[]; between?: [number, number] }
@@ -97,7 +99,8 @@ export const RAIL: Record<string, string> = { standard_gauge: 'rail', subway: 's
 
 export class Source {
   private kept = new Map<string, Promise<unknown>>();
-  constructor(private f: Frame, private cap = 90) {}
+  /** parts: whether a building's parts are read, or every building is left as its footprint alone. */
+  constructor(private f: Frame, private cap = 90, private parts = true) {}
   private keep<T>(key: string, make: () => Promise<T>): Promise<T> {
     let p = this.kept.get(key) as Promise<T> | undefined;
     if (p) { this.kept.delete(key); this.kept.set(key, p); return p; }
@@ -109,12 +112,15 @@ export class Source {
 
   buildings(x: number, y: number, z = 14): Promise<BTile> {
     return this.keep(`b/${z}/${x}/${y}`, async () => {
-      const vt = await raw('buildings', z, x, y), l = vt?.layers.building, out: BTile = { x, y, box: boxOf(this.f, z, x, y), b: [] }; if (!l) return out;
-      const a: At = { f: this.f, z, x, y, ext: l.extent };
-      for (let i = 0; i < l.length; i++) {
-        const ft = l.feature(i), q = ft.properties as Record<string, any>; if (ft.type !== 3 || q.is_underground) continue;
-        const { p, cut } = polygon(a, ft); if (!p.length) continue;
-        out.b.push({ id: String(q.id), p, cut, h: typeof q.height === 'number' ? q.height : null, fl: typeof q.num_floors === 'number' ? q.num_floors : null, cls: q.class ?? '', sub: q.subtype ?? '', name: q['@name'] ?? '' });
+      const vt = await raw('buildings', z, x, y), out: BTile = { x, y, box: boxOf(this.f, z, x, y), b: [] };
+      for (const l of [vt?.layers.building, this.parts ? vt?.layers.building_part : undefined]) {
+        if (!l) continue; const a: At = { f: this.f, z, x, y, ext: l.extent }, part = l.name === 'building_part';
+        for (let i = 0; i < l.length; i++) {
+          const ft = l.feature(i), q = ft.properties as Record<string, any>; if (ft.type !== 3 || q.is_underground || (part && typeof q.building_id !== 'string')) continue;
+          const { p, cut } = polygon(a, ft); if (!p.length) continue;
+          out.b.push({ id: String(q.id), p, cut, h: typeof q.height === 'number' ? q.height : null, fl: typeof q.num_floors === 'number' ? q.num_floors : null, cls: part ? '' : q.class ?? '', sub: part ? '' : q.subtype ?? '', name: part ? '' : q['@name'] ?? '',
+            of: part ? q.building_id : '', has: !part && this.parts && (q.has_parts === true || q.has_parts === 'true'), lo: typeof q.min_height === 'number' && q.min_height > 0 ? q.min_height : 0, roof: typeof q.roof_shape === 'string' ? q.roof_shape : '', rh: typeof q.roof_height === 'number' && q.roof_height > 0 ? q.roof_height : 0, mat: typeof q.facade_material === 'string' ? q.facade_material : '' });
+        }
       }
       return out;
     });
