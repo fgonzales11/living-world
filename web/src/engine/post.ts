@@ -17,7 +17,7 @@ export class Post {
   private mips: THREE.WebGLRenderTarget[] = []; private ups: THREE.WebGLRenderTarget[] = [];
   /** edge stage: the look to draw, how far it is faded in (0..1), and whether it had to be abandoned */
   edges: EdgeLook | null = null; edgeK = 0; edgeFailed = false; private mEdge: THREE.ShaderMaterial | null = null; private ldr2: THREE.WebGLRenderTarget | null = null;
-  aoOn = true; bloomOn = true; reflOn = true; dof = 1; dofMax = 1; samples = 4; sharp = 0.5; w = 1; h = 1; ow = 1; oh = 1;
+  aoOn = true; bloomOn = true; /** 0..1, the cyberpunk basemap: lights bleed further */ neon = 0; reflOn = true; dof = 1; dofMax = 1; samples = 4; sharp = 0.5; w = 1; h = 1; ow = 1; oh = 1;
 
   private mDown = this.mat(/* glsl */ `uniform sampler2D t; uniform vec2 px; uniform float first; varying vec2 vUv;
     void main(){ vec3 c=vec3(0.); float w=0.;
@@ -115,7 +115,7 @@ export class Post {
     let up = this.mips[this.mips.length - 1];
     for (let i = this.mips.length - 2; i >= 0; i--) { const u = this.mUp.uniforms; u.t.value = up.texture; u.b.value = this.mips[i].texture; u.px.value.set(1 / up.width, 1 / up.height); this.pass(this.mUp, this.ups[i]); up = this.ups[i]; }
     const u = this.mGrade.uniforms; u.t.value = this.rt.texture; u.d.value = D; u.a.value = this.ao2.texture; u.b.value = up.texture; u.m1.value = this.mips[0].texture; u.m2.value = (this.mips[1] ?? this.mips[0]).texture;
-    u.bloom.value = this.bloomOn ? 0.012 + 0.03 * o.night : 0; u.aoK.value = this.aoOn ? 1 - 0.4 * o.night : 0; u.night.value = o.night; u.soft.value = Math.max(o.night, o.soft); u.dof.value = this.dof * this.dofMax; u.time.value = o.time; u.expo.value = o.expo; u.near.value = cam.near; u.far.value = cam.far; u.foc.value = o.dist; u.flash.value = o.flash;
+    u.bloom.value = this.bloomOn ? 0.012 + 0.03 * o.night + 0.05 * this.neon : 0; u.aoK.value = this.aoOn ? 1 - 0.4 * o.night : 0; u.night.value = o.night; u.soft.value = Math.max(o.night, o.soft); u.dof.value = this.dof * this.dofMax; u.time.value = o.time; u.expo.value = o.expo; u.near.value = cam.near; u.far.value = cam.far; u.foc.value = o.dist; u.flash.value = o.flash;
     this.pass(this.mGrade, this.ldr);
     let out = this.ldr; if (this.edgeK > 0 && this.edges) { try { out = this.drawEdges(cam, this.edges, o.time, o.dist); } catch (e) { console.warn('edge stage off:', e); this.edges = null; this.edgeK = 0; this.edgeFailed = true; } }
     const f = this.mFinal.uniforms; f.t.value = out.texture; f.px.value.set(1 / this.w, 1 / this.h); f.sharp.value = this.sharp; this.pass(this.mFinal, null);

@@ -1,4 +1,4 @@
-import { cityPack } from '../offline.ts';
+import { cityPack, liveCity } from '../offline.ts';
 import * as THREE from 'three';
 import { U } from './env.ts';
 import { groundMaterial } from './ground.ts';
@@ -50,6 +50,7 @@ export class City {
 
   private workers: Worker[] = []; private jobs = new Map<number, { ok: (d: Decoded) => void; no: (e: unknown) => void }>(); private jid = 0;
   private decode(url: string): Promise<Decoded> {
+    const live = liveCity(); if (live) return live.tile(url);   // a map built in the browser: its workers hand back the same sections
     if (!this.workers.length) for (let i = 0; i < Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 4) - 1)); i++) { const w = new Worker(new URL('./tile.worker.ts', import.meta.url), { type: 'module' }); w.onmessage = (e) => { const j = this.jobs.get(e.data.id); this.jobs.delete(e.data.id); if (e.data.error) j?.no(e.data.error); else j?.ok(e.data); }; this.workers.push(w); }
     return new Promise((ok, no) => { const id = ++this.jid; this.jobs.set(id, { ok, no }); const w = this.workers[id % this.workers.length], pack = cityPack(); if (pack) void pack.get(url).then((buf) => { if (buf) w.postMessage({ id, buf }, [buf]); else { this.jobs.delete(id); no('404'); } }, (e) => { this.jobs.delete(id); no(e); }); else w.postMessage({ id, url: new URL(url, location.href).href }); });
   }
@@ -118,8 +119,9 @@ export class City {
       if (s.wp) { const o = new THREE.Mesh(geom(s.wp, s.wa, s.wi, R), this.mats.waterFar); masked(o, 'gmask'); add(o, 4); }
       if (s.op) { const o = new THREE.Mesh(geom(s.op, s.oa, s.oi, R), this.mats.farov); masked(o, 'gmask'); add(o, 1); }
     } else if (t.kind === 'b' || t.kind === 'm') {
+      if (!s.p) return;   // a tile with nothing standing on it
       const o = new THREE.Mesh(geom(s.p, s.a, s.i, R + 200), this.mats.bld); add(o, 7, true); if (t.kind === 'b') { t.info = s.info.slice(); t.names = head.names; } (t as any).bmesh = o; (t as any).dated = false; if (this.yearOn) void this.dated(t);
-    } else if (t.kind === 'l') { const o = new THREE.Mesh(geom(s.p, s.a, s.i, R), this.mats.bldFar); masked(o, 'bmask'); add(o, 7, true); (t as any).bmesh = o; (t as any).dated = false; if (this.yearOn) void this.dated(t); }
+    } else if (t.kind === 'l') { if (!s.p) return; const o = new THREE.Mesh(geom(s.p, s.a, s.i, R), this.mats.bldFar); masked(o, 'bmask'); add(o, 7, true); (t as any).bmesh = o; (t as any).dated = false; if (this.yearOn) void this.dated(t); }
     else if (t.kind === 't') {
       if (s.t) {
         if (head.ord) {   // baked neighbour after neighbour, which packs small: shuffled here, the same way each time, so that drawing the first of them thins the wood evenly
@@ -216,7 +218,8 @@ export class City {
         if (t.state === 2 && full < 65535) { for (const o of t.objs) { o.visible = true; if (kind === 'l' && d < MID * 1.6) this.casters.push(o); } } else if (t.state !== 2) miss++;
       }
       // Distant terrain and skyline are small. Once the first view is in, fetch all of it so no flight ever outruns the ground.
-      if (this.loadedOnce && q >= 0.7 && this.queue.length === 0 && this.inflight < 3) for (const kind of ['f', 'l'] as const) { let n = 0; for (const k of this.have[kind]) { const [tx, ty] = k.split('_').map(Number), t = this.get(kind, tx, ty)!; if (t.state === 0 && n++ < 2) this.want(t, 9e5); else if (t.state !== 0) t.used = this.frame; } }
+      // (A map built in the browser fetches only the ground ahead: its skyline is every building of sixteen square kilometres, made when looked at.)
+      if (this.loadedOnce && q >= 0.7 && this.queue.length === 0 && this.inflight < 3) for (const kind of (liveCity() ? ['f'] : ['f', 'l']) as ('f' | 'l')[]) { let n = 0; for (const k of this.have[kind]) { const [tx, ty] = k.split('_').map(Number), t = this.get(kind, tx, ty)!; if (t.state === 0 && n++ < 2) this.want(t, 9e5); else if (t.state !== 0) t.used = this.frame; } }
     }
     this.waterInView = water || this.seaInView(cam);
     this.pending = miss + this.ready.length; if (!this.loadedOnce && miss === 0 && this.frame > 5) this.loadedOnce = true;

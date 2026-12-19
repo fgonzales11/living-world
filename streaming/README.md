@@ -13,6 +13,70 @@ CITY=charleston TILES_DIR=data/charleston DATA_DIR=data/charleston npm run dev
 `ELEVATION=mapterhorn` takes the ground from Mapterhorn's static tiles instead of the USGS 3DEP service.
 `PORT=<n>` runs the server on another port; the dev proxy follows it.
 
+## No bake at all: the map built in the browser
+
+`web/src/stream/` goes the rest of the way. The page is given a point, and the engine's own tiles for the country
+around it are made **in the browser** while the camera asks for them: no bake, no server, no files for any place.
+
+```sh
+npm run live                 # http://localhost:5183/  (Santa Cruz, California until told otherwise)
+# http://localhost:5183/?at=40.4406,-79.9959&name=Pittsburgh      any latitude,longitude; ",8" after them for a 16 km map
+npx vite build --config web/vite.live.config.ts                   # the same page as plain static files
+```
+
+It is the same renderer, shaders and interface; only where a tile comes from differs (`City.decode` in
+`web/src/engine/tiles.ts` asks `liveCity()` when there is one). Workers read Overture's PMTiles archives in place
+(buildings, streets, water, land use, names) and Mapterhorn's elevation tiles, and build ground, far ground,
+buildings with roofs, trees, lamps and skyline as `cities/tampa/bake/bake.py` does. "Go to another place" under the
+title searches the world (Photon); a result on the map already drawn is flown to.
+
+Measured 18–19 December 2026, this Mac, headless Chrome, cold, 1500 × 950, to the opening view complete:
+
+| place | seconds | downloaded | of which streets / buildings / land |
+|---|---|---|---|
+| Charleston (baked, from local disk) | 1.1 | | |
+| Charleston | 4.0 | 17 MB | 7.5 / 4.9 / 4.2 |
+| San Francisco | 6.4 | 22 MB | 11.8 / 4.2 / 4.8 |
+| Pittsburgh | 5.9 | 33 MB | |
+| Chicago | 4.4 | 46 MB | 26.5 / 10.0 / 8.4 |
+| Tokyo (16 km map) | 18.1 | 141 MB | 65.7 / 54.6 / 17.0 |
+| open ocean | 3.0 | 0.2 MB | |
+
+60 frames a second everywhere, as baked. A ground tile takes 50–300 ms to build and a block of buildings about
+100 ms (1.5 s and 0.4 s in Tokyo). The cost is the download: Overture's tiles carry every property of every feature
+(a street tile of a dense city is 0.5–1.3 MB compressed, mostly footpaths and tags the map never reads), and only
+zoom 14 keeps heights and street classes, so there is no lighter level to read instead.
+
+### Tiles of our own
+
+Overture's tile host does not serve every site: a page on a shared hosting address (`*.vercel.app`, `*.netlify.app`)
+is refused (403), while `localhost`, `github.io` and a domain of one's own are served. The place search (Photon)
+refuses the same addresses. So the site keeps tiles of its own for the places it is to show there:
+
+```sh
+npx tsx tools/live_tiles.ts             # every place of tools/live_places.json that has no tiles yet
+npx tsx tools/live_tiles.ts chicago     # that place again;  --all for every place (after RELEASE changes in source.ts)
+npm run live:deploy                     # build the page, put the tiles beside it, deploy
+```
+
+Each place gets four PMTiles archives in `.geo/live-tiles/<place>/` (not in git) and a line in
+`.geo/live-tiles/index.json`; `npm run live` serves the folder at `/tiles` and the build copies it into the site. They
+are Overture's own tiles for the place's 24 km square, with the layers, features and attributes the page never reads
+left out, the OpenStreetMap tags cut down to the dozen it looks at, and the geometry copied byte for byte. Every tile
+written is checked: the page's reader (`Source`) must make exactly the same of it as of Overture's tile, or the tool
+stops. The page (`entry.ts`) reads `tiles/index.json`; a point within 5 km of a kept place opens that place's map,
+looking at the point, and reads nothing from Overture. Any other place is read from Overture as before, where its host
+serves the page; where it does not, the page says so and lists the places kept.
+
+Made 19 December 2026 for 27 places (Santa Cruz, the 22 cities with civic data, Charleston, Pittsburgh, Bozeman,
+Lisbon): 2.8 GB as Overture sends those tiles, 841 MB kept, 5 to 50 s a place to make. Buildings are two thirds of
+what is left (their outlines and 36-character ids). On the deployed site, cold, to the opening view complete: Santa
+Cruz 3.9 s and 3.3 MB, San Francisco 3.6 s and 5.8 MB (22 MB from Overture), New York 5.8 s and 18 MB, Los Angeles
+5.3 s and 20 MB; Santa Cruz from this Mac 2.1 s.
+
+What a baked city has and this does not: the great bridges and landmarks modelled by hand, the 32 km region tiles,
+points of interest and building records, tours, and every live feed but the weather (read once from Open-Meteo).
+
 ## Offline city atlas
 
 ```sh

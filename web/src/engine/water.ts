@@ -53,6 +53,7 @@ void main(){
     float cap=smoothstep(.80-uWave*.16,.94-uWave*.1,noise(vW.xz*.016+uWind*uTime*.006)*.6+noise(vW.xz*.06-uWind*uTime*.02)*.4)*smoothstep(8.,1.,px)*uWave;
     c+=(vec3(.8)*foam*.22+vec3(.75)*cap)*(uSunCol*.19+uSkyCol*.6);
   }
+  if(uNeon>.01){ c=mix(c,c*.5+vec3(0.,.004,.014),uNeon); if(uInland<.5) c+=vec3(.04,.62,.95)*smoothstep(.022,0.,sd)*(.25+.75*smoothstep(.3,.7,noise(vW.xz*.004+uTime*.01)))*.16*uNeon*smoothstep(30.,4.,px); } /* cyberpunk: a line of light where the sea meets the land */
   if(uXray>.01) c=mix(c,c*.3+vec3(.008,.016,.026),uXray);
   gl_FragColor=vec4(fog(c,vW,cameraPosition),1.);
 }`;

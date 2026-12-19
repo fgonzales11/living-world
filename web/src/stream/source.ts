@@ -1,0 +1,180 @@
+/**
+ * Overture Maps, read in place: one PMTiles archive a theme on Overture's CDN, a tile at a time by HTTP range request
+ * (the archives send Access-Control-Allow-Origin: *). A tile's features are turned into the frame's metres here and kept
+ * for the engine tiles around it. What a feature is (a park, a pier, a bridge) is told as cities/tampa/bake/osm_extract.py
+ * and streaming/stream_inputs.py tell it, from the OpenStreetMap tags Overture keeps in source_tags.
+ */
+import { PMTiles, FetchSource } from 'pmtiles';
+import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile';
+import { PbfReader } from 'pbf';
+import { type Box, type Frame, toX, toN, txToLon, tyToLat, boxOf } from './frame.ts';
+import { type Line, type Paths, type Path, S, clipLine, boundsOf } from './poly.ts';
+import { area as ringArea } from 'clipper2-ts';
+
+export const RELEASE = '2026-11-18.0';
+/** Where the archives are: Overture's own, unless the page keeps tiles of this place beside itself (tools/live_tiles.ts), which the net worker is then told. */
+export const SOURCE = { base: `https://tiles.overturemaps.org/${RELEASE}/` };
+/** How far a tile's features run past its edge, in tile units (Overture's tiles: 64 of 4096). */
+const BUF = 64;
+/** What has been read: tiles, their bytes as sent (compressed) and unpacked, and the time spent waiting. */
+export const stats = { tiles: 0, wire: 0, bytes: 0, ms: 0, miss: 0, by: {} as Record<string, { tiles: number; wire: number }> };
+
+const arch = new Map<string, PMTiles>();
+/** One tile's bytes from Overture's archive, unpacked; nothing where the archive has no such tile. */
+export async function direct(theme: string, z: number, x: number, y: number): Promise<Uint8Array | null> {
+  let a = arch.get(theme);
+  if (!a) {
+    const f = new FetchSource(SOURCE.base + theme + '.pmtiles');
+    // every range asked for is counted, which is what the tiles and their directories cost on the wire
+    arch.set(theme, a = new PMTiles({ getKey: () => f.getKey(), getBytes: (o: number, l: number, sig?: AbortSignal, etag?: string) => { stats.wire += l; (stats.by[theme] ??= { tiles: 0, wire: 0 }).wire += l; return f.getBytes(o, l, sig, etag); } }));
+  }
+  const t0 = performance.now();
+  for (let k = 0; ; k++) {
+    try { const r = await a.getZxy(z, x, y); stats.ms += performance.now() - t0; if (!r?.data) { stats.miss++; return null; } stats.tiles++; (stats.by[theme] ??= { tiles: 0, wire: 0 }).tiles++; stats.bytes += r.data.byteLength; return new Uint8Array(r.data); }
+    catch (e) { if (k === 2) throw e; await new Promise((ok) => setTimeout(ok, 600 * (k + 1))); }
+  }
+}
+/** Where tiles come from. A page with several workers points this at the one that does the fetching, so no tile is fetched twice. */
+export const net = { get: direct };
+async function raw(theme: string, z: number, x: number, y: number): Promise<VectorTile | null> { const b = await net.get(theme, z, x, y); return b ? new VectorTile(new PbfReader(b)) : null; }
+
+interface At { f: Frame; z: number; x: number; y: number; ext: number }
+const px = (a: At, u: number) => toX(a.f, txToLon(a.x + u / a.ext, a.z)), py = (a: At, v: number) => toN(a.f, tyToLat(a.y + v / a.ext, a.z));
+/** A feature's rings as paths of the frame: outer rings counter-clockwise, holes clockwise. cut says which edges of the tile's buffer it reaches (1 west, 2 east, 4 north, 8 south). */
+function polygon(a: At, ft: VectorTileFeature): { p: Paths; cut: number; whole: boolean } {
+  const p: Paths = []; let cut = 0, whole = true, first = 0;
+  for (const ring of ft.loadGeometry()) {
+    let s = 0; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) s += (ring[j].x - ring[i].x) * (ring[i].y + ring[j].y);
+    const out: Path = []; let lx = NaN, ly = NaN;
+    for (const q of ring) {
+      if (q.x <= -BUF + 1) cut |= 1; if (q.x >= a.ext + BUF - 1) cut |= 2; if (q.y <= -BUF + 1) cut |= 4; if (q.y >= a.ext + BUF - 1) cut |= 8; if (q.x < 0 || q.y < 0 || q.x > a.ext || q.y > a.ext) whole = false;
+      const X = Math.round(px(a, q.x) * S), Y = Math.round(py(a, q.y) * S); if (X !== lx || Y !== ly) out.push({ x: X, y: Y }); lx = X; ly = Y;
+    }
+    if (out.length > 1 && out[0].x === out[out.length - 1].x && out[0].y === out[out.length - 1].y) out.pop();
+    if (out.length < 3) continue;
+    // a feature's first ring is an outer one, and every ring that turns the same way in the tile is too; in the frame an outer ring runs counter-clockwise
+    if (!first) first = Math.sign(s) || 1;
+    const outer = Math.sign(s) === first, pos = ringArea(out) > 0; if (outer !== pos) out.reverse(); p.push(out);
+  }
+  return { p, cut, whole };
+}
+/** A feature's lines cut at the tile's own edge, in metres, each with whether its two ends are cuts. */
+function lines(a: At, ft: VectorTileFeature): { c: Line; cutA: boolean; cutB: boolean }[] {
+  const out: { c: Line; cutA: boolean; cutB: boolean }[] = [], E = a.ext, on = (u: number, v: number) => u < 1e-6 || v < 1e-6 || u > E - 1e-6 || v > E - 1e-6;
+  for (const part of ft.loadGeometry()) {
+    const t = new Float64Array(part.length * 2); part.forEach((q, i) => { t[2 * i] = q.x; t[2 * i + 1] = q.y; });
+    for (const { c } of clipLine(t, [0, 0, E, E])) { const n = c.length, m = new Float64Array(n); for (let i = 0; i < n; i += 2) { m[i] = px(a, c[i]); m[i + 1] = py(a, c[i + 1]); } out.push({ c: m, cutA: on(c[0], c[1]), cutB: on(c[n - 2], c[n - 1]) }); }
+  }
+  return out;
+}
+const tags = (s: unknown): Record<string, string> => { if (typeof s !== 'string' || s.length < 3) return {}; try { return JSON.parse(s); } catch { return {}; } };
+const num = (v: unknown): number | null => { const m = /[\d.]+/.exec(String(v ?? '')); if (!m) return null; const f = parseFloat(m[0]); return Number.isFinite(f) ? f : null; };
+/** A repeatable number 0..255 from a feature's id, so that the pieces of one area in two tiles take the same shade. */
+const shade = (id: unknown) => { const s = String(id ?? ''); let h = 0; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0; return (h >>> 0) % 256; };
+
+// ---------------------------------------------------------------- buildings
+export interface BPiece { id: string; p: Paths; cut: number; h: number | null; fl: number | null; cls: string; sub: string; name: string }
+export interface BTile { x: number; y: number; box: Box; b: BPiece[] }
+// ---------------------------------------------------------------- roads and rails
+export interface Flag { values: string[]; between?: [number, number] }
+export interface RPiece { id: string; c: Line; cutA: boolean; cutB: boolean; rail: string; cls: string; link: boolean; sub: string; flags: Flag[]; name: string }
+export interface TTile { x: number; y: number; box: Box; r: RPiece[] }
+// ---------------------------------------------------------------- land, water and what stands on them
+export interface Area { p: Paths; bb: Box; c: string; rnd: number; whole: boolean }
+export interface Water { p: Paths; bb: Box; sea: boolean; whole: boolean; name: string }
+export interface GTile { x: number; y: number; box: Box; area: Area[]; water: Water[]; pier: { p: Paths; bb: Box }[]; tree: [number, number, number][]; lamp: [number, number][]; run: { c: Line; kind: 'runway' | 'taxiway'; w: number }[] }
+
+const AREA: [string, string, string | null][] = [['leisure', 'park', 'park'], ['leisure', 'garden', 'park'], ['leisure', 'golf_course', 'golf'], ['leisure', 'pitch', 'pitch'], ['leisure', 'track', 'track'], ['leisure', 'playground', 'playground'],
+  ['leisure', 'nature_reserve', 'reserve'], ['leisure', 'dog_park', 'park'], ['leisure', 'swimming_pool', 'pool'], ['leisure', 'marina', null], ['leisure', 'stadium', 'campus'],
+  ['landuse', 'grass', 'grass'], ['landuse', 'recreation_ground', 'park'], ['landuse', 'village_green', 'park'], ['landuse', 'meadow', 'grass'], ['landuse', 'forest', 'wood'], ['landuse', 'cemetery', 'cemetery'],
+  ['landuse', 'residential', 'residential'], ['landuse', 'commercial', 'commercial'], ['landuse', 'retail', 'commercial'], ['landuse', 'industrial', 'industrial'], ['landuse', 'railway', 'railyard'], ['landuse', 'construction', 'construction'], ['landuse', 'brownfield', 'construction'],
+  ['landuse', 'farmland', 'grass'], ['landuse', 'pasture', 'grass'], ['landuse', 'orchard', 'wood'], ['landuse', 'peat_cutting', 'wetland'], ['landuse', 'quarry', 'rock'], ['landuse', 'religious', 'campus'], ['landuse', 'education', 'campus'],
+  ['natural', 'wood', 'wood'], ['natural', 'scrub', 'scrub'], ['natural', 'grassland', 'grass'], ['natural', 'heath', 'scrub'], ['natural', 'moor', 'scrub'], ['natural', 'fell', 'scrub'], ['natural', 'wetland', 'wetland'], ['natural', 'mud', 'wetland'], ['natural', 'beach', 'beach'], ['natural', 'sand', 'beach'], ['natural', 'bare_rock', 'rock'], ['natural', 'scree', 'rock'], ['natural', 'shingle', 'beach'],
+  ['amenity', 'parking', 'parking'], ['amenity', 'university', 'campus'], ['amenity', 'college', 'campus'], ['amenity', 'school', 'campus'], ['amenity', 'hospital', 'campus'], ['amenity', 'grave_yard', 'cemetery'],
+  ['aeroway', 'aerodrome', 'aerodrome'], ['aeroway', 'apron', 'apron'], ['place', 'square', 'plaza'], ['highway', 'pedestrian', 'plaza'], ['highway', 'footway', 'plaza']];
+function areaClass(t: Record<string, string>): string | null { for (const [k, v, c] of AREA) if (t[k] === v) return c; return null; }
+export const RAIL: Record<string, string> = { standard_gauge: 'rail', subway: 'subway', light_rail: 'light_rail', tram: 'tram', narrow_gauge: 'narrow_gauge', funicular: 'rail', monorail: 'light_rail' };
+
+export class Source {
+  private kept = new Map<string, Promise<unknown>>();
+  constructor(private f: Frame, private cap = 90) {}
+  private keep<T>(key: string, make: () => Promise<T>): Promise<T> {
+    let p = this.kept.get(key) as Promise<T> | undefined;
+    if (p) { this.kept.delete(key); this.kept.set(key, p); return p; }
+    p = make(); this.kept.set(key, p); p.catch(() => this.kept.delete(key));
+    if (this.kept.size > this.cap) this.kept.delete(this.kept.keys().next().value!);
+    return p;
+  }
+  has(kind: string, z: number, x: number, y: number) { return this.kept.has(`${kind}/${z}/${x}/${y}`); }
+
+  buildings(x: number, y: number, z = 14): Promise<BTile> {
+    return this.keep(`b/${z}/${x}/${y}`, async () => {
+      const vt = await raw('buildings', z, x, y), l = vt?.layers.building, out: BTile = { x, y, box: boxOf(this.f, z, x, y), b: [] }; if (!l) return out;
+      const a: At = { f: this.f, z, x, y, ext: l.extent };
+      for (let i = 0; i < l.length; i++) {
+        const ft = l.feature(i), q = ft.properties as Record<string, any>; if (ft.type !== 3 || q.is_underground) continue;
+        const { p, cut } = polygon(a, ft); if (!p.length) continue;
+        out.b.push({ id: String(q.id), p, cut, h: typeof q.height === 'number' ? q.height : null, fl: typeof q.num_floors === 'number' ? q.num_floors : null, cls: q.class ?? '', sub: q.subtype ?? '', name: q['@name'] ?? '' });
+      }
+      return out;
+    });
+  }
+  roads(x: number, y: number, z = 14): Promise<TTile> {
+    return this.keep(`t/${z}/${x}/${y}`, async () => {
+      const vt = await raw('transportation', z, x, y), l = vt?.layers.segment, out: TTile = { x, y, box: boxOf(this.f, z, x, y), r: [] }; if (!l) return out;
+      const a: At = { f: this.f, z, x, y, ext: l.extent };
+      for (let i = 0; i < l.length; i++) {
+        const ft = l.feature(i), q = ft.properties as Record<string, any>; if (ft.type !== 2) continue;
+        const rail = q.subtype === 'rail' ? RAIL[q.class] ?? '' : ''; if (q.subtype !== 'road' && !rail) continue;
+        let flags: Flag[] = []; const fs = q.subtype === 'road' ? q.road_flags : q.rail_flags; if (typeof fs === 'string') try { flags = JSON.parse(fs); } catch { /* none */ }
+        for (const g of lines(a, ft)) out.r.push({ id: String(q.id), ...g, rail, cls: q.class ?? '', link: q.subclass === 'link', sub: q.subclass ?? '', flags, name: q['@name'] ?? '' });
+      }
+      return out;
+    });
+  }
+  ground(x: number, y: number, z = 13): Promise<GTile> {
+    return this.keep(`g/${z}/${x}/${y}`, async () => {
+      const vt = await raw('base', z, x, y), out: GTile = { x, y, box: boxOf(this.f, z, x, y), area: [], water: [], pier: [], tree: [], lamp: [], run: [] }; if (!vt) return out;
+      const at = (l: { extent: number }): At => ({ f: this.f, z, x, y, ext: l.extent });
+      for (const name of ['land_use', 'land'] as const) {
+        const l = vt.layers[name]; if (!l) continue; const a = at(l);
+        for (let i = 0; i < l.length; i++) {
+          const ft = l.feature(i), q = ft.properties as Record<string, any>;
+          if (ft.type === 1) { if (q.class === 'tree') { const g = ft.loadGeometry()[0][0]; if (g.x >= 0 && g.y >= 0 && g.x < a.ext && g.y < a.ext) out.tree.push([px(a, g.x), py(a, g.y), /"height"/.test(q.source_tags ?? '') ? num(tags(q.source_tags).height) ?? 0 : 0]); } continue; }
+          if (ft.type !== 3) continue;
+          const t = tags(q.source_tags); let c = areaClass(t); if (c == null && q.class === 'pedestrian' && t.area === 'yes') c = 'plaza'; if (!c) continue;
+          const { p, whole } = polygon(a, ft); if (p.length) out.area.push({ p, bb: boundsOf(p), c, rnd: shade(q.id), whole });
+        }
+      }
+      const w = vt.layers.water;
+      if (w) { const a = at(w); for (let i = 0; i < w.length; i++) {
+        const ft = w.feature(i), q = ft.properties as Record<string, any>; if (ft.type !== 3 || q.is_intermittent) continue;
+        const sea = q.subtype === 'ocean', t = sea ? {} : tags(q.source_tags), c = sea ? null : areaClass(t);
+        const wet = sea || t.natural === 'water' || t.waterway === 'riverbank' || t.waterway === 'dock' || t.landuse === 'reservoir' || t.landuse === 'basin' || (!Object.keys(t).length && ['lake', 'pond', 'reservoir', 'river', 'canal', 'water'].includes(q.subtype));
+        if (c !== 'pool' && (!wet || t.water === 'wastewater')) continue;
+        const { p, whole } = polygon(a, ft); if (!p.length) continue;
+        if (c === 'pool') out.area.push({ p, bb: boundsOf(p), c, rnd: shade(q.id), whole }); else out.water.push({ p, bb: boundsOf(p), sea, whole, name: q['@name'] ?? '' });
+      } }
+      const inf = vt.layers.infrastructure;
+      if (inf) { const a = at(inf); for (let i = 0; i < inf.length; i++) {
+        const ft = inf.feature(i), q = ft.properties as Record<string, any>;
+        if (ft.type === 1) { if (q.class === 'street_lamp') { const g = ft.loadGeometry()[0][0]; if (g.x >= 0 && g.y >= 0 && g.x < a.ext && g.y < a.ext) out.lamp.push([px(a, g.x), py(a, g.y)]); } continue; }
+        if (ft.type === 3 && ['pier', 'breakwater', 'quay', 'groyne'].includes(q.class)) { const t = tags(q.source_tags); if (t.floating === 'yes') continue; const { p } = polygon(a, ft); if (p.length) out.pier.push({ p, bb: boundsOf(p) }); }
+        else if (ft.type === 2 && (q.class === 'runway' || q.class === 'taxiway')) { const t = tags(q.source_tags), wd = num(t.width); for (const g of lines(a, ft)) out.run.push({ c: g.c, kind: q.class, w: wd ?? (q.class === 'runway' ? 45 : 22) }); }
+      } }
+      return out;
+    });
+  }
+  /** Towns and neighbourhoods: their outlines and their name points. */
+  async divisions(x: number, y: number, z: number): Promise<{ area: { id: string; name: string; p: Paths; sub: string }[]; place: { x: number; n: number; k: string; name: string; pop: number }[] }> {
+    const vt = await raw('divisions', z, x, y), out = { area: [] as { id: string; name: string; p: Paths; sub: string }[], place: [] as { x: number; n: number; k: string; name: string; pop: number }[] }; if (!vt) return out;
+    const la = vt.layers.division_area, lp = vt.layers.division, KIND: Record<string, string> = { locality: 'town', localadmin: 'town', borough: 'suburb', macrohood: 'suburb', neighborhood: 'neighbourhood', microhood: 'quarter' };
+    if (la) { const a: At = { f: this.f, z, x, y, ext: la.extent }; for (let i = 0; i < la.length; i++) { const ft = la.feature(i), q = ft.properties as Record<string, any>; if (ft.type !== 3 || q.class !== 'land' || !q['@name'] || !['locality', 'localadmin', 'borough', 'neighborhood'].includes(q.subtype)) continue; const { p } = polygon(a, ft); if (p.length) out.area.push({ id: String(q.id), name: q['@name'], p, sub: q.subtype }); } }
+    if (lp) { const a: At = { f: this.f, z, x, y, ext: lp.extent }; for (let i = 0; i < lp.length; i++) {
+      const ft = lp.feature(i), q = ft.properties as Record<string, any>; if (ft.type !== 1 || !q['@name'] || !(q.subtype in KIND)) continue; const g = ft.loadGeometry()[0][0]; if (g.x < 0 || g.y < 0 || g.x >= a.ext || g.y >= a.ext) continue;
+      const pop = +q.population || 0; let k = KIND[q.subtype]; if (q.subtype === 'locality') k = pop >= 100000 || q.class === 'city' ? 'city' : pop >= 5000 || q.class === 'town' ? 'town' : q.class === 'hamlet' ? 'hamlet' : 'village';
+      out.place.push({ x: px(a, g.x), n: py(a, g.y), k, name: q['@name'], pop });
+    } }
+    return out;
+  }
+}

@@ -1,0 +1,128 @@
+/**
+ * What a place needs before its first tile: the ground's height over the whole frame, where its water lies and how high
+ * that water stands, how far each piece of sea is from land, and its named areas. The bake makes these from a 10 m
+ * elevation raster and a state's worth of OpenStreetMap; here they come from Mapterhorn's elevation tiles and a few of
+ * Overture's low-zoom tiles, which is a second or two of work.
+ */
+import { CELL, type Frame, type Box, latToTy, lonToTx, tilesOf, toLat, toLon } from './frame.ts';
+import { type Paths, type Grid, blur, fill, minFilter, nearest, unite, meet, rectOf, areaOf, polysOf, simplifyRing, inside, ringM2, S } from './poly.ts';
+import type { Source } from './source.ts';
+
+export interface Fields {
+  /** the ground at each node of the height grid, metres; row 0 is the southernmost */
+  hg: Float32Array;
+  /** the level water stands at there */
+  wl: Float32Array;
+  /** 0 land, 1 inland water, 2 sea, at each node */
+  wet: Uint8Array;
+  /** 1 where a named town or neighbourhood covers the node */
+  town: Uint8Array;
+}
+export interface Hood { n: string; x: number; y: number; a: number; r: [number, number][] }
+export interface Place { n: string; k: string; x: number; y: number }
+export type Decode = (url: string) => Promise<{ w: number; h: number; data: Uint8ClampedArray | Uint8Array } | null>;
+export const ELEVATION = 'https://tiles.mapterhorn.com';
+
+/** The ground's height at every node, from Terrarium tiles of 512 pixels. */
+async function elevation(f: Frame, decode: Decode): Promise<{ raw: Float32Array; z: number; tiles: number }> {
+  const mpp = (z: number) => (40075016.686 * Math.cos((f.lat0 * Math.PI) / 180)) / (512 * 2 ** z), box: Box = [f.x0 - CELL, f.n0 - CELL, f.x1 + CELL, f.n1 + CELL];
+  let z = 13; while (z > 9 && (mpp(z) < 12 || tilesOf(f, box, z).length > 30)) z--;
+  const T = tilesOf(f, box, z), X0 = Math.min(...T.map((t) => t[0])), Y0 = Math.min(...T.map((t) => t[1])), nx = Math.max(...T.map((t) => t[0])) - X0 + 1, ny = Math.max(...T.map((t) => t[1])) - Y0 + 1, W = nx * 512, M = new Float32Array(W * ny * 512);
+  let k = 0; await Promise.all(Array.from({ length: 8 }, async () => {
+    while (k < T.length) {
+      const [x, y] = T[k++], im = await decode(`${ELEVATION}/${z}/${x}/${y}.webp`).catch(() => null); if (!im || im.w !== 512) continue;
+      const d = im.data, ox = (x - X0) * 512, oy = (y - Y0) * 512; for (let r = 0; r < 512; r++) for (let c = 0; c < 512; c++) { const i = (r * 512 + c) * 4; M[(oy + r) * W + ox + c] = d[i] * 256 + d[i + 1] + d[i + 2] / 256 - 32768; }
+    }
+  }));
+  const raw = new Float32Array(f.gw * f.gh), H = ny * 512;
+  for (let j = 0; j < f.gh; j++) {
+    const py = latToTy(toLat(f, f.gn0 + j * CELL), z) * 512 - Y0 * 512 - 0.5, r0 = Math.min(H - 2, Math.max(0, Math.floor(py))), b = Math.min(1, Math.max(0, py - r0));
+    for (let i = 0; i < f.gw; i++) {
+      const pxx = lonToTx(toLon(f, f.gx0 + i * CELL), z) * 512 - X0 * 512 - 0.5, c0 = Math.min(W - 2, Math.max(0, Math.floor(pxx))), a = Math.min(1, Math.max(0, pxx - c0)), o = r0 * W + c0;
+      raw[j * f.gw + i] = (M[o] * (1 - a) + M[o + 1] * a) * (1 - b) + (M[o + W] * (1 - a) + M[o + W + 1] * a) * b;
+    }
+  }
+  return { raw, z, tiles: T.length };
+}
+
+export async function makeFields(f: Frame, src: Source, decode: Decode): Promise<{ fields: Fields; shore: ArrayBuffer; hoods: Hood[]; places: Place[]; note: Record<string, number> }> {
+  const t0 = performance.now(), box: Box = [f.x0, f.n0, f.x1, f.n1];
+  let zb = 11; while (zb > 7 && tilesOf(f, box, zb).length > 6) zb--;
+  const [el, low, div] = await Promise.all([
+    elevation(f, decode),
+    Promise.all(tilesOf(f, box, zb).map(([x, y]) => src.ground(x, y, zb))),
+    Promise.all(tilesOf(f, box, Math.min(zb, 10)).map(([x, y]) => src.divisions(x, y, Math.min(zb, 10)))),
+  ]);
+  const t1 = performance.now(), n = f.gw * f.gh, node: Grid = { x0: f.gx0 - CELL / 2, n0: f.gn0 - CELL / 2, cell: CELL, w: f.gw, h: f.gh };
+  // water, at the nodes: inland first, so that the sea wins where both are drawn
+  const wet = new Uint8Array(n);
+  for (const t of low) for (const w of t.water) if (!w.sea && (!w.whole || areaOf(w.p) > 200)) fill(wet, node, w.p, 1);
+  for (const t of low) for (const w of t.water) if (w.sea) fill(wet, node, w.p, 2);
+  // the level of the water: the least the survey holds nearby, since a surveyed lake is level and a river falls evenly
+  const wl = blur(minFilter(el.raw, f.gw, f.gh, 2), f.gw, f.gh, 1.5); for (let i = 0; i < n; i++) wl[i] -= 0.3;
+  // Which water is the sea's. A tidal river or a harbour is drawn as a river in the map but stands at the sea's level and
+  // is the sea's to draw; judged cell by cell from the survey it comes out a patchwork, so each joined body of water is
+  // judged as one: the sea reaches up it from the ocean as far as the water stays low, and a body with no ocean in the
+  // frame is the sea's where most of it lies at sea level. A pond beside the harbour stays a pond.
+  {
+    const lab = new Int32Array(n).fill(-1), W = f.gw, st = new Int32Array(n); let nl = 0;
+    for (let s0 = 0; s0 < n; s0++) {
+      if (!wet[s0] || lab[s0] >= 0) continue; let top = 0, ocean = false, low = 0, size = 0; st[top++] = s0; lab[s0] = nl; const cells: number[] = [];
+      while (top) {
+        const i = st[--top], x = i % W; cells.push(i); size++; if (wet[i] === 2) ocean = true; if (wl[i] < SEA_LEVEL) low++;
+        for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < n && wet[j] && lab[j] < 0) { lab[j] = nl; st[top++] = j; }
+      }
+      nl++;
+      if (ocean) {   // flood from the ocean through low water
+        top = 0; for (const i of cells) if (wet[i] === 2) st[top++] = i;
+        while (top) { const i = st[--top], x = i % W; for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < n && wet[j] === 1 && wl[j] < TIDAL) { wet[j] = 2; st[top++] = j; } }
+      } else if (low > size * 0.5) for (const i of cells) if (wl[i] < TIDAL) wet[i] = 2;
+    }
+  }
+  // the ground: under water it takes the height of the nearest shore, so that a bank does not fall away and a bridge has ends to rest on
+  const dry = new Uint8Array(n); let anyDry = false, anyWet = false; for (let i = 0; i < n; i++) { dry[i] = wet[i] ? 0 : 1; if (dry[i]) anyDry = true; else anyWet = true; }
+  let land = el.raw; if (anyDry && anyWet) { const { idx } = nearest(dry, f.gw, f.gh); land = new Float32Array(n); for (let i = 0; i < n; i++) land[i] = el.raw[idx[i] < 0 ? i : idx[i]]; }
+  const hg = blur(land, f.gw, f.gh, 0.45); for (let i = 0; i < n; i++) hg[i] = Math.round(Math.max(hg[i], 1.15) * 16) / 16;
+
+  // how far each cell of sea is from land, for the sea's colour
+  const cg: Grid = { x0: f.gx0, n0: f.gn0, cell: CELL, w: f.gw - 1, h: f.gh - 1 }, sm = new Uint8Array(cg.w * cg.h), notSea = new Uint8Array(cg.w * cg.h);
+  for (let j = 0; j < cg.h; j++) for (let i = 0; i < cg.w; i++) { const o = j * f.gw + i; if ((wet[o] === 2 ? 1 : 0) + (wet[o + 1] === 2 ? 1 : 0) + (wet[o + f.gw] === 2 ? 1 : 0) + (wet[o + f.gw + 1] === 2 ? 1 : 0) >= 1) sm[j * cg.w + i] = 1; }   // a cell any corner of which is sea: the land hides what is under it, and a shore drawn too far out would widen the surf
+  let anySea = false; for (let i = 0; i < sm.length; i++) { notSea[i] = sm[i] ? 0 : 1; if (sm[i]) anySea = true; }
+  const shore = new ArrayBuffer(24 + cg.w * cg.h); new Float32Array(shore, 0, 6).set([f.gx0, -(f.gn0 + cg.h * CELL), cg.w * CELL, cg.h * CELL, cg.w, cg.h]);
+  if (anySea) { const { dist } = nearest(notSea, cg.w, cg.h); for (let i = 0; i < dist.length; i++) dist[i] = sm[i] ? Math.min(dist[i], 1e4) * CELL : 0; const d = blur(dist, cg.w, cg.h, 25 / CELL), out = new Uint8Array(shore, 24); for (let r = 0; r < cg.h; r++) for (let c = 0; c < cg.w; c++) out[r * cg.w + c] = Math.min(255, Math.max(0, (d[(cg.h - 1 - r) * cg.w + c] / 1800) * 255)); }
+
+  // named areas: the towns and neighbourhoods Overture holds, each put together from its pieces, cut to the frame, the larger first
+  const byId = new Map<string, { name: string; p: Paths }>(), frame = [rectOf(box)];
+  for (const d of div) for (const a of d.area) { const e = byId.get(a.id); if (e) e.p.push(...a.p); else byId.set(a.id, { name: a.name, p: [...a.p] }); }
+  const hoods: Hood[] = [], town = new Uint8Array(n), seen = new Set<string>();
+  const cand = [...byId.values()].map((e) => { const p = meet(unite(e.p), frame); return { name: e.name, p, a: areaOf(p) }; }).sort((a, b) => b.a - a.a);
+  for (const c of cand) {
+    if (seen.has(c.name)) continue; const parts = polysOf(c.p).filter((q) => ringM2(q.outer) > 2e4); if (parts.reduce((s, q) => s + ringM2(q.outer), 0) < 5e5) continue; seen.add(c.name);
+    fill(town, node, c.p, 1);
+    const big = parts.reduce((a, b) => (ringM2(b.outer) > ringM2(a.outer) ? b : a)), r = simplifyRing(big.outer, 12); let cx = 0, cy = 0; for (const q of r) { cx += q.x; cy += q.y; } cx /= r.length * S; cy /= r.length * S;
+    if (!inside([big.outer], cx, cy)) { cx = (r[0].x + r[r.length >> 1].x) / 2 / S; cy = (r[0].y + r[r.length >> 1].y) / 2 / S; }
+    hoods.push({ n: c.name, x: Math.round(cx), y: Math.round(cy), a: Math.round(c.a), r: [...r, r[0]].map((q) => [Math.round(q.x / S), Math.round(q.y / S)]) });
+  }
+  if (!hoods.length) { const R = 2500, r: [number, number][] = []; for (let k = 0; k <= 48; k++) r.push([Math.round(R * Math.cos((k / 48) * 2 * Math.PI)), Math.round(R * Math.sin((k / 48) * 2 * Math.PI))]); hoods.push({ n: '', x: 0, y: 0, a: Math.round(Math.PI * R * R), r }); for (let j = 0; j < f.gh; j++) for (let i = 0; i < f.gw; i++) if (Math.hypot(f.gx0 + i * CELL, f.gn0 + j * CELL) < R) town[j * f.gw + i] = 1; }
+  const places: Place[] = []; for (const d of div) for (const p of d.place) if (p.x > f.x0 && p.x < f.x1 && p.n > f.n0 && p.n < f.n1) places.push({ n: p.name, k: p.k, x: Math.round(p.x), y: Math.round(p.n) });
+  return { fields: { hg, wl, wet, town }, shore, hoods, places, note: { fetchMs: Math.round(t1 - t0), fieldMs: Math.round(performance.now() - t1), elevationZoom: el.z, elevationTiles: el.tiles, lowZoom: zb, hoods: hoods.length } };
+}
+/** Water whose level is under this stands at the sea's level and is drawn by the sea. */
+export const SEA_LEVEL = 0.9;
+/** How high the sea is followed up a river that joins it. */
+export const TIDAL = 2.5;
+
+/** Bilinear reads of the fields. */
+export class Ground {
+  constructor(public f: Frame, public F: Fields) {}
+  private at(G: Float32Array, x: number, n: number): number {
+    const f = this.f, fx = Math.min(Math.max((x - f.gx0) / CELL, 0), f.gw - 1.001), fn = Math.min(Math.max((n - f.gn0) / CELL, 0), f.gh - 1.001), i = fx | 0, j = fn | 0, a = fx - i, b = fn - j, o = j * f.gw + i;
+    return (G[o] * (1 - a) + G[o + 1] * a) * (1 - b) + (G[o + f.gw] * (1 - a) + G[o + f.gw + 1] * a) * b;
+  }
+  height = (x: number, n: number) => this.at(this.F.hg, x, n);
+  level = (x: number, n: number) => Math.max(this.at(this.F.wl, x, n), 0.75);
+  rawLevel = (x: number, n: number) => this.at(this.F.wl, x, n);
+  private cell(M: Uint8Array, x: number, n: number): number { const f = this.f, i = Math.min(f.gw - 1, Math.max(0, Math.round((x - f.gx0) / CELL))), j = Math.min(f.gh - 1, Math.max(0, Math.round((n - f.gn0) / CELL))); return M[j * f.gw + i]; }
+  wet = (x: number, n: number) => this.cell(this.F.wet, x, n);
+  town = (x: number, n: number) => this.cell(this.F.town, x, n) === 1;
+}

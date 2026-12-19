@@ -6,7 +6,7 @@ import { Post } from './post.ts';
 import { depthMaterial } from './buildings.ts';
 import { SETTINGS, TIERS, guessTier, type Tier } from './device.ts';
 import { treeUniforms } from './trees.ts';
-import { MODES, MODE_FADE, type ModeId, type RenderMode } from './modes.ts';
+import { MODES, MODE_FADE, isBasemap, type Basemap, type ModeId, type RenderMode } from './modes.ts';
 
 export class SoftwareOnly extends Error {}
 /** Renderer, shadow pass and frame loop. Knows nothing about data. */
@@ -18,6 +18,10 @@ export class Engine {
   /** display mode: see modes.ts. Listeners hear every change, including a fall back to the default. */
   mode: ModeId = 'default'; onMode: ((m: RenderMode) => void)[] = []; private modeK = 0;
   private modeTick = this.onFrame.push((dt) => this.fadeMode(dt));
+  /** basemap: see modes.ts. The change fades over about a second. */
+  basemap: Basemap = 'natural'; onBasemap: ((b: Basemap) => void)[] = [];
+  setBasemap(id: unknown, now = false) { this.basemap = isBasemap(id) ? id : 'natural'; if (now) U.uNeon.value = this.basemap === 'cyberpunk' ? 1 : 0; for (const f of this.onBasemap) f(this.basemap); }
+  private baseTick = this.onFrame.push((dt) => { const to = this.basemap === 'cyberpunk' ? 1 : 0, v = U.uNeon.value; if (v !== to) U.uNeon.value = to > v ? Math.min(1, v + dt / 1.2) : Math.max(0, v - dt / 0.9); this.post.neon = U.uNeon.value; });
   setMode(id: ModeId): RenderMode {
     try { const m = MODES[id]; if (!m) throw new Error('unknown mode ' + id); if (m.edges) { this.post.edges = m.edges; this.post.edgeFailed = false; } this.mode = id; }
     catch (e) { console.warn('display mode:', e); this.mode = 'default'; }

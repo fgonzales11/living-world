@@ -21,3 +21,8 @@ export const MODES: Record<ModeId, RenderMode> = {
 };
 /** Seconds to fade a mode in and out. */
 export const MODE_FADE = { in: 0.7, out: 0.45 };
+/** Basemaps: how the map itself is drawn. 'cyberpunk' is the same city at night in neon, whatever the hour. */
+export const BASEMAPS = ['natural', 'cyberpunk'] as const;
+export type Basemap = (typeof BASEMAPS)[number];
+export const BASEMAP_NAME: Record<Basemap, string> = { natural: 'Natural', cyberpunk: 'Cyberpunk' };
+export const isBasemap = (v: unknown): v is Basemap => BASEMAPS.includes(v as Basemap);

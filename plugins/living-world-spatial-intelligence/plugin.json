@@ -1,0 +1,40 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "author": {
+    "email": "n2wm787gnp@privaterelay.appleid.com",
+    "name": "Frank Gonzales"
+  },
+  "description": "Design, generate, validate, and evolve interactive 3D living-world spatial intelligence maps, with geospatial layers, real-time telemetry, temporal playback and publishable app architecture.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "brandColor": "#176B86",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "category": "Productivity",
+        "defaultPrompt": [
+          "Build a living-world spatial intelligence map of Boston with terrain, buildings and live data layers.",
+          "Turn this geospatial app into a temporal digital twin with live feeds and historical playback.",
+          "Audit my 3D map for performance, provenance and deployment constraints."
+        ],
+        "developerName": "Frank Gonzales",
+        "displayName": "Spatial Intelligence",
+        "longDescription": "A reusable map-building workflow based on the Spatial Intelligence — Boston project patterns. It guides project inspection, 3D terrain and buildings, geospatial overlays, realtime feeds, temporal replay, testing and deployment.",
+        "shortDescription": "Build live 3D spatial intelligence maps"
+      },
+      "onboardingSkill": "./skills/living-world-map-builder/SKILL.md"
+    }
+  },
+  "keywords": [
+    "geospatial",
+    "digital-twin",
+    "maps",
+    "spatial-intelligence",
+    "realtime",
+    "3d"
+  ],
+  "name": "living-world-spatial-intelligence",
+  "version": "0.2.0"
+}

@@ -46,7 +46,7 @@ void main(){
       vec3 gl=mix(vec3(.13,.15,.17),vec3(.26,.31,.35),r3); alb=mix(alb,mix(gl,wall*.55,glass*.35),win*(.86));
       if(st!=5&&px<.45&&lod>.5) alb*=1.-.18*smoothstep(wf*.5+.06,wf*.5,abs(fr.x))*smoothstep(wfh*.5+.02,wfh*.5+.10,-(fr.y-.04)+.02)*(1.-win);
       ${'' /* who is awake: homes peak in the evening, offices in the day with a sparse late floor */}
-      float hr=uHour, home=smoothstep(16.,19.5,hr)*(1.-smoothstep(21.8,25.,hr))+(1.-smoothstep(0.,1.2,hr))*.28+smoothstep(5.2,7.,hr)*(1.-smoothstep(7.5,9.5,hr))*.6, off=smoothstep(6.,8.5,hr)*(1.-smoothstep(17.5,21.5,hr))+.11;
+      float hr=mix(uHour,20.5,uNeon) /* the cyberpunk basemap is always mid-evening */, home=smoothstep(16.,19.5,hr)*(1.-smoothstep(21.8,25.,hr))+(1.-smoothstep(0.,1.2,hr))*.28+smoothstep(5.2,7.,hr)*(1.-smoothstep(7.5,9.5,hr))*.6, off=smoothstep(6.,8.5,hr)*(1.-smoothstep(17.5,21.5,hr))+.11;
       bool office=H>42.||st==5||st==4||st==7||st==6; float occ=office?off*.56+.06:home*.42+.03; if(st==6) occ*=.35; if(st==3) occ*=.8;
       occ*=mix(.12,1.15,smoothstep(.12,.55,fract(r*29.3))); ${'' /* some buildings are simply dark tonight */}
       float fl=h21(vec2(ce.y,r*97.)); float oc=office?occ*(.25+1.15*step(.45,fl)*fl)*(.45+.75*r3):occ*(.5+r3); float on=step(id,oc); float flick=h21(ce+r*13.);
@@ -67,6 +67,18 @@ void main(){
   if(tint==5&&up<=.32) alb=mix(alb,vec3(.09,.23,.16),.85);
   if(tint==6){ alb=vec3(.92,.92,.94); emit=mix(vec3(1.,.96,.92),vec3(1.,.12,.08),smoothstep(.22,.3,abs(vH/max(H,1.)-.55)))*uLamps*1.4; }
   if(st==8){ ao=.95; if(up>.93){ alb=mix(alb,vec3(.235,.235,.24),.72); emit+=vec3(1.,.72,.42)*uLamps*.12*(.6+.8*noise(vP.xz*.02)); } else emit+=vec3(1.,.8,.55)*uLamps*(tint==9?.09:.03); }
+  if(uNeon>.01){
+    ${'' /* cyberpunk: dark towers, every lit window in the building's sign colour, a tube of light along the parapet and bands up the tall ones */}
+    vec3 nc=neonHue(fract(r*7.13)), n2=neonHue(fract(r*3.71+.41)); float lumE=dot(emit,vec3(.4,.45,.35)), flr=h11(floor(vH/3.6)+r*57.);
+    vec3 ne=mix(nc,n2,step(.72,flr))*lumE*1.9; alb=mix(alb,alb*.20+vec3(.008,.010,.026),uNeon); spec=mix(spec,max(spec,.22),uNeon);
+    if(up<=.32&&st!=8){
+      float w=max(.55,px*1.25), far=smoothstep(26.,5.,px), tall=smoothstep(9.,22.,H);
+      ne+=nc*smoothstep(w,w*.25,abs(H-vH))*step(3.5,H)*(.5+.9*tall)*far*(.55+.45*step(.3,fract(r*17.3)));
+      if(H>38.){ float bh=H/floor(2.+3.*fract(r*5.3)), d=abs(fract(vH/bh+.5)-.5)*bh; ne+=n2*smoothstep(w,w*.25,d)*.8*far; }
+      if((st==1||st==3||st==9||st==5)&&vH<3.6&&H>7.&&fract(r*11.7)>.3) { float ta=floor(atan(N.x,-N.z)*162.97466+.5)/162.97466; ne+=mix(n2,nc,step(.5,h21(vec2(floor(dot(vP.xz,vec2(cos(ta),sin(ta)))/9.),r*13.))))*smoothstep(2.2,2.6,vH)*smoothstep(3.6,3.2,vH)*.7*smoothstep(6.,1.5,px); }
+    }
+    emit=mix(emit,ne,uNeon);
+  }
   if(uPlain>0.){ vec3 pc=up>.32?vec3(.80,.78,.73):vec3(.72,.70,.65); alb=mix(alb,pc,uPlain); spec*=1.-uPlain; }
   float sn=uSnow*smoothstep(.45,.8,up)*(st==8?.3:.94); alb=mix(alb,vec3(.88,.90,.94),sn); alb*=1.-.2*uWet*(1.-sn);
   vec3 c=lit(alb,N,vW,ao);
@@ -74,7 +86,7 @@ void main(){
     c=mix(c,s*(.75+.25*r3),spec*fr*(st==5?.95:.6)); c+=uSunCol*pow(max(dot(R,uSunDir),0.),90.)*spec*.55*(1.-uCloud); }
   c+=emit*1.15;
   ${'' /* aviation beacons on the tallest roofs */}
-  if(H>120.&&vH>H-3.5&&up<.5) c+=vec3(1.,.05,.02)*uLamps*.22*(.35+.65*smoothstep(-.2,.8,sin(uTime*1.6+r*20.)));
+  if(H>120.&&vH>H-3.5&&vH<H+1.&&up<.5) c+=vec3(1.,.05,.02)*uLamps*.22*(.35+.65*smoothstep(-.2,.8,sin(uTime*1.6+r*20.)));
   if(uXray>.01){ c=mix(c,c*.28+vec3(.012,.018,.026),uXray); }
   gl_FragColor=vec4(fog(c,vW,cameraPosition),1.);
 }`;

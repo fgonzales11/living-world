@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "live",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["vite", "--config", "web/vite.live.config.ts"],
+      "port": 5183
+    }
+  ]
+}

@@ -117,7 +117,7 @@ const SECURITY = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'stri
 // a form may post nowhere, unless the city has an email signup: then to that one address
 // video a city plays from its owner (city.json "media"): the player fetches the stream itself and hands it to the page as a blob
 const MEDIA = (CITY.media ?? []).map((o) => ' ' + o).join('');
-const CSP = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'" + (MEDIA && ' blob:' + MEDIA) + "; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com" + MEDIA + "; frame-ancestors 'self'; base-uri 'none'; form-action " + (CITY.newsletter ? new URL(CITY.newsletter.action).origin : "'none'");
+const CSP = "default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'" + (MEDIA && ' blob:' + MEDIA) + "; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com https://perch-civic-mcp.summer-sky-2a4d.workers.dev" + MEDIA + "; frame-ancestors 'self'; base-uri 'none'; form-action " + (CITY.newsletter ? new URL(CITY.newsletter.action).origin : "'none'");
 /** Absolute URLs for link previews need the public address. */
 const PUBLIC_URL = (process.env.PUBLIC_URL ?? '').replace(/\/+$/, '');
 let indexHtml: Buffer | null = null;

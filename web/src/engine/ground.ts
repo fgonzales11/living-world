@@ -54,6 +54,7 @@ void main(){
   ${'' /* winter */}
   float plow=road>.5?mix(.55,.12,smoothstep(28.5,31.5,float(m))):1.; float sn=uSnow*plow*smoothstep(.2,.75,N.y)*(.72+.28*smoothstep(.2,.7,rough)); if(m==26||m==37) sn*=.15;
   alb=mix(alb,vec3(.86,.88,.92),clamp(sn,0.,1.)); alb*=1.-.34*uWet*(1.-sn)*(road>.5||!veg?1.:.45);
+  if(uNeon>.01){ float l=dot(alb,vec3(.333)); vec3 d=road>.5?vec3(.010,.012,.026)+l*l*vec3(.10,.13,.22):veg?vec3(.004,.022,.024)+l*vec3(.0,.07,.06):vec3(.014,.015,.032)+l*vec3(.035,.035,.07); alb=mix(alb,d,uNeon); }
   vec3 c=lit(alb,N,vW,1.);
   if(uWet>.02&&!veg&&sn<.5){ vec3 V=normalize(cameraPosition-vW); vec3 R=reflect(-V,normalize(N+vec3(noise(vW.xz*.09)-.5,0.,noise(vW.zx*.09+.4)-.5)*.05)); float fr=.03+.6*pow(1.-max(V.y,0.),5.); c+=sky(R)*fr*uWet*(road>.5?1.:.35); }
   ${'' /* street lamps */}
@@ -64,6 +65,12 @@ void main(){
     vec3 lc=m==32?vec3(1.,.70,.40):mix(vec3(1.,.62,.30),vec3(1.,.83,.60),smoothstep(.35,.65,noise(vW.xz*.0006+.37)));
     emit+=lc*lum*k*uLamps*.8*(alb+.12);
   } else if(uLamps>.01&&(m==27||m==16||m==17||m==19||m==20||m==11)) emit+=vec3(1.,.75,.5)*alb*uLamps*(m==19?.22:m==27?.09:.045);
+  if(uNeon>.01&&road>.5){
+    ${'' /* cyberpunk: streets are lines of light, brightest along the kerbs; the colour says how big the street is */}
+    vec3 rc=m==32?vec3(1.,.07,.58):m==31||m==39?vec3(.05,.80,1.):m==30?vec3(.30,.26,1.):m>=33?vec3(.08,1.,.70):vec3(.20,.15,.52);
+    float k=m==32?1.:m==31||m==39?.75:m==30?.34:m==29?.15:m==28?.05:.5, ax=abs(vAcross), kerb=smoothstep(.58,.86,ax), far=smoothstep(1.2,7.,px);
+    emit=emit*mix(1.,.3,uNeon)+rc*k*mix(.10+.9*kerb,.5,far)*uNeon;
+  }
   ${'' /* representative traffic: simulated, density follows observed/typical conditions */}
   if(uTrafficOn>.5&&m>=30&&m<=32&&vInfo<250.){
     float n=max(1.,floor(mod(vInfo,16.)+.5)), one=step(15.5,mod(vInfo,32.)), hw=vW8*.5, lw=(hw*2.-(m==32?2.4:m==31?1.6:2.))/n, d=vAcross*hw+lw*n*.5, ln=floor(d/lw);

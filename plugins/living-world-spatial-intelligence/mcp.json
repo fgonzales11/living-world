@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "living-world": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--no-project",
+        "--script",
+        "${PLUGIN_ROOT}/server/living_world.py"
+      ],
+      "type": "stdio"
+    }
+  }
+}

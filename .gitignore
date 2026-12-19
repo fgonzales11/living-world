@@ -2,6 +2,7 @@
 node_modules/
 dist/
 dist-tenant/
+dist-live/
 # geographic sources and the baked city (see README: get or rebuild)
 .geo/
 web/public/
