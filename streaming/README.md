@@ -28,7 +28,8 @@ It is the same renderer, shaders and interface; only where a tile comes from dif
 `web/src/engine/tiles.ts` asks `liveCity()` when there is one). Workers read Overture's PMTiles archives in place
 (buildings, streets, water, land use, names) and Mapterhorn's elevation tiles, and build ground, far ground,
 buildings with roofs, trees, lamps and skyline as `cities/tampa/bake/bake.py` does. "Go to another place" under the
-title searches the world (Photon); a result on the map already drawn is flown to.
+title searches the world: Open-Meteo's geocoder (GeoNames) for cities, towns and postal codes, and Photon for streets
+and addresses where its server will answer the page; a result on the map already drawn is flown to.
 
 Measured 18–19 December 2026, this Mac, headless Chrome, cold, 1500 × 950, to the opening view complete:
 
@@ -49,9 +50,17 @@ zoom 14 keeps heights and street classes, so there is no lighter level to read i
 
 ### Tiles of our own
 
-Overture's tile host does not serve every site: a page on a shared hosting address (`*.vercel.app`, `*.netlify.app`)
-is refused (403), while `localhost`, `github.io` and a domain of one's own are served. The place search (Photon)
-refuses the same addresses. So the site keeps tiles of its own for the places it is to show there:
+The page reads Overture's archives at the address Overture publishes for it, a public bucket that answers a page on
+any site (`SOURCE` in `web/src/stream/source.ts`; [Overture's tiles](https://docs.overturemaps.org/examples/overture-tiles/)).
+The same files are behind `tiles.overturemaps.org`, the Overture Explorer's own host, which the page read until
+21 December 2026: that host refuses (403) a page on a shared hosting address (`*.vercel.app`, `*.netlify.app`,
+`*.pages.dev`), so on the deployed site only the places below could be shown. Photon's public server refuses the same
+addresses and is a demonstration server for occasional searches, which is why places are searched with Open-Meteo.
+Overture keeps a release in the bucket for about two months; when `RELEASE` is gone, any place not kept below fails
+until it is moved on (and the kept tiles remade with `--all`).
+
+A place read from Overture costs 17–120 MB of download each time it is opened. The site keeps tiles of its own for
+the places it shows most, which open on 3–18 MB and need nothing from Overture:
 
 ```sh
 npx tsx tools/live_tiles.ts             # every place of tools/live_places.json that has no tiles yet
@@ -65,8 +74,12 @@ are Overture's own tiles for the place's 24 km square, with the layers, features
 left out, the OpenStreetMap tags cut down to the dozen it looks at, and the geometry copied byte for byte. Every tile
 written is checked: the page's reader (`Source`) must make exactly the same of it as of Overture's tile, or the tool
 stops. The page (`entry.ts`) reads `tiles/index.json`; a point within 5 km of a kept place opens that place's map,
-looking at the point, and reads nothing from Overture. Any other place is read from Overture as before, where its host
-serves the page; where it does not, the page says so and lists the places kept.
+looking at the point, and reads nothing from Overture. Any other place is read from Overture as before; if that
+fails, the page says so and lists the places kept.
+
+A place higher than about 1,900 m (Flagstaff, Mexico City, Bogotá) has its heights measured from a level a little under
+its own lowest ground and not from the sea (`datum` in `makeFields`, `field.ts`): the engine's tiles hold heights as
+16-bit sixteenths of a metre, which end at 2,048 m, and before this such a place was drawn as open water.
 
 The site is the Vercel project `living-places`, connected to this repository with `live/` as its Root Directory, so
 `live/vercel.json` is its configuration and the one at the top of the repository (the baked cities) is not read. A

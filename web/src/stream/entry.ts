@@ -7,7 +7,7 @@
  *
  * A place whose tiles the site keeps beside the page (tools/live_tiles.ts, listed in tiles/index.json) is drawn from those,
  * and a point within 5 km of one opens that place's map, looking at the point. Any other place is read from Overture's
- * archives, where they will serve the page.
+ * archives (source.ts says where).
  *
  * The city's facts, which a baked city reads from cities/<id>/city.json, are put together here and left in a global for
  * shared/city.ts; then the workers are started and the page proper is loaded.
@@ -57,13 +57,13 @@ async function sky(): Promise<{ tz: string; env: unknown[] }> {
 }
 
 say('Finding ' + name);
-// the map's sources can refuse the page (a host that blocks the site it is served from, a dropped connection): say so and stop
+// the map's sources can fail the page (a dropped connection, a release Overture no longer keeps): say so and stop
 const [here, live] = await Promise.all([sky(), install({ lat, lon, half, tiles: home ? tilesAt + home.slug + '/' : undefined, whole: q.get('parts') === '0' }, say)]).catch((e) => {
   const p = boot?.querySelector('p');
   if (home || !kept.length || !p) say('The map data for this place could not be reached, so there is nothing to draw. Reload to try again.');
   else {
-    // Overture's tile host does not serve every site: offer the places this one keeps
-    p.replaceChildren('The open map data for this place cannot be reached from this site. Places kept here: ');
+    // the places this site keeps need nothing from Overture: offer them
+    p.replaceChildren('The open map data for this place could not be reached. Reload to try again, or open a place kept here: ');
     kept.forEach((k, i) => { const a = document.createElement('a'); a.href = `?at=${k.lat},${k.lon}&name=${encodeURIComponent(k.name)}`; a.textContent = k.name; a.style.color = 'inherit'; p.append(i ? ', ' : '', a); });
   }
   throw e;
@@ -81,7 +81,7 @@ const reach = half * 1000, mLat = 111320, mLon = 111320 * Math.cos((lat * Math.P
   text: {
     buildingRest: 'Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints). Height is estimated from the kind of building where none is recorded',
     form: 'Buildings, streets, water and land are Overture Maps data and the ground’s height is Mapterhorn’s, both built into this map in your browser while you look. In the United States the ground and low roofs are colored from U.S. Geological Survey aerial photographs. Walls, windows and trees are stylized.',
-    credits: ['City form: ', ['Overture Maps Foundation', 'https://overturemaps.org/'], ' (with © ', ['OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'], ', Microsoft and Esri Community Maps footprints); elevation: ', ['Mapterhorn', 'https://mapterhorn.com/attribution'], '; aerial imagery, in the United States: ', ['U.S. Geological Survey, The National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map'], ' (public domain). Weather: ', ['Open-Meteo', 'https://open-meteo.com/'], ' (CC BY 4.0). Place search: ', ['Photon', 'https://photon.komoot.io/'], ' (© OpenStreetMap contributors). '],
+    credits: ['City form: ', ['Overture Maps Foundation', 'https://overturemaps.org/'], ' (with © ', ['OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'], ', Microsoft and Esri Community Maps footprints); elevation: ', ['Mapterhorn', 'https://mapterhorn.com/attribution'], '; aerial imagery, in the United States: ', ['U.S. Geological Survey, The National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map'], ' (public domain). Weather: ', ['Open-Meteo', 'https://open-meteo.com/'], ' (CC BY 4.0). Place search: ', ['Open-Meteo', 'https://open-meteo.com/en/docs/geocoding-api'], ' (', ['GeoNames', 'https://www.geonames.org/'], ') and ', ['Photon', 'https://photon.komoot.io/'], ' (© OpenStreetMap contributors). '],
     standing: 'Proof of concept for an electric utility digital twin.',
   },
 };

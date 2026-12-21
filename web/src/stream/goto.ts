@@ -1,8 +1,13 @@
 /**
  * The way to another place, on the page with no bake behind it: a line under the title that opens a search of the whole
- * world (Photon, a geocoder over OpenStreetMap), and a few places to start from. A place on the map already drawn is
- * flown to, which is also how a street or an address is found here; choosing any other loads the page again with that
- * place in its address, and nothing else is needed, since no place has files of its own.
+ * world, and a few places to start from. A place on the map already drawn is flown to, which is also how a street or an
+ * address is found here; choosing any other loads the page again with that place in its address, and nothing else is
+ * needed, since no place has files of its own.
+ *
+ * Two searches are asked together. Open-Meteo's geocoder (GeoNames) knows the world's cities, towns and postal codes
+ * and serves a page wherever it is hosted. Photon (a geocoder over OpenStreetMap) knows streets and addresses as well,
+ * but its public server refuses pages on shared hosting addresses (*.vercel.app and others): once it has refused, it
+ * is not asked again, and places are still found.
  */
 interface Hit { name: string; where: string; lat: number; lon: number }
 const START: Hit[] = [
@@ -12,15 +17,38 @@ const START: Hit[] = [
 ];
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: (Node | string)[]) => { const e = document.createElement(tag); Object.assign(e, props); e.append(...kids); return e; };
 
-async function search(q: string, near: { lat: number; lon: number }, signal: AbortSignal): Promise<Hit[]> {
-  // what is near the place shown comes first, so that a street name finds the street here
-  const r = await fetch(`https://photon.komoot.io/api/?limit=7&lang=en&lat=${near.lat.toFixed(2)}&lon=${near.lon.toFixed(2)}&q=` + encodeURIComponent(q), { signal }); if (!r.ok) throw new Error(String(r.status));
-  const out: Hit[] = [], seen = new Set<string>();
+const key = (h: Hit) => h.name + '|' + h.lat.toFixed(1) + '|' + h.lon.toFixed(1);
+/** Cities, towns and postal codes by name. "Springfield, Illinois" is understood; written without the comma it is tried with one. */
+async function places(q: string, signal: AbortSignal): Promise<Hit[]> {
+  const ask = async (name: string) => {
+    const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=7&language=en&format=json&name=' + encodeURIComponent(name), { signal }); if (!r.ok) throw new Error(String(r.status));
+    return ((await r.json()).results ?? []) as { name?: string; latitude?: number; longitude?: number; admin1?: string; country?: string }[];
+  };
+  let found = await ask(q); const cut = q.lastIndexOf(' ');
+  if (!found.length && cut > 0 && !q.includes(',')) found = await ask(q.slice(0, cut) + ',' + q.slice(cut));
+  return found.filter((p) => p.name && Number.isFinite(p.latitude) && Number.isFinite(p.longitude)).map((p) => ({ name: p.name!, where: [p.admin1 !== p.name ? p.admin1 : '', p.country].filter(Boolean).join(', '), lat: p.latitude!, lon: p.longitude! }));
+}
+/** Whether Photon is asked: not after it has refused this site, which is remembered while the tab lives. */
+let streets = (() => { try { return sessionStorage.getItem('lp.photon') !== 'no'; } catch { return true; } })();
+async function photon(q: string, near: { lat: number; lon: number }, signal: AbortSignal): Promise<Hit[]> {
+  if (!streets) return [];
+  let r: Response;
+  // a refusal comes without the header that lets the page read it, so it looks like a failed connection
+  try { r = await fetch(`https://photon.komoot.io/api/?limit=7&lang=en&lat=${near.lat.toFixed(2)}&lon=${near.lon.toFixed(2)}&q=` + encodeURIComponent(q), { signal }); if (!r.ok) throw new Error(String(r.status)); }
+  catch (e) { if ((e as Error).name !== 'AbortError') { streets = false; try { sessionStorage.setItem('lp.photon', 'no'); } catch { /* ignore */ } } throw e; }
+  const out: Hit[] = [];
   for (const f of (await r.json()).features ?? []) {
     const p = f.properties ?? {}, c = f.geometry?.coordinates; if (!Array.isArray(c) || !p.name) continue;
-    const where = [p.city !== p.name ? p.city : '', p.state, p.country].filter(Boolean).join(', '), k = p.name + '|' + where; if (seen.has(k)) continue; seen.add(k);
-    out.push({ name: p.name, where, lat: c[1], lon: c[0] });
+    out.push({ name: p.name, where: [p.city !== p.name ? p.city : '', p.state, p.country].filter(Boolean).join(', '), lat: c[1], lon: c[0] });
   }
+  return out;
+}
+/** What both searches find: streets and addresses on the map shown first, then the world's places, then the rest. Fails only when neither answers. */
+async function search(q: string, near: { lat: number; lon: number }, here: (h: Hit) => boolean, signal: AbortSignal): Promise<Hit[]> {
+  const [a, b] = await Promise.allSettled([places(q, signal), photon(q, near, signal)]);
+  if (a.status === 'rejected' && b.status === 'rejected') throw a.reason;
+  const world = a.status === 'fulfilled' ? a.value : [], osm = b.status === 'fulfilled' ? b.value : [], out: Hit[] = [], seen = new Set<string>();
+  for (const h of [...osm.filter(here), ...world, ...osm.filter((h) => !here(h))]) { const k = key(h), n = h.name + '|' + h.where; if (seen.has(k) || seen.has(n)) continue; seen.add(k); seen.add(n); out.push(h); }
   return out;
 }
 
@@ -31,7 +59,10 @@ export function mount(here: { lat: number; lon: number; half: number; name: stri
 .gobox{position:absolute;left:16px;top:112px;width:318px;max-width:calc(100vw - 32px);background:var(--bg);border-radius:13px;padding:14px 20px 16px;z-index:3;animation:slide .22s ease-out}.gobox .quiet{margin-top:10px}.gobox .res{max-height:min(44vh,400px);overflow-y:auto}.ambient .goto,.ambient .gobox{opacity:0;pointer-events:none!important}`);
   const open = el('button', { className: 'goto', type: 'button', title: 'Show any other place' }, 'Go to another place');
   const inp = el('input', { type: 'search', placeholder: 'A city, a town, an address: anywhere', autocomplete: 'off', spellcheck: false }); inp.setAttribute('aria-label', 'Go to another place');
-  const list = el('ul', { className: 'res' }), note = el('p', { className: 'quiet' }, kept.length ? 'A street or address on this map is flown to. The places listed are kept on this site and open quickest; anywhere else is drawn from Overture Maps, where its host serves this site.' : 'A street or address on this map is flown to. Anywhere else is drawn afresh, here in your browser, in a few seconds.');
+  const list = el('ul', { className: 'res' }), note = el('p', { className: 'quiet' });
+  // what the box can find depends on whether the street search serves this site
+  const tell = () => { note.textContent = (streets ? 'A street or address on this map is flown to. ' : 'Any city, town or postal code is found by name. ') + (kept.length ? 'The places listed are kept on this site and open quickest; anywhere else is drawn afresh from Overture Maps, here in your browser, in a few seconds.' : 'Anywhere else is drawn afresh, here in your browser, in a few seconds.'); };
+  tell();
   const box = el('section', { className: 'gobox', hidden: true }, inp, list, note); box.setAttribute('aria-label', 'Go to another place');
   // a place on the map already drawn is flown to; any other is drawn afresh
   const onMap = (h: Hit) => { const r = here.half * 1000 - 1500; return Math.abs((h.lon - here.lon) * 111320 * Math.cos((here.lat * Math.PI) / 180)) < r && Math.abs((h.lat - here.lat) * 111320) < r; };
@@ -52,14 +83,15 @@ export function mount(here: { lat: number; lon: number; half: number; name: stri
     const m = /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(q);
     if (m && Math.abs(+m[1]) <= 85 && Math.abs(+m[2]) <= 180) { show([{ name: `${(+m[1]).toFixed(4)}, ${(+m[2]).toFixed(4)}`, where: 'This point', lat: +m[1], lon: +m[2] }]); return; }
     if (!q) { starts(); return; }
-    // the places kept here are found by name at once, with no search behind them; the world's search may not serve the site the page is on
-    const low = q.toLowerCase(), byName = (k: Hit) => (k.name.toLowerCase().startsWith(low) ? 0 : 1), mine = kept.filter((k) => `${k.name}, ${k.where}`.toLowerCase().includes(low)).sort((a, b) => byName(a) - byName(b)), key = (h: Hit) => h.name + '|' + h.lat.toFixed(1) + '|' + h.lon.toFixed(1);
+    // the places kept here are found by name at once, with no search behind them
+    const low = q.toLowerCase(), byName = (k: Hit) => (k.name.toLowerCase().startsWith(low) ? 0 : 1), mine = kept.filter((k) => `${k.name}, ${k.where}`.toLowerCase().includes(low)).sort((a, b) => byName(a) - byName(b));
     if (q.length < 3) { if (mine.length) show(mine); else starts(); return; }
     show(mine);
     timer = window.setTimeout(async () => {
-      ask = new AbortController();
-      try { const hits = await search(q, here, ask.signal), have = new Set(mine.map(key)); show([...mine, ...hits.filter((h) => !have.has(key(h)))], 'Nothing by that name.'); }
-      catch (e) { if ((e as Error).name !== 'AbortError') show(mine, kept.length ? 'The place search cannot be reached from this site. The places kept here are found by name.' : 'The place search could not be reached.'); }
+      const mineAsk = (ask = new AbortController());
+      try { const hits = await search(q, here, onMap, mineAsk.signal), have = new Set(mine.map(key)); if (mineAsk.signal.aborted) return; show([...mine, ...hits.filter((h) => !have.has(key(h)))], 'Nothing by that name.'); }
+      catch (e) { if ((e as Error).name !== 'AbortError' && !mineAsk.signal.aborted) show(mine, 'The place search could not be reached. A latitude and longitude, typed as 43.615, -116.202, opens that point.'); }
+      tell();
     }, 280);
   };
   inp.onkeydown = (e) => { if (e.key === 'Enter') list.querySelector('button')?.click(); else if (e.key === 'Escape') toggle(false); e.stopPropagation(); };

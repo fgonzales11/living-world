@@ -1,5 +1,5 @@
 /**
- * Overture Maps, read in place: one PMTiles archive a theme on Overture's CDN, a tile at a time by HTTP range request
+ * Overture Maps, read in place: one PMTiles archive a theme in Overture's public bucket, a tile at a time by HTTP range request
  * (the archives send Access-Control-Allow-Origin: *). A tile's features are turned into the frame's metres here and kept
  * for the engine tiles around it. What a feature is (a park, a pier, a bridge) is told as cities/tampa/bake/osm_extract.py
  * and streaming/stream_inputs.py tell it, from the OpenStreetMap tags Overture keeps in source_tags.
@@ -12,8 +12,11 @@ import { type Line, type Paths, type Path, S, clipLine, boundsOf } from './poly.
 import { area as ringArea } from 'clipper2-ts';
 
 export const RELEASE = '2026-11-18.0';
-/** Where the archives are: Overture's own, unless the page keeps tiles of this place beside itself (tools/live_tiles.ts), which the net worker is then told. */
-export const SOURCE = { base: `https://tiles.overturemaps.org/${RELEASE}/` };
+/** Where the archives are: Overture's own, unless the page keeps tiles of this place beside itself (tools/live_tiles.ts), which the net worker is then told.
+ *  This is the address Overture publishes for reading them over HTTP (docs.overturemaps.org/examples/overture-tiles): a public bucket that answers a
+ *  page on any site. The same files are behind tiles.overturemaps.org, but that host is the Overture Explorer's own and refuses pages on shared
+ *  hosting addresses (*.vercel.app, *.netlify.app, *.pages.dev) with 403. Overture keeps a release for about two months: see RELEASE when this goes 404. */
+export const SOURCE = { base: `https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${RELEASE}/` };
 /** How far a tile's features run past its edge, in tile units (Overture's tiles: 64 of 4096). */
 const BUF = 64;
 /** What has been read: tiles, their bytes as sent (compressed) and unpacked, and the time spent waiting. */
