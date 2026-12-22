@@ -65,6 +65,19 @@ that only serves files the page works without them.
 - **Terms.** adsb.fi and Open Waters AIS are free for personal use. For anything else set `AIRCRAFT_PROVIDER=adsb.lol` (ODbL) and
   arrange the ships with Open Waters: [DATA_LICENSES.md](../DATA_LICENSES.md).
 
+### Guided tours
+
+Each of the 27 places in `tools/live_places.json` has a tour of its landmarks: the flag button, `G`, or Places. The camera goes from
+one to the next by itself, with a few words on each, and waits while you move the map or look at something else; Back, Next and Auto
+are in the bar at the foot of the screen. One stop in every tour follows a plane that is over the map at that moment, best one landing or
+taking off, and says so when none is reported. The same landmarks are named on the map, found by the search (`/`), offered as
+views under Places, and gone through in ambient mode.
+
+The stops are a list in `web/src/stream/stops.ts` (name, kind, position, how the camera looks at it, text); `guide.ts` puts them on
+the map in view and leaves out those a smaller map does not reach. `npx tsx tools/check-stops.ts [place]` looks each one up by
+name in Overture and tells how far off it is. A new place in `live_places.json` needs its own list; the tests ask for one.
+The Hollywood Sign is on no map of buildings, so `sign.ts` draws it.
+
 ### On foot
 
 "Enter" on any place opens it at street level, built from the same Overture tiles: [docs/STREET.md](../docs/STREET.md).
@@ -123,7 +136,7 @@ Cruz 3.9 s and 3.3 MB, San Francisco 3.6 s and 5.8 MB (22 MB from Overture), New
 5.3 s and 20 MB; Santa Cruz from this Mac 2.1 s.
 
 What a baked city has and this does not: the great bridges and landmarks modelled by hand, the 32 km region tiles,
-points of interest and building records, tours, and every live feed but the weather (read once from Open-Meteo).
+points of interest and building records, narrated tours, and every live feed but the weather (read once from Open-Meteo).
 
 ### Aerial photographs under the map
 

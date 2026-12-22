@@ -9,8 +9,9 @@
  */
 import { makeFrame, CELL, TILE } from './frame.ts';
 import type { Fields, Hood, Place } from './field.ts';
+import type { Shown } from './guide.ts';
 
-export interface Where { lat: number; lon: number; half: number; /** the folder of this place's own tiles, when the page keeps them; Overture's archives otherwise */ tiles?: string; /** every building as its footprint alone, without the parts the map gives the tall ones */ whole?: boolean }
+export interface Where { lat: number; lon: number; half: number; /** the folder of this place's own tiles, when the page keeps them; Overture's archives otherwise */ tiles?: string; /** every building as its footprint alone, without the parts the map gives the tall ones */ whole?: boolean; /** the place's guided tour, when it has one */ guide?: Shown | null }
 interface Decoded { id: number; head: any; s: Record<string, any>; bytes: number }
 export interface LiveCity {
   tile(url: string): Promise<Decoded>;
@@ -59,7 +60,8 @@ export async function install(w: Where, say: (s: string) => void = () => {}): Pr
   const meta = { v: version, lat0: f.lat0, lon0: f.lon0, mLat: f.mLat, mLon: f.mLon, tile: TILE, cell: CELL, gx0: f.gx0, gn0: f.gn0, gw: f.gw, gh: f.gh, mats: fm.mats, styles: fm.styles, tiles: { g: all, b: all, m: all, t: all, f: far, l: far }, hoods, floor: true, built: new Date().toISOString().slice(0, 10), city: 'live', decks: [] };
   const i16 = (a: Float32Array) => Int16Array.from(a, (v) => Math.max(-32767, Math.min(32767, Math.round(v * 16)))).buffer as ArrayBuffer;
   const json = (o: unknown) => () => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } }), bin = (b: ArrayBuffer) => () => new Response(b.slice(0), { headers: { 'content-type': 'application/octet-stream' } });
-  const files: Record<string, () => Response> = { 'meta.json': json(meta), 'height.bin': bin(i16(F.hg)), 'floor.bin': bin(i16(F.lo)), 'shore.bin': bin(fm.shore), 'places.json': json({ places, poi: [], streets: [] }), 'shapes.json': json({ rail: {}, bus: {} }) };
+  const files: Record<string, () => Response> = { 'meta.json': json(meta), 'height.bin': bin(i16(F.hg)), 'floor.bin': bin(i16(F.lo)), 'shore.bin': bin(fm.shore), 'places.json': json({ places, poi: w.guide?.poi ?? [], streets: [] }), 'shapes.json': json({ rail: {}, bus: {} }) };
+  if (w.guide) files['tours/tours.json'] = json({ tours: [w.guide.tour] });
   const local = (url: string) => { try { const u = new URL(url, location.href); return u.origin === location.origin ? u.pathname : null; } catch { return null; } };
   const net = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
