@@ -6,6 +6,7 @@ import './style.css';
 import * as THREE from 'three';
 import { Engine, SoftwareOnly } from './engine/engine.ts';
 import { isPhone } from './engine/device.ts';
+import { BASEMAPS } from './engine/modes.ts';
 import { U } from './engine/env.ts';
 import { Perch } from './live/perch.ts';
 import { applySky, phenology } from './engine/sky.ts';
@@ -36,7 +37,7 @@ const pref = (k: string, d: any) => { try { return JSON.parse(localStorage.getIt
 const canvas = document.getElementById('city') as HTMLCanvasElement;
 let en!: Engine;
 try { en = new Engine(canvas, !!sess('force')); } catch (e) { fallback(e instanceof SoftwareOnly ? 'This browser is drawing without a graphics card, so the live city would crawl. Here is a short film of it.' : 'The live city needs WebGL 2, which this browser does not offer. Here is a short film of it.', e instanceof SoftwareOnly); }
-en.setQuality(sess('lost') ? 'mini' : pref('quality', 'auto')); en.post.dof = pref('dof', true) ? 1 : 0; U.uPlain.value = pref('plain', false) ? 1 : 0; en.onBasemap.push((b) => document.body.classList.toggle('bm-cyberpunk', b === 'cyberpunk')); en.setBasemap(new URLSearchParams(location.search).get('basemap') ?? pref('basemap', 'natural'), true);
+en.setQuality(sess('lost') ? 'mini' : pref('quality', 'auto')); en.post.dof = pref('dof', true) ? 1 : 0; U.uPlain.value = pref('plain', false) ? 1 : 0; en.onBasemap.push((b) => BASEMAPS.forEach((k) => document.body.classList.toggle('bm-' + k, b === k))); en.setBasemap(new URLSearchParams(location.search).get('basemap') ?? pref('basemap', 'natural'), true);
 // first view: the city's own choice, with a wider one for a phone if it gives one
 const OPENING = isPhone() ? CITY.view.openPhone ?? CITY.view.open : CITY.view.open, OPEN_FROM = { dist: OPENING.dist * 1.22, az: OPENING.az - 16, tilt: OPENING.tilt + 5 };
 // shareable camera in the URL hash

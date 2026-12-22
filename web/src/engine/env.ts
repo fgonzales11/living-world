@@ -10,7 +10,7 @@ export const U = {
   uShadowMap: { value: null as THREE.Texture | null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowOn: f(1), uShadowTexel: f(1 / 4096), uShadowWorld: f(1),
   uNoise: { value: null as THREE.Texture | null }, uHeight: { value: null as THREE.Texture | null }, uHeightBox: { value: new THREE.Vector4(0, 0, 1, 1) },
   uCloudOff: { value: new THREE.Vector2() }, uCloud: f(0.2), uWind: { value: new THREE.Vector2(1, 0) }, uTide: f(0), uWave: f(0.4), uNoSea: f(0),
-  uRefl: f(0), uReflOn: f(0), uReflTex: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) }, uTraffic: f(0.5), uTrafficOn: f(1), uXray: f(0), uPx: f(0.001), uMoonDir: v3(-0.4, 0.5, 0.2), uMoon: f(0), uFlash: f(0), uPlain: f(0), uNeon: f(0),
+  uRefl: f(0), uReflOn: f(0), uReflTex: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) }, uTraffic: f(0.5), uTrafficOn: f(1), uXray: f(0), uPx: f(0.001), uMoonDir: v3(-0.4, 0.5, 0.2), uMoon: f(0), uFlash: f(0), uPlain: f(0), uNeon: f(0), uFut: f(0),
   /** aerial photographs under the map (stream/imagery.ts): three pictures, fine to coarse, each with the box it covers as x, z, 1/width, 1/depth */
   uImg0: { value: null as THREE.Texture | null }, uImg1: { value: null as THREE.Texture | null }, uImg2: { value: null as THREE.Texture | null },
   uImgBox0: { value: new THREE.Vector4() }, uImgBox1: { value: new THREE.Vector4() }, uImgBox2: { value: new THREE.Vector4() }, uImgOn: f(0),
@@ -19,7 +19,7 @@ export const U = {
 export const COMMON_FRAG = /* glsl */ `
 precision highp float; precision highp sampler2D; precision highp sampler2DShadow;
 uniform vec3 uSunDir,uSunCol,uSkyCol,uGndCol,uHorizon,uZenith,uFogCol,uMoonDir;
-uniform float uFogDen,uHaze,uFocusDist,uNight,uLamps,uTime,uHour,uWet,uSnow,uLeaf,uAutumn,uSpring,uGrass,uShadowOn,uShadowTexel,uShadowWorld,uCloud,uXray,uPx,uMoon,uFlash,uPlain,uNeon,uTraffic,uTrafficOn,uTide,uWave,uRefl,uReflOn,uNoSea;
+uniform float uFogDen,uHaze,uFocusDist,uNight,uLamps,uTime,uHour,uWet,uSnow,uLeaf,uAutumn,uSpring,uGrass,uShadowOn,uShadowTexel,uShadowWorld,uCloud,uXray,uPx,uMoon,uFlash,uPlain,uNeon,uFut,uTraffic,uTrafficOn,uTide,uWave,uRefl,uReflOn,uNoSea;
 uniform vec2 uCloudOff,uWind; uniform vec4 uHeightBox;
 uniform sampler2DShadow uShadowMap; uniform sampler2D uNoise,uHeight; uniform mat4 uShadowMat;
 uniform sampler2D uImg0,uImg1,uImg2; uniform vec4 uImgBox0,uImgBox1,uImgBox2; uniform float uImgOn;
@@ -29,6 +29,10 @@ bool farMasked(vec2 L,float mask){ vec2 c=floor((vec2(L.x,-L.y)+2000.)/1000.); i
 #define REFLCLIP if(uRefl>.5&&vW.y<uTide+.05) discard;
 // the cyberpunk basemap: one of five sign colours from a hash
 vec3 neonHue(float h){ return h<.34?vec3(.05,.82,1.):h<.62?vec3(1.,.07,.60):h<.80?vec3(.52,.20,1.):h<.93?vec3(.08,1.,.72):vec3(1.,.52,.07); }
+// the futuristic basemap: its cool accents, from cyan through blue to violet, against the amber of windows and streets
+vec3 futHue(float h){ return h<.40?vec3(.10,.46,1.):h<.70?vec3(.12,.78,1.):vec3(.46,.24,1.); }
+// which roofs have a garden, by a building's own random shade (0..255), its height and style; gardens() in futuristic.ts asks the same
+bool futGarden(float r255,float H,int st){ return H>13.5&&st!=0&&st!=6&&st!=8&&mod(r255*37.,100.)<(H>40.?56.:34.); }
 float h11(float p){p=fract(p*.1031);p*=p+33.33;p*=p+p;return fract(p);}
 float h21(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 vec3 h33(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.xxy+p.yxx)*p.zyx);}
@@ -58,7 +62,7 @@ vec4 imagery(vec2 xz,vec2 dx,vec2 dy){
   vec4 n=imgLevel(uImg2,uImgBox2,xz,dx,dy); vec3 acc=n.rgb*n.a; float w=n.a;
   if(w<.999){ vec4 m=imgLevel(uImg1,uImgBox1,xz,dx,dy); acc+=m.rgb*m.a*(1.-w); w+=m.a*(1.-w);
     if(w<.999){ vec4 f=imgLevel(uImg0,uImgBox0,xz,dx,dy); acc+=f.rgb*f.a*(1.-w); w+=f.a*(1.-w); } }
-  return vec4(acc/max(w,.004),w*uImgOn*(1.-uNeon)*(1.-uPlain));
+  return vec4(acc/max(w,.004),w*uImgOn*(1.-uNeon)*(1.-uFut)*(1.-uPlain));
 }
 // A photograph is already lit. As a surface colour it is brought up to the brightness of the map's own colours, and what lay in shadow is lifted, since the map casts its own.
 vec3 imgAlb(vec3 c){ float l=max(c.r,max(c.g,c.b)), bx=(c.b-max(c.r,c.g))/max(l,.02); c=mix(c,vec3(dot(c,vec3(.3,.5,.2))),smoothstep(.1,.4,bx)*smoothstep(.35,.12,l)); return c*(1.5+1.2*smoothstep(.09,0.,l)); }

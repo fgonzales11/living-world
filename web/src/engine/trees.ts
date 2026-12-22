@@ -32,6 +32,7 @@ void main(){
   vec3 c=lit(alb,N,vW,ao); float back=pow(max(dot(normalize(vW-cameraPosition),uSunDir),0.),3.); c+=g*uSunCol*back*.35*(1.-bare);
   c+=vec3(1.,.72,.42)*alb*uLamps*.10*(1.-vY);
   if(uNeon>.01) c=mix(c,c*.45+vec3(0.,.030,.026)*(.35+vY),uNeon);
+  if(uFut>.01) c=mix(c,c*.8+(g*vec3(1.25,1.2,.6)+vec3(.012,.007,.001))*(.035+.75*exp(-vY*4.2)*step(.35,r3)+.03*max(N.y,0.)),uFut); // futuristic: lit from the ground up
   if(uXray>.01) c=mix(c,c*.25,uXray);
   gl_FragColor=vec4(fog(c,vW,cameraPosition),alpha);
 }`;

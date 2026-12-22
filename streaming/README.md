@@ -134,9 +134,25 @@ map's own drawing; roofs read it blurred, so a roof is one colour, with a tree's
 
 Measured 19 December 2026 on this Mac: 123 requests and 2.8 to 3.7 MB for a first view, about 6 MB after five views of
 Santa Cruz; 0.2 to 0.4 ms a frame at 3000 by 1900 (4 to 8%). Settings has a switch, *Aerial imagery*, kept between
-visits; `?aerial=0` in the address turns it off for one visit. It is not drawn on the cyberpunk basemap, and not on the
-lightest rendering tier. Not done: anything finer than 2 m (the USGS image service has 0.3 to 0.6 m but takes 5 to 20 s
+visits; `?aerial=0` in the address turns it off for one visit. It is not drawn on the cyberpunk and futuristic basemaps,
+and not on the lightest rendering tier. Not done: anything finer than 2 m (the USGS image service has 0.3 to 0.6 m but takes 5 to 20 s
 a request), and imagery outside the United States.
+
+### The futuristic basemap
+
+Settings, *Basemap*, has three looks: natural, cyberpunk and futuristic (`?basemap=futuristic` in the address opens a place
+in it). The futuristic one is a night city whatever the hour: amber windows and streets with light trails under a navy sky,
+blue and violet lines on the towers, and three things that are imagined and not on any map, all in
+`web/src/engine/futuristic.ts`:
+
+- gardens on some flat roofs over 13 m, with trees and small lamps;
+- screens on a face or two of some buildings over 30 m, whose pictures are drawn by the shader and hold no text or marks;
+- a raised transit line with ring-shaped stations. Its stops are the main-street points nearest the knots of a 1.1 km net,
+  and it runs between them by the shortest way along the streets, where there is town enough. It is not a real or planned line.
+
+They are worked out from the engine's own tiles, so any place has them, baked or streamed, the same each time. Another
+basemap makes none of them; choosing this one reads the near building tiles again to add them. About Times Square
+it draws 11% more triangles than the natural map (3.76 against 3.38 million).
 
 ### Towers in their parts
 
