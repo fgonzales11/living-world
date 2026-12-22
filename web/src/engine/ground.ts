@@ -80,7 +80,7 @@ void main(){
     if(road>.5&&m<33||m==39){
       ${'' /* futuristic: streets glow amber, and cars leave trails: white one way, red the other */}
       float k=m==32?.95:m==31||m==39?.80:m==30?.40:m==29?.13:.03, far=smoothstep(1.5,8.,px), ax=abs(vAcross); fe=emit*.55+am*k*mix(.20+.24*ax*ax,.42,far);
-      if(m>=30&&m<=32){
+      if(uTrafficOn>.5&&m>=30&&m<=32){
         float n=max(2.,floor(mod(vInfo,16.)+.5)), x=(vAcross*.5+.5)*n, ln=floor(x), one=step(15.5,mod(vInfo,32.)), dir=one>.5?1.:(ln>=n*.5?1.:-1.), s=dir*vAlong-uTime*(m==32?30.:15.);
         float run=smoothstep(.46,.70,noise(vec2(s*.0021,ln*.137+floor(vInfo)*.031))), aw=max(.10,px*n/max(vW8,1.)*.7), core=exp(-pow((fract(x)-.5)/aw,2.)*.9);
         fe+=(dir>0.?vec3(1.,.13,.05):vec3(1.,.80,.52))*run*mix(core,.32,smoothstep(.35,.8,aw))*(m==32?1.05:m==31?.85:.36);
