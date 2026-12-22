@@ -68,12 +68,14 @@ vec3 lit(vec3 alb, vec3 N, vec3 wp, float ao){
   vec3 moon=vec3(.10,.14,.24)*uMoon*max(dot(N,uMoonDir),0.);
   return alb*(uSunCol*ndl*sh+(amb+moon)*ao+uFlash*vec3(1.6,1.7,2.1));
 }
-vec3 fog(vec3 c, vec3 wp, vec3 cam){
+// edge: how much of the mist at the map's edge falls on it. All of it on what stands on the ground; what flies is seen above it.
+vec3 fogE(vec3 c, vec3 wp, vec3 cam, float edge){
   float d=distance(wp,cam), k=1./(1.+uFocusDist/7000.); float x=max(0.,d-uFocusDist*.8);
   float f=1.-exp(-x*uFogDen*(.25+.75*k)); f=max(f,uHaze*(1.-exp(-d/uFocusDist*1.1))*(.35+.65*k)); f*=mix(1.,exp(-max(wp.y,0.)*.0016),.6);
-  vec4 b=uHeightBox; float e=min(wp.x-b.x-700.,min(wp.z-b.y-1200.,b.y+b.w-1700.-wp.z)); float east=b.x+b.z-wp.x; if(uNoSea>.5) e=min(e,east-700.); /* a place with no sea ends in mist to the east as well */ e-=(noise(wp.xz*.00017)-.5)*2600.; f=max(f,1.-smoothstep(-200.,3000.,e)); if(uNoSea<.5) f=max(f,1.-smoothstep(-30000.,3000.,east));
+  vec4 b=uHeightBox; float e=min(wp.x-b.x-700.,min(wp.z-b.y-1200.,b.y+b.w-1700.-wp.z)); float east=b.x+b.z-wp.x; if(uNoSea>.5) e=min(e,east-700.); /* a place with no sea ends in mist to the east as well */ e-=(noise(wp.xz*.00017)-.5)*2600.; f=max(f,edge*(1.-smoothstep(-200.,3000.,e))); if(uNoSea<.5) f=max(f,edge*(1.-smoothstep(-30000.,3000.,east)));
   return mix(c,uFogCol,clamp(f,0.,1.));
 }
+vec3 fog(vec3 c, vec3 wp, vec3 cam){ return fogE(c,wp,cam,1.); }
 vec3 terrainN(vec2 xz,float k){
   vec2 uv=(xz-uHeightBox.xy)/uHeightBox.zw, e=1./vec2(textureSize(uHeight,0));
   float l=texture(uHeight,uv-vec2(e.x,0.)).r,r=texture(uHeight,uv+vec2(e.x,0.)).r,d=texture(uHeight,uv-vec2(0.,e.y)).r,t=texture(uHeight,uv+vec2(0.,e.y)).r;

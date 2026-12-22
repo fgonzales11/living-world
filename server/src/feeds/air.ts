@@ -5,7 +5,7 @@
  */
 import type { Entity } from '../../../shared/model.ts';
 import type { RunwayPair } from '../../../shared/city.ts';
-import { AIRLINE, CARRIERS, isHeli, privateId, withhold, type Ac } from '../adapters/air/_privacy.ts';
+import { AIRLINE, CARRIERS, isHeli, notAPlane, privateId, withhold, type Ac } from '../adapters/air/_privacy.ts';
 import { classify, runwayEnds, type RunwayEnd } from '../adapters/air/_approach.ts';
 import { airlineName, route, warm, type Loader } from '../adapters/air/_routes.ts';
 import { distM, FT, MPS_PER_KNOT } from '../core/plain.ts';
@@ -36,7 +36,7 @@ export function qnhOf(list: Ac[], told?: number): number {
 export function aircraft(list: Ac[], o: { area: Area; airports: Airport[]; now: number; via: Via; qnh?: number }): Entity[] {
   const out: Entity[] = [], t0 = Date.now(), qnh = qnhOf(list, o.qnh);
   for (const a of list) {
-    if (a.lat == null || a.lon == null) continue;
+    if (a.lat == null || a.lon == null || notAPlane(a)) continue;
     const ground = a.alt_baro === 'ground', age = a.seen_pos ?? 0; if (age > (ground ? 120 : 60)) continue;
     if (ground && !within(o.area, a.lat, a.lon, 0)) continue;   // off the map there is no ground to stand on
     const call = a.flight?.trim() || undefined, airline = call && AIRLINE.test(call) ? call : undefined;

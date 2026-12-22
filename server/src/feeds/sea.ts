@@ -16,7 +16,7 @@ export function ships(d: any, area: Area, now = Date.now()): Entity[] {
     const p = f?.properties, c = f?.geometry?.coordinates; if (!p || !Array.isArray(c) || (p.kind && p.kind !== 'vessel')) continue;
     const mmsi = String(p.mmsi ?? f.id ?? '').padStart(9, '0'), t = Math.min(ts(p.seen) ?? 0, now), lat = +c[1], lon = +c[0]; if (!t || !within(area, lat, lon, 0)) continue;
     const e = vessel({ mmsi, lat, lon, sog: num(p.sog), cog: num(p.cog), hdg: num(p.heading), nav: num(p.nav_status), t },
-      { name: clean(p.name), type: num(p.type), length: num(p.length), beam: num(p.beam), dest: clean(p.destination), call: clean(p.callsign), imo: num(p.imo), draught: num(p.draught) }, 'openwaters', hide(mmsi));
+      { name: clean(p.name), type: num(p.type), length: num(p.length), beam: num(p.beam), dest: clean(p.destination), call: clean(p.callsign), imo: num(p.imo), draught: num(p.draught), ant: [num(p.to_bow) ?? 0, num(p.to_stern) ?? 0, num(p.to_port) ?? 0, num(p.to_starboard) ?? 0] }, 'openwaters', hide(mmsi));
     if (e && e.expires! > now && (out.get(e.id)?.t ?? 0) < t) out.set(e.id, e);
   }
   return [...out.values()];

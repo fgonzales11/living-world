@@ -4,7 +4,7 @@ import type { Entity } from '../../../../shared/model.ts';
 import { claim, clean, Fleet, isTransitBoat, SEA, type Fix } from './_ais.ts';
 
 const [S, W, N, E] = SEA;
-const dims = (d: any) => d ? { length: (d.A ?? 0) + (d.B ?? 0) || undefined, beam: (d.C ?? 0) + (d.D ?? 0) || undefined } : {};
+const dims = (d: any) => d ? { length: (d.A ?? 0) + (d.B ?? 0) || undefined, beam: (d.C ?? 0) + (d.D ?? 0) || undefined, ant: [d.A ?? 0, d.B ?? 0, d.C ?? 0, d.D ?? 0] as [number, number, number, number] } : {};
 
 /** Live AIS from volunteer shore stations over a websocket. */
 const aisstream = defineAdapter({
@@ -89,7 +89,7 @@ const openwaters = defineAdapter({
       const p = f?.properties, c = f?.geometry?.coordinates; if (!p || !Array.isArray(c) || (p.kind && p.kind !== 'vessel')) continue;
       const mmsi = String(p.mmsi ?? f.id ?? '').padStart(9, '0'), t = Math.min(ts(p.seen) ?? 0, now); if (!t) continue;
       const name = clean(p.name);
-      fleet.learn(mmsi, { name, type: num(p.type), length: num(p.length), beam: num(p.beam), dest: clean(p.destination), call: clean(p.callsign), imo: num(p.imo), draught: num(p.draught) });
+      fleet.learn(mmsi, { name, type: num(p.type), length: num(p.length), beam: num(p.beam), dest: clean(p.destination), call: clean(p.callsign), imo: num(p.imo), draught: num(p.draught), ant: [num(p.to_bow) ?? 0, num(p.to_stern) ?? 0, num(p.to_port) ?? 0, num(p.to_starboard) ?? 0] });
       if (isTransitBoat(name ?? fleet.statics.get(mmsi)?.name, now)) continue;
       const fix: Fix = { mmsi, lat: +c[1], lon: +c[0], sog: num(p.sog), cog: num(p.cog), hdg: num(p.heading), nav: num(p.nav_status), t };
       const e = fleet.entity(fix);

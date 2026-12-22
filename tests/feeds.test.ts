@@ -27,6 +27,7 @@ describe('planes over any place', () => {
   it('knows a runway high above the sea', () => { const D = { lat: 39.86, lon: -104.67, half: 12 }, ap = airportsNear(D), r = ap[0].runways.find((q) => q.id === '35L')!; expect(ap[0].iata).toBe('DEN'); const e = aircraft([{ ...landing, lat: r.lat - 0.045, lon: r.lon, track: r.hdg, alt_baro: Math.round((ap[0].elev + 270) / 0.3048) }], { area: D, airports: ap, now, via: 'adsb.fi' }); expect(e[0].props.phase).toBe('Landing at DEN, runway 35L'); });
   it('measures height by the day\'s pressure', () => { expect(show([landing])[0].alt).toBe(305); expect(show([landing], 'adsb.fi', 1023)[0].alt).toBe(385); });
   it('withholds the military, the anonymous and what a source cannot vouch for', () => { expect(show([{ ...landing, hex: 'ae1234' }, { ...landing, hex: '~abc' }, { ...landing, dbFlags: 8 }])).toEqual([]); expect(show([{ hex: 'a00001', t: 'C172', flight: 'N123AB', lat: 33.95, lon: -118.4, alt_baro: 2000 }], 'adsb.lol')).toEqual([]); const [p] = show([{ hex: 'a00001', t: 'C172', flight: 'N123AB', lat: 33.95, lon: -118.4, alt_baro: 2000 }]); expect(JSON.stringify(p)).not.toMatch(/N123AB|a00001/); });
+  it('takes no control tower or airport van for a plane', () => { const g = { ...landing, alt_baro: 'ground' }; expect(show([{ ...g, t: 'TWR' }, { ...g, category: 'C2' }])).toEqual([]); });
   it('leaves out planes parked off the map', () => { expect(show([{ ...landing, alt_baro: 'ground' }, { ...landing, hex: 'a1b2c9', alt_baro: 'ground', lat: 34.2 }])).toHaveLength(1); });
 });
 
@@ -35,6 +36,12 @@ describe('ships', () => {
   const show = (...l: any[]) => ships({ type: 'FeatureCollection', features: l }, LA, now);
   it('reads size, speed and kind', () => { const [e] = show(f({})); expect(e).toMatchObject({ kind: 'vessel', label: 'Ever Given', props: { class: 'container', length: 400, beam: 59 } }); expect(e.speed).toBeCloseTo(5.14, 1); });
   it('drops shore stations, what is off the map and what has gone quiet', () => expect(show(f({ mmsi: 3669997 }), f({ mmsi: 366999713 }, [-117, 33.9]), f({ mmsi: 366999714, seen: new Date(now - 40 * 60e3).toISOString() }))).toEqual([]));
+  it('tells a container ship of no known line from a bulk carrier by its proportions', () => { const c = (length: number, beam: number) => show(f({ name: 'AMBITION', length, beam }))[0].props.class; expect(c(366, 48)).toBe('container'); expect(c(292, 45)).toBe('cargo'); expect(c(362, 65)).toBe('cargo'); });
+  it('takes a 130 m yacht of no known beam for a slip of the finger', () => { expect(shipSize(130, undefined, 'pleasure').length).toBeUndefined(); expect(shipSize(72, 16, 'pleasure').length).toBe(72); });
+  it('puts the hull, not the antenna, where the ship is', () => {
+    const p = { heading: 90, to_bow: 320, to_stern: 80, to_port: 20, to_starboard: 39 }, [a] = show(f(p)), [b] = show(f({ ...p, to_bow: 0, to_stern: 400 }));
+    expect((a.lon + 118.4) * 111200 * Math.cos((33.93 * Math.PI) / 180)).toBeCloseTo(120, 0); expect((33.93 - a.lat) * 111200).toBeCloseTo(9.5, 0); expect(b.lon).toBe(-118.4);
+  });
   it('refuses an answer that is not a collection', () => expect(() => ships({ error: 'x' }, LA)).toThrow());
   it('does not believe an impossible size', () => { expect(shipSize(1022, 126)).toEqual({ length: undefined, beam: undefined }); expect(shipSize(200, 0)).toEqual({ length: 200, beam: undefined }); expect(shipSize(20, 60)).toEqual({ length: 20, beam: undefined }); expect(show(f({ type: 52, length: 210, beam: 32 }))[0].props.length).toBeUndefined(); expect(show(f({ type: 80, length: 333, beam: 60 }))[0].props.length).toBe(333); });
 });
