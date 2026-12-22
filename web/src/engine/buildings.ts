@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { COMMON_FRAG, COMMON_VERT, U } from './env.ts';
+import { CODE } from './matrix.ts';
 
 const VERT = COMMON_VERT + /* glsl */ `
 attribute vec4 pos4; attribute vec4 attr; attribute vec4 yr4; uniform float uYear; varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec2 vL;
@@ -8,7 +9,7 @@ void main(){ vec4 w=modelMatrix*vec4(pos4.xyz,1.); vW=w.xyz; vP=pos4.xyz*2047.93
   if(floor(yr4.x*255.+.5)+floor(yr4.y*255.+.5)*256.>uYear) gl_Position=vec4(2.,2.,2.,1.); }`;
 
 // styles: 0 wood 1 brick 2 brownstone 3 stone 4 concrete 5 glass 6 industrial 7 civic 8 structure 9 modern
-const FRAG = COMMON_FRAG + /* glsl */ `
+const FRAG = COMMON_FRAG + CODE + /* glsl */ `
 varying vec3 vW; varying vec3 vP; varying float vH; varying vec4 vA; varying vec2 vL; uniform float uMode,uMaskLo;
 vec3 pick(vec3 a,vec3 b,vec3 c,vec3 d,float r){return r<.25?a:r<.5?b:r<.75?c:d;}
 void main(){
@@ -73,7 +74,7 @@ void main(){
       pane=mix(1.,.8+.4*h21(ce+r*5.),lod);
       if(st!=5&&px<.45&&lod>.5) alb*=1.-.18*smoothstep(wf*.5+.06,wf*.5,abs(fr.x))*smoothstep(wfh*.5+.02,wfh*.5+.10,-(fr.y-.04)+.02)*(1.-win);
       ${'' /* who is awake: homes peak in the evening, offices in the day with a sparse late floor */}
-      float hr=mix(mix(uHour,20.5,uNeon),18.9,uFut) /* the cyberpunk basemap is always mid-evening, the futuristic one the hour before, with the offices still lit */, home=smoothstep(16.,19.5,hr)*(1.-smoothstep(21.8,25.,hr))+(1.-smoothstep(0.,1.2,hr))*.28+smoothstep(5.2,7.,hr)*(1.-smoothstep(7.5,9.5,hr))*.6, off=smoothstep(6.,8.5,hr)*(1.-smoothstep(17.5,21.5,hr))+.11;
+      float hr=mix(mix(uHour,20.5,uNeon),18.9,max(uFut,max(uMtx,uHolo))) /* the cyberpunk basemap is always mid-evening, the other drawn ones the hour before, with the offices still lit */, home=smoothstep(16.,19.5,hr)*(1.-smoothstep(21.8,25.,hr))+(1.-smoothstep(0.,1.2,hr))*.28+smoothstep(5.2,7.,hr)*(1.-smoothstep(7.5,9.5,hr))*.6, off=smoothstep(6.,8.5,hr)*(1.-smoothstep(17.5,21.5,hr))+.11;
       bool office=H>42.||st==5||st==4||st==7||st==6; float occ=office?off*.56+.06:home*.42+.03; if(st==6) occ*=.35; if(st==3) occ*=.8;
       occ*=mix(.12,1.15,smoothstep(.12,.55,fract(r*29.3))); ${'' /* some buildings are simply dark tonight */}
       float fl=h21(vec2(ce.y,r*97.)); float oc=office?occ*(.25+1.15*step(.45,fl)*fl)*(.45+.75*r3):occ*(.5+r3); float on=step(id,oc); float flick=h21(ce+r*13.);
@@ -134,6 +135,45 @@ void main(){
     }
     emit=mix(emit,fe,uFut);
   }
+  if(uMtx>.01){
+    ${'' /* Matrix: black walls. Some buildings show their lit windows in green, the rest are written over in falling code, in strips and storeys with dark ones between */}
+    float hA=fract(r*9.37), hB=fract(r*5.83+.27), lumE=dot(emit,vec3(.4,.45,.35)), tall=smoothstep(28.,110.,H); vec3 g=vec3(.04,1.,.34), pale=vec3(.55,1.,.70), me=vec3(0.);
+    alb=mix(alb,alb*.10+vec3(.001,.005,.003),uMtx); spec=mix(spec,max(spec*.8,.10),uMtx);
+    if(up<=.32&&tint!=10&&st!=8){
+      float th=floor(atan(N.x,-N.z)*162.97466+.5)/162.97466, u=dot(vP.xz,vec2(cos(th),sin(th))), s=floor(r*255.+.5)+floor(th*3.), written=step(.50-.34*tall,hA), near=smoothstep(30.,5.,px);
+      me=mix(g,pale,.35*hB)*min(lumE,.7)*mix(2.6,.30,written)*mix(.45,1.,smoothstep(3.6,4.4,vH)); if(hB>.93) me=mix(me,vec3(1.,.72,.42)*lumE*1.6,.7); ${'' /* a warm building here and there */}
+      if(written>.5&&vH>0.){
+        vec2 tq2=vec2(cos(th),sin(th)); float cw=mix(1.0,1.35,tall)*(1.+.3*hB), ch=cw*1.25, strip=9.+7.*hB, storey=ch*floor(11.+9.*hA); vec2 along=vec2(dot(dFdx(vP.xz),tq2),dot(dFdy(vP.xz),tq2)), k=code(vec2(u,vH),vec2(cw,ch),max(vec2(length(along),length(vec2(dFdx(vH),dFdy(vH)))),vec2(1e-4)),s);
+        float on=mix(step(.26,h21(vec2(floor(u/strip),s+3.))),.74,smoothstep(.25,.9,px/strip)), gap=max(ch*.9,px*.5), d=abs(fract(vH/storey)-.5)*storey, dark=mix(1.,smoothstep(storey*.5-gap*1.2,storey*.5-gap*1.2-max(px,.2),d),smoothstep(storey*.4,storey*.1,px)*step(24.,H));
+        me+=(g*k.x*(.75+1.25*tall)*(.10+.90*on)+pale*k.y*1.5*on)*dark*(.22+1.15*h11(s))*smoothstep(-.2,.3,H-vH);
+      }
+      float w=max(.4,px*.9); if(H>30.&&H<254.5&&hB>.45) me+=g*smoothstep(w,w*.25,abs(H-.3-vH))*near*.45;
+      if(H>70.&&H<254.5&&hB>.35) me+=g*.075*exp(-max(H-vH,0.)/5.); ${'' /* a lit crown */}
+      me+=g*.030*exp(-max(vH,0.)/14.);
+    } else if(st==8) me=g*(up>.93?.10:.05);
+    else if(tint==10||up<.93) me=mix(g,pale,.3)*(H>45.?.05+.34*smoothstep(.75,1.25,vH/H):.012+.05*smoothstep(.7,1.2,vH/max(H,1.)))*mix(.35+1.3*step(.45,fract(vH/1.8)),1.,smoothstep(.25,.9,px)); ${'' /* spires shine */}
+    else { vec2 q=vP.xz/22.; me=g*.006+g*step(.88,h21(floor(q)+r*17.))*smoothstep(max(.03,px*.05),0.,length(fract(q)-.5))*.9; }
+    emit=mix(emit,me,uMtx);
+  }
+  if(uHolo>.01){
+    ${'' /* Holo: dark glass walls ruled at each storey and bay, their windows a cold light, brightest where the wall turns away. The edges are lines of their own (holo.ts); far off, where there are none, the shader draws the roof line */}
+    float hB=fract(r*5.83+.27), lumE=dot(emit,vec3(.4,.45,.35)), tall=smoothstep(35.,150.,H), rim=pow(1.-max(dot(N,V),0.),2.); vec3 cy=vec3(.05,.68,1.), he=vec3(0.);
+    alb=mix(alb,alb*.10+vec3(.002,.008,.014),uHolo); spec=mix(spec,max(spec*.8,.12),uHolo);
+    if(up<=.32&&tint!=10&&st!=8){
+      float th=floor(atan(N.x,-N.z)*162.97466+.5)/162.97466, u=dot(vP.xz,vec2(cos(th),sin(th))), fv=vH/fh, bay=ww*(H>40.?2.:1.), fu=u/bay, wy=max(.05,px*.7), t=smoothstep(-.2,.2,vH);
+      float floors=mix(smoothstep(wy,wy*.3,abs(fract(fv+.5)-.5)*fh),.09,smoothstep(.22,.6,px/fh)), bays=mix(smoothstep(wy,wy*.3,abs(fract(fu+.5)-.5)*bay),.06,smoothstep(.22,.6,px/bay));
+      float belt=fh*floor(5.+5.*hB), wb=max(.22,px*.8), band=mix(smoothstep(wb,wb*.3,abs(fract(vH/belt+.5)-.5)*belt),.06,smoothstep(.2,.6,px/belt))*step(24.,H);
+      float scan=exp(-pow((fract(vH*.0045-uTime*.05+hB)-.5)*26.,2.))*tall;
+      he=cy*((floors*.045+bays*.022)*(.5+1.5*tall)+band*(.10+.28*tall)+.003+.010*tall+rim*(.012+.05*tall)+scan*.07+(.012+.045*tall)*smoothstep(1.2,3.5,px))*t;
+      if(wf>.01&&px<.6){ ${'' /* close to, each window has its frame */}
+        vec2 b=vec2(abs(fract(u/ww)-.5)-wf*.5,abs(fract(fv)-.54)-wfh*.5)*vec2(ww,fh); float o=max(b.x,b.y), wo=max(.05,px*.8); he+=cy*smoothstep(wo,wo*.3,abs(o))*step(vH,H-.4)*.24*smoothstep(.6,.15,px)*t; }
+      he+=mix(vec3(.30,.80,1.),vec3(.85,.93,1.),.5*hB)*lumE*mix(.80,.50,tall);
+      he+=cy*.035*exp(-max(vH,0.)/9.)*t; float w=max(.35,px*.9); if(H<254.5) he+=mix(cy,vec3(.4,.95,1.),tall)*smoothstep(w,w*.25,abs(H-.2-vH))*smoothstep(.8,3.,px)*smoothstep(40.,8.,px)*(.10+.5*tall);
+    } else if(st==8) he=cy*(up>.93?.05:.14);
+    else if(tint==10||up<.93){ float w=max(.06,px*.7); he=cy*(.03+.05*tall+rim*.25+smoothstep(w,w*.3,abs(fract(vH/1.6)-.5)*1.6)*.30*smoothstep(1.1,.3,px)); } ${'' /* pitched roofs, domes and spires are ruled across */}
+    else { vec2 q=abs(fract(vP.xz/6.+.5)-.5)*6.; float w=max(.06,px*.7); he=cy*(.010+.012*tall+smoothstep(w,w*.3,min(q.x,q.y))*.05*smoothstep(1.4,.4,px)); }
+    emit=mix(emit,he,uHolo);
+  }
   if(uPlain>0.){ vec3 pc=up>.32?vec3(.80,.78,.73):vec3(.72,.70,.65); alb=mix(alb,pc,uPlain); spec*=1.-uPlain; }
   float sn=uSnow*smoothstep(.45,.8,up)*(st==8?.3:.94); alb=mix(alb,vec3(.88,.90,.94),sn); alb*=1.-.2*uWet*(1.-sn);
   vec3 c=lit(alb,N,vW,ao);
@@ -143,7 +183,7 @@ void main(){
     c=mix(c,s*(.75+.25*r3),spec*fr*(st==5?.95:.7)); c+=uSunCol*pow(max(dot(R,uSunDir),0.),90.)*spec*.55*(1.-uCloud); }
   c+=emit*1.15;
   ${'' /* aviation beacons on the tallest roofs */}
-  if(H>120.&&H<254.5&&vH>H-3.5&&vH<H+1.&&up<.5) c+=vec3(1.,.05,.02)*uLamps*.22*(1.-.9*uFut)*(.35+.65*smoothstep(-.2,.8,sin(uTime*1.6+r*20.)));
+  if(H>120.&&H<254.5&&vH>H-3.5&&vH<H+1.&&up<.5) c+=vec3(1.,.05,.02)*uLamps*.22*(1.-.9*max(uFut,max(uMtx,uHolo)))*(.35+.65*smoothstep(-.2,.8,sin(uTime*1.6+r*20.)));
   if(uXray>.01){ c=mix(c,c*.28+vec3(.012,.018,.026),uXray); }
   gl_FragColor=vec4(fog(c,vW,cameraPosition),1.);
 }`;

@@ -30,9 +30,13 @@ const KEYS: { a: number; sun: number[]; sky: number[]; gnd: number[]; hor: numbe
 const NEON = { sky: [0.055, 0.045, 0.16], gnd: [0.04, 0.016, 0.06], hor: [0.2, 0.03, 0.19], zen: [0.009, 0.008, 0.045], fog: [0.06, 0.016, 0.095] }, TMP = new THREE.Vector3();
 /** The sky of the futuristic basemap: navy overhead, amber light thrown up from the streets, a thin warm haze where the land ends. */
 const DUSK: typeof NEON = { sky: [0.015, 0.021, 0.047], gnd: [0.048, 0.024, 0.010], hor: [0.030, 0.027, 0.044], zen: [0.002, 0.005, 0.018], fog: [0.017, 0.016, 0.029] };
+/** The sky of the Matrix basemap: near black, with a green-grey murk where the land ends. */
+const CODE_SKY: typeof NEON = { sky: [0.007, 0.022, 0.015], gnd: [0.004, 0.016, 0.009], hor: [0.006, 0.040, 0.022], zen: [0.0008, 0.005, 0.005], fog: [0.002, 0.017, 0.010] };
+/** The sky of the Holo basemap: blue-black, a little lighter low down. */
+const PROJECTION: typeof NEON = { sky: [0.008, 0.024, 0.042], gnd: [0.004, 0.018, 0.028], hor: [0.004, 0.022, 0.042], zen: [0.0012, 0.003, 0.010], fog: [0.002, 0.009, 0.019] };
 export interface SkyState { alt: number; night: number; sunAlt: number; phase: number }
 export function applySky(ms: number, w: WeatherLike, season: { leaf: number; autumn: number; spring: number; grass: number; snow: number; wet: number }): SkyState {
-  const { sun, moon, illum, phase } = sunMoon(ms), neon = U.uNeon.value, fut = U.uFut.value, dark = Math.max(neon, fut), a = sun.alt + (Math.min(sun.alt, -16) - sun.alt) * dark; /* the cyberpunk and futuristic basemaps are night cities at any hour */ let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1].a < a) i++;
+  const { sun, moon, illum, phase } = sunMoon(ms), neon = U.uNeon.value, fut = U.uFut.value, mtx = U.uMtx.value, holo = U.uHolo.value, drawn = Math.max(mtx, holo), dark = Math.max(neon, fut, drawn), a = sun.alt + (Math.min(sun.alt, -16) - sun.alt) * dark; /* every basemap but the natural one is a night city at any hour */ let i = 0; while (i < KEYS.length - 2 && KEYS[i + 1].a < a) i++;
   const k0 = KEYS[i], k1 = KEYS[i + 1], t = Math.min(1, Math.max(0, (a - k0.a) / (k1.a - k0.a))), mix = (n: 'sun' | 'sky' | 'gnd' | 'hor' | 'zen') => k0[n].map((v, j) => v + (k1[n][j] - v) * t);
   const cl = Math.min(1, w.cloud ?? 0.25), ov = S(0.55, 1, cl), thick = Math.max(ov, Math.min(1, (w.precipMmH ?? 0) * 0.35)), s = mix('sun'), sk = mix('sky'), gd = mix('gnd'), ho = mix('hor'), ze = mix('zen');
   const day = S(-4, 10, a), lum = (c: number[]) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, gray = (c: number[], k: number, m = 1) => { const l = lum(c); return c.map((v, j) => (v + (l * [0.96, 1, 1.05][j] - v) * k) * m); };
@@ -44,8 +48,8 @@ export function applySky(ms: number, w: WeatherLike, season: { leaf: number; aut
   const vis = w.visibilityM ?? 16000; U.uHaze.value = Math.min(0.9, S(9000, 400, vis) * 0.85 + (w.wx === 'fog' ? 0.15 : 0)); U.uFogDen.value = 0.000016 + S(12000, 500, vis) * 0.00022 + thick * 0.000008;
   dir(moon.alt, moon.az, U.uMoonDir.value); U.uMoon.value = S(-2, 12, moon.alt) * illum * (1 - thick * 0.9) * (1 - day);
   const lampThr = S(3.5, -3.5, a + (thick > 0.6 ? -2.5 : 0)); /* the city lights up through sunset, earlier under heavy cloud */ U.uLamps.value = lampThr; U.uNight.value = S(0, -10, a); U.uCloud.value = cl;
-  for (const [k, P, haze] of [[neon, NEON, 0.12], [fut, DUSK, 0.06]] as const) if (k > 0) { const to = (v: THREE.Vector3, c: number[]) => v.lerp(TMP.fromArray(c), k); to(U.uSkyCol.value, P.sky); to(U.uGndCol.value, P.gnd); to(U.uHorizon.value, P.hor); to(U.uZenith.value, P.zen); to(U.uFogCol.value, P.fog); U.uHaze.value = Math.max(U.uHaze.value, haze * k); }
-  /* the futuristic city keeps its trees green all year */ U.uLeaf.value = season.leaf + (1 - season.leaf) * fut; U.uAutumn.value = season.autumn * (1 - fut); U.uSpring.value = season.spring; U.uGrass.value = season.grass; U.uSnow.value = season.snow; U.uWet.value = season.wet;
+  for (const [k, P, haze] of [[neon, NEON, 0.12], [fut, DUSK, 0.06], [mtx, CODE_SKY, 0.08], [holo, PROJECTION, 0.05]] as const) if (k > 0) { const to = (v: THREE.Vector3, c: number[]) => v.lerp(TMP.fromArray(c), k); to(U.uSkyCol.value, P.sky); to(U.uGndCol.value, P.gnd); to(U.uHorizon.value, P.hor); to(U.uZenith.value, P.zen); to(U.uFogCol.value, P.fog); U.uHaze.value = Math.max(U.uHaze.value, haze * k); }
+  /* the futuristic city keeps its trees green all year, and the Matrix and Holo ones have no seasons and no snow; the Matrix streets are always wet */ const green = Math.max(fut, drawn); U.uLeaf.value = season.leaf + (1 - season.leaf) * green; U.uAutumn.value = season.autumn * (1 - green); U.uSpring.value = season.spring * (1 - drawn); U.uGrass.value = season.grass; U.uSnow.value = season.snow * (1 - drawn); U.uWet.value = Math.max(season.wet, 0.8 * mtx);
   U.uWave.value = Math.min(1, (w.windMps ?? 3) / 13); const wd = ((w.windDir ?? 230) + 180) * R; U.uWind.value.set(Math.sin(wd), -Math.cos(wd));
   return { alt: a, night: U.uNight.value, sunAlt: a, phase };
 }
