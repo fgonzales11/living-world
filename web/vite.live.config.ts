@@ -6,7 +6,8 @@
 import { cpSync, createReadStream, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mergeConfig, type Plugin } from 'vite';
+import { build, loadEnv, mergeConfig, type Plugin } from 'vite';
+import { answer } from '../server/src/feeds/answer.ts';
 import base from './vite.config.ts';
 
 const TITLE = 'Living Places', DESC = 'Any place, drawn in three dimensions in your browser from open map data as you look at it.';
@@ -14,8 +15,8 @@ const BOOT = '<svg viewBox="0 0 560 150" aria-hidden="true"><path class="ghost" 
 const SITE = (process.env.PUBLIC_URL ?? '').replace(/\/+$/, ''); let outDir = '';
 /** The places whose tiles the site keeps itself (tools/live_tiles.ts makes them): served at /tiles here, and put in the built site. */
 const TILES = fileURLToPath(new URL('../.geo/live-tiles', import.meta.url));
-/** The headers a static host should send, kept where a build on Vercel reads them (live/vercel.json). */
-const HOST = JSON.parse(readFileSync(new URL('../live/vercel.json', import.meta.url), 'utf8')) as { headers: unknown[] };
+/** The headers a static host should send and the feeds' address, kept where a build on Vercel reads them (live/vercel.json). */
+const HOST = JSON.parse(readFileSync(new URL('../live/vercel.json', import.meta.url), 'utf8')) as { headers: unknown[]; rewrites: unknown[] };
 const live: Plugin = {
   name: 'live',
   enforce: 'post',
@@ -24,6 +25,9 @@ const live: Plugin = {
   // and it carries the headers a static host should send
   configResolved(c: { build: { outDir: string } }) { outDir = c.build.outDir; },
   configureServer(s) {
+    // planes and ships: the providers are asked from here, as the function in live/api does on the built site
+    const env = { ...loadEnv('', fileURLToPath(new URL('..', import.meta.url)), ''), ...process.env };
+    s.middlewares.use('/feed', (req, res) => { const u = new URL(req.url ?? '/', 'http://x'); void answer(u.pathname.slice(1), u.searchParams, env).then((a) => { res.writeHead(a.status, a.headers); res.end(a.body); }); });
     s.middlewares.use('/tiles', (req, res, next) => {
       const p = normalize(join(TILES, decodeURIComponent((req.url ?? '').split('?')[0]))); if (!p.startsWith(TILES + sep) || !existsSync(p) || !statSync(p).isFile()) { res.statusCode = 404; res.end(); return; }
       // an archive is read a range at a time
@@ -34,12 +38,15 @@ const live: Plugin = {
       createReadStream(p, { start: a, end: b }).pipe(res);
     });
   },
-  closeBundle() {
+  async closeBundle() {
     if (!outDir || !existsSync(join(outDir, 'index.html'))) return; const media = join(outDir, 'media'), mine = fileURLToPath(new URL('./src/stream/media', import.meta.url));
     rmSync(media, { recursive: true, force: true }); cpSync(mine, media, { recursive: true });
     if (existsSync(join(TILES, 'index.json'))) cpSync(TILES, join(outDir, 'tiles'), { recursive: true });
-    // a build on Vercel reads live/vercel.json itself; a folder deployed from here (npm run live:deploy) takes the headers with it
-    if (!process.env.VERCEL) writeFileSync(join(outDir, 'vercel.json'), JSON.stringify({ headers: HOST.headers }, null, 2) + '\n');
+    // a build on Vercel reads live/vercel.json itself; a folder deployed from here (npm run live:deploy) takes the headers
+    // with it, and the function that asks for planes and ships as one file
+    if (process.env.VERCEL) return;
+    await build({ configFile: false, publicDir: false, logLevel: 'warn', ssr: { noExternal: true }, build: { ssr: fileURLToPath(new URL('../live/api/feed.ts', import.meta.url)), outDir: join(outDir, 'api'), emptyOutDir: true, rollupOptions: { output: { entryFileNames: 'feed.mjs' } } } });
+    writeFileSync(join(outDir, 'vercel.json'), JSON.stringify({ headers: HOST.headers, rewrites: HOST.rewrites }, null, 2) + '\n');
   },
   transformIndexHtml: {
     order: 'pre',
@@ -52,7 +59,7 @@ const live: Plugin = {
       // no server fills in the site's address: PUBLIC_URL at build time does, and without it the tags that need one are left out
       .replace(/^.*%PUBLIC_URL%.*\n/gm, (l) => (SITE ? l.replaceAll('%PUBLIC_URL%', SITE) : ''))
       .replaceAll('%CITY_TITLE%', TITLE).replaceAll('%CITY_NAME%', 'a place').replaceAll('%CITY_REGION%', '').replaceAll('%CITY_DESC%', DESC).replaceAll('%CITY_PICTURE%', TITLE).replaceAll('%CITY_BY%', '').replaceAll('%CITY_BOOT%', BOOT)
-      // no server: nothing arrives for the activity list
+      // planes and ships are all that arrives: there is nothing for the activity list
       .replace('</style>', 'html[data-standalone] .feedbox{display:none}\n</style>'),
   },
 };

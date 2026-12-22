@@ -2,7 +2,8 @@ import { defineAdapter, distM, FT, HttpError, MPS_PER_KNOT, ts, type AdapterCont
 import { inBounds, type Entity } from '../../../../shared/model.ts';
 import { AIRLINE, CARRIERS, isHeli, privateId, withhold, type Ac } from './_privacy.ts';
 import { airlineName, route, warm } from './_routes.ts';
-import { AIRPORT, classify, RunwayLog } from './_runways.ts';
+import { classify } from './_approach.ts';
+import { AIRPORT, RunwayLog, RUNWAYS } from './_runways.ts';
 import { CITY } from '../../../../shared/city.ts';
 
 /** Where to ask around: the city's own choice, or 40 nautical miles about its centre. */
@@ -73,11 +74,11 @@ export default defineAdapter({
       let rw: { op: 'arr' | 'dep'; rwy: string } | undefined;
       const heli = isHeli(a);
       if (AIRPORT && !ground && !heli && alt != null && gs != null && a.track != null && vr != null && distM(a.lat, a.lon, AIRPORT.lat, AIRPORT.lon) < 20e3) {
-        rw = classify({ lat: a.lat, lon: a.lon, alt, track: a.track, gs, vr });
+        rw = classify({ lat: a.lat, lon: a.lon, alt, track: a.track, gs, vr }, RUNWAYS);
         if (rw && airline) log.add(a.hex, rw.op, rw.rwy, t);
       }
       if (airline) calls.push(airline);
-      const leg = airline ? route(airline, a.lat, a.lon, rw?.op) : undefined, name = airline && airlineName(airline);
+      const leg = airline ? route(airline, a.lat, a.lon, rw?.op, AIRPORT?.icao) : undefined, name = airline && airlineName(airline);
       const typeName = a.desc ? typeTitle(a.desc) : undefined;
       out.push({
         id: 'aircraft:' + (airline ? a.hex : privateId(a.hex)), kind: heli ? 'helicopter' : 'aircraft', source: 'aircraft', basis: 'observed',

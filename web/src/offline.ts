@@ -11,6 +11,6 @@ export const cityPack = () => (globalThis as { cityPack?: { get(url: string): Pr
  */
 export const LIVE = typeof document !== 'undefined' && document.documentElement.hasAttribute('data-live');
 /** Who makes that page's tiles (web/src/stream/live.ts); nothing on a baked city. */
-export const liveCity = () => (globalThis as { liveCity?: { tile(url: string): Promise<{ id: number; head: any; s: Record<string, any>; bytes: number }> } }).liveCity;
+export const liveCity = () => (globalThis as { liveCity?: { tile(url: string): Promise<{ id: number; head: any; s: Record<string, any>; bytes: number }>; note: Record<string, number>; water?(x: number, z: number): number | null } }).liveCity;
 /** What that page knows of the sky when it starts (the weather over the place, read once by web/src/stream/entry.ts). */
 export const liveEnv = () => (globalThis as { __LIVE_ENV__?: { key: string; value: unknown; t: number; source: string; basis: 'estimated' }[] }).__LIVE_ENV__ ?? [];
