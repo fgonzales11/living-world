@@ -58,6 +58,7 @@ void main(){
   float plow=road>.5?mix(.55,.12,smoothstep(28.5,31.5,float(m))):1.; float sn=uSnow*plow*smoothstep(.2,.75,N.y)*(.72+.28*smoothstep(.2,.7,rough)); if(m==26||m==37) sn*=.15;
   alb=mix(alb,vec3(.86,.88,.92),clamp(sn,0.,1.)); alb*=1.-.34*uWet*(1.-sn)*(road>.5||!veg?1.:.45);
   if(uNeon>.01){ float l=dot(alb,vec3(.333)); vec3 d=road>.5?vec3(.010,.012,.026)+l*l*vec3(.10,.13,.22):veg?vec3(.004,.022,.024)+l*vec3(.0,.07,.06):vec3(.014,.015,.032)+l*vec3(.035,.035,.07); alb=mix(alb,d,uNeon); }
+  if(uFut>.01){ float l=dot(alb,vec3(.333)); vec3 d=road>.5?vec3(.020,.017,.017)+l*l*vec3(.13,.12,.12):veg?vec3(.006,.014,.009)+l*vec3(.022,.045,.020):vec3(.016,.016,.024)+l*vec3(.055,.050,.055); alb=mix(alb,d,uFut); }
   vec3 c=lit(alb,N,vW,1.);
   if(uWet>.02&&!veg&&sn<.5){ vec3 V=normalize(cameraPosition-vW); vec3 R=reflect(-V,normalize(N+vec3(noise(vW.xz*.09)-.5,0.,noise(vW.zx*.09+.4)-.5)*.05)); float fr=.03+.6*pow(1.-max(V.y,0.),5.); c+=sky(R)*fr*uWet*(road>.5?1.:.35); }
   ${'' /* street lamps */}
@@ -73,6 +74,23 @@ void main(){
     vec3 rc=m==32?vec3(1.,.07,.58):m==31||m==39?vec3(.05,.80,1.):m==30?vec3(.30,.26,1.):m>=33?vec3(.08,1.,.70):vec3(.20,.15,.52);
     float k=m==32?1.:m==31||m==39?.75:m==30?.34:m==29?.15:m==28?.05:.5, ax=abs(vAcross), kerb=smoothstep(.58,.86,ax), far=smoothstep(1.2,7.,px);
     emit=emit*mix(1.,.3,uNeon)+rc*k*mix(.10+.9*kerb,.5,far)*uNeon;
+  }
+  if(uFut>.01){
+    vec3 am=mix(vec3(1.,.40,.09),vec3(1.,.60,.24),smoothstep(.35,.65,noise(vW.xz*.0011+.2))), fe=emit;
+    if(road>.5&&m<33||m==39){
+      ${'' /* futuristic: streets glow amber, and cars leave trails: white one way, red the other */}
+      float k=m==32?.95:m==31||m==39?.80:m==30?.40:m==29?.13:.03, far=smoothstep(1.5,8.,px), ax=abs(vAcross); fe=emit*.55+am*k*mix(.20+.24*ax*ax,.42,far);
+      if(m>=30&&m<=32){
+        float n=max(2.,floor(mod(vInfo,16.)+.5)), x=(vAcross*.5+.5)*n, ln=floor(x), one=step(15.5,mod(vInfo,32.)), dir=one>.5?1.:(ln>=n*.5?1.:-1.), s=dir*vAlong-uTime*(m==32?30.:15.);
+        float run=smoothstep(.46,.70,noise(vec2(s*.0021,ln*.137+floor(vInfo)*.031))), aw=max(.10,px*n/max(vW8,1.)*.7), core=exp(-pow((fract(x)-.5)/aw,2.)*.9);
+        fe+=(dir>0.?vec3(1.,.13,.05):vec3(1.,.80,.52))*run*mix(core,.32,smoothstep(.35,.8,aw))*(m==32?1.05:m==31?.85:.36);
+      }
+    } else if(m==27||m==28||m==17||m==11||m==19||m==16||m==40) fe=am*(m==27?.13:m==17?.11:.045);
+    else if(m==20||m==21||m==36) fe=mix(am*.10,vec3(.42,.20,1.)*.30,smoothstep(.42,.62,noise(vW.xz*.0013))*(abs(N.y)<.5?1.:.35));
+    else if(m==38) fe=mix(vec3(1.,.62,.26)*.55,vec3(.20,.45,1.)*.20,step(.5,abs(N.y)));
+    else if(m>=41) fe=mix(vec3(.16,.40,1.),vec3(.65,.82,1.),smoothstep(20.,140.,vW.y))*.55; ${'' /* the great bridges: blue towers, a deck edged in amber */}
+    else if(veg) fe=vec3(.9,.62,.25)*alb*.5+vec3(1.,.66,.28)*.8*smoothstep(max(.03,px*.03),0.,length(fract(vW.xz/34.)-.5))*smoothstep(12.,3.,px)*(m==1||m==17?1.:0.);
+    emit=mix(emit,fe,uFut);
   }
   ${'' /* representative traffic: simulated, density follows observed/typical conditions */}
   if(uTrafficOn>.5&&m>=30&&m<=32&&vInfo<250.){

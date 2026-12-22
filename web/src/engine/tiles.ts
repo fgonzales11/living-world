@@ -5,6 +5,7 @@ import { groundMaterial } from './ground.ts';
 import { buildingMaterial, depthMaterial } from './buildings.ts';
 import { waterMaterial, shore } from './water.ts';
 import { decodeHeight, type Sections } from './codec.ts';
+import { dress, streets, type Way } from './futuristic.ts';
 import { lampMaterial, treeDepth, treeGeometry, treeMaterial, treeUniforms } from './trees.ts';
 
 export interface CityMeta {
@@ -47,6 +48,18 @@ export class City {
   casters: THREE.Object3D[] = []; /** street lamps, for the water to reflect */ lights: THREE.Object3D[] = [];
   /** bytes of decoded tiles kept on the GPU */
   budget = 260e6;
+
+  /** The futuristic basemap: whether tiles are being dressed for it, and the streets each ground tile holds, for its raised line. */
+  private future = false; private dressing = 0; readonly ways = new Map<string, Way[]>();
+  setFuture(on: boolean) { this.future = on; }
+  /** A ground tile's streets. One not in yet is asked for, behind everything in view, and is null; one the place does not have is empty. */
+  waysIn(tx: number, ty: number): Way[] | null { const w = this.ways.get(`${tx}_${ty}`); if (w) return w; const t = this.get('g', tx, ty); if (!t) return []; this.want(t, 5e5); return null; }
+  /** Roof gardens and screens for a tile that was built before the basemap was chosen. Its numbers went to the graphics card, so it is read again. */
+  private dressLate(t: Tile) {
+    if ((t as any).dressed || this.dressing >= 2) return; (t as any).dressed = true; this.dressing++; const mine = t.objs;
+    this.decode(`/city/${t.kind}/${t.tx}_${t.ty}.bin?v=${this.version}`).then((d) => { if (t.state === 2 && t.objs === mine) this.dress(t, d.s); }, () => { (t as any).dressed = false; }).finally(() => { this.dressing--; });
+  }
+  private dress(t: Tile, s: Sections) { (t as any).dressed = true; for (const o of dress(s, this.treeGeo[1])) { o.position.set(t.cx, 0, t.cz); o.updateMatrix(); this.group.add(o); t.objs.push(o); o.updateMatrixWorld(true); } }
 
   private workers: Worker[] = []; private jobs = new Map<number, { ok: (d: Decoded) => void; no: (e: unknown) => void }>(); private jid = 0;
   private decode(url: string): Promise<Decoded> {
@@ -110,6 +123,7 @@ export class City {
     const masked = (o: THREE.Mesh, which: 'gmask' | 'bmask') => { o.onBeforeRender = (_r, _s, _c, _g, mat: any) => { if (!mat.uniforms?.uMaskLo) return; mat.uniforms.uMaskLo.value = (t as any)[which] ?? 0; mat.uniformsNeedUpdate = true; }; };
     const R = t.kind === 'v' ? 23200 / K : t.kind === 'f' || t.kind === 'l' ? 2900 : 740;
     if (t.kind === 'g') {
+      this.ways.set(`${t.tx}_${t.ty}`, streets(s, t.cx, t.cz));
       if (s.bp) add(new THREE.Mesh(geom(s.bp, s.ba, s.bi, R), this.mats.base), 0);
       if (s.wp) { add(new THREE.Mesh(geom(s.wp, s.wa, s.wi, R), this.mats.water), 4); (t as any).wet = Math.abs(this.height(t.cx, t.cz) - 2) < 6; }
       if (s.op) add(new THREE.Mesh(geom(s.op, s.oa, s.oi, R), this.mats.overlay), 1);
@@ -121,6 +135,7 @@ export class City {
     } else if (t.kind === 'b' || t.kind === 'm') {
       if (!s.p) return;   // a tile with nothing standing on it
       const o = new THREE.Mesh(geom(s.p, s.a, s.i, R + 200), this.mats.bld); add(o, 7, true); if (t.kind === 'b') { t.info = s.info.slice(); t.names = head.names; } (t as any).bmesh = o; (t as any).dated = false; if (this.yearOn) void this.dated(t);
+      (t as any).dressed = false; if (t.kind === 'b' && this.future) this.dress(t, s);
     } else if (t.kind === 'l') { if (!s.p) return; const o = new THREE.Mesh(geom(s.p, s.a, s.i, R), this.mats.bldFar); masked(o, 'bmask'); add(o, 7, true); (t as any).bmesh = o; (t as any).dated = false; if (this.yearOn) void this.dated(t); }
     else if (t.kind === 't') {
       if (s.t) {
@@ -182,7 +197,13 @@ export class City {
       if (d < NEAR_G) { const g = this.get('g', tx, ty); if (g) { this.want(g, pri); if (g.state === 2) { if (vis) { this.show(g, true); if ((g as any).wet) water = true; } gmask.set(pk, (gmask.get(pk) ?? 0) + bit); } else if (vis) miss++; } }
       const full = d < FULL || !this.mid, b = full ? this.get('b', tx, ty) : null, m = this.get('m', tx, ty); this.want(b, pri + 50); let shown: Tile | null = null;
       if (b && b.state === 2) shown = b; else { this.want(m, pri + 20); if (m && m.state === 2) shown = m; else if (full === false) { const b2 = this.tiles.get(`b${tx}_${ty}`); if (b2?.state === 2) shown = b2; } if (vis && (full ? b : m && !shown)) miss++; }
-      if (shown) { shown.used = this.frame; bmask.set(pk, (bmask.get(pk) ?? 0) + bit); for (const o of shown.objs) { o.visible = vis; this.casters.push(o); } }
+      if (shown) { shown.used = this.frame; bmask.set(pk, (bmask.get(pk) ?? 0) + bit); if (this.future && shown.kind === 'b') this.dressLate(shown);
+        for (const o of shown.objs) {
+          const f = o.userData.future as 'garden' | 'screen' | undefined; if (!f) { o.visible = vis; this.casters.push(o); continue; }
+          // gardens and screens come and go with their basemap, and are not shown on a city of another year
+          const on = U.uFut.value > 0.02 && U.uYear.value >= 9999 && (f === 'screen' || (this.showTrees && d < TREE)); o.visible = vis && on; if (on && f === 'screen') this.casters.push(o);
+          if (f === 'garden') ((o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry).instanceCount = Math.round(o.userData.n * Math.min(1, Math.max(0.3, 1.2 - d / TREE)) * (0.4 + 0.6 * Math.min(1, q)));
+        } }
       const gt = this.tiles.get(`g${tx}_${ty}`); if (gt?.state === 2 && d < NEAR_G) for (const o of gt.objs) if (o.userData.cast) this.casters.push(o);
       if (d < TREE && this.showTrees) { const t = this.get('t', tx, ty); this.want(t, pri + 400); if (t?.state === 2) for (const o of t.objs) { if (o.userData.lamp) { o.visible = vis && U.uLamps.value > 0.02; if (U.uLamps.value > 0.02) this.lights.push(o); } else { o.visible = vis; const g = (o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry, src = this.treeGeo[d < TREE1 ? 0 : 1].getAttribute('position'); if (g.getAttribute('position') !== src) g.setAttribute('position', src); const k = Math.min(1, Math.max(0.22, 1.25 - d / TREE)); g.instanceCount = Math.round(o.userData.n * k * (0.4 + 0.6 * Math.min(1, q))); if (d < TREE * 0.6) this.casters.push(o); } } }
     }

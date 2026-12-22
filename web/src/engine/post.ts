@@ -17,7 +17,7 @@ export class Post {
   private mips: THREE.WebGLRenderTarget[] = []; private ups: THREE.WebGLRenderTarget[] = [];
   /** edge stage: the look to draw, how far it is faded in (0..1), and whether it had to be abandoned */
   edges: EdgeLook | null = null; edgeK = 0; edgeFailed = false; private mEdge: THREE.ShaderMaterial | null = null; private ldr2: THREE.WebGLRenderTarget | null = null;
-  aoOn = true; bloomOn = true; /** 0..1, the cyberpunk basemap: lights bleed further */ neon = 0; reflOn = true; dof = 1; dofMax = 1; samples = 4; sharp = 0.5; w = 1; h = 1; ow = 1; oh = 1;
+  aoOn = true; bloomOn = true; /** 0..1, the night basemaps (cyberpunk, futuristic): lights bleed further */ neon = 0; reflOn = true; dof = 1; dofMax = 1; samples = 4; sharp = 0.5; w = 1; h = 1; ow = 1; oh = 1;
 
   private mDown = this.mat(/* glsl */ `uniform sampler2D t; uniform vec2 px; uniform float first; varying vec2 vUv;
     void main(){ vec3 c=vec3(0.); float w=0.;

@@ -93,7 +93,7 @@ export function mount(w: { lat: number; lon: number; half: number }) {
   en.onFrame.push((dt) => {
     const to = on && got > 0 ? 1 : 0, v = U.uImgOn.value; if (v !== to) U.uImgOn.value = to > v ? Math.min(1, v + dt / 0.9) : Math.max(0, v - dt / 0.4);
     if (!on) { if (v > 0 && U.uImgOn.value === 0) for (const l of levels) l.drop(); return; }   // switched off: once faded out, the pictures are let go
-    if (en.basemap === 'cyberpunk') return;   // the neon map shows none of it
+    if (en.basemap !== 'natural') return;   // the night maps show none of it
     if (!there) return;
     const { x, z } = en.rig.pose; far.look(x, -z); if (got) { mid?.look(x, -z); near?.look(x, -z); }
     for (const l of levels) l.tick(dt);

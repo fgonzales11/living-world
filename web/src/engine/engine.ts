@@ -6,6 +6,7 @@ import { Post } from './post.ts';
 import { depthMaterial } from './buildings.ts';
 import { SETTINGS, TIERS, guessTier, type Tier } from './device.ts';
 import { treeUniforms } from './trees.ts';
+import { Transit } from './futuristic.ts';
 import { MODES, MODE_FADE, isBasemap, type Basemap, type ModeId, type RenderMode } from './modes.ts';
 
 export class SoftwareOnly extends Error {}
@@ -22,8 +23,12 @@ export class Engine {
   private modeTick = this.onFrame.push((dt) => this.fadeMode(dt));
   /** basemap: see modes.ts. The change fades over about a second. */
   basemap: Basemap = 'natural'; onBasemap: ((b: Basemap) => void)[] = [];
-  setBasemap(id: unknown, now = false) { this.basemap = isBasemap(id) ? id : 'natural'; if (now) U.uNeon.value = this.basemap === 'cyberpunk' ? 1 : 0; for (const f of this.onBasemap) f(this.basemap); }
-  private baseTick = this.onFrame.push((dt) => { const to = this.basemap === 'cyberpunk' ? 1 : 0, v = U.uNeon.value; if (v !== to) U.uNeon.value = to > v ? Math.min(1, v + dt / 1.2) : Math.max(0, v - dt / 0.9); this.post.neon = U.uNeon.value; });
+  setBasemap(id: unknown, now = false) { this.basemap = isBasemap(id) ? id : 'natural'; this.city.setFuture(this.basemap === 'futuristic'); if (now) for (const [k, u] of this.looks) u.value = this.basemap === k ? 1 : 0; for (const f of this.onBasemap) f(this.basemap); }
+  /** how far each basemap that changes the light is faded in */
+  private looks = [['cyberpunk', U.uNeon], ['futuristic', U.uFut]] as const;
+  private baseTick = this.onFrame.push((dt) => { for (const [k, u] of this.looks) { const to = this.basemap === k ? 1 : 0, v = u.value; if (v !== to) u.value = to > v ? Math.min(1, v + dt / 1.2) : Math.max(0, v - dt / 0.9); } this.post.neon = Math.max(U.uNeon.value, U.uFut.value * 0.75); });
+  /** the raised line of the futuristic basemap */
+  transit = new Transit(this.city); private transitTick = this.onFrame.push(() => this.transit.update(this.rig.focus, this.rig.pose.dist, this.basemap === 'futuristic'));
   setMode(id: ModeId): RenderMode {
     try { const m = MODES[id]; if (!m) throw new Error('unknown mode ' + id); if (m.edges) { this.post.edges = m.edges; this.post.edgeFailed = false; } this.mode = id; }
     catch (e) { console.warn('display mode:', e); this.mode = 'default'; }
@@ -37,7 +42,7 @@ export class Engine {
   constructor(public canvas: HTMLCanvasElement, allowSoftware = false) {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false }); this.r.autoClear = false; this.r.outputColorSpace = THREE.LinearSRGBColorSpace; this.r.toneMapping = THREE.NoToneMapping; this.r.info.autoReset = false; this.r.sortObjects = true;
     const gl = this.r.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info'); this.gpu = String(gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? ''); if (guessTier(this.gpu) === 'software' && !allowSoftware) { this.r.dispose(); throw new SoftwareOnly(this.gpu); }
-    this.post = new Post(this.r); U.uNoise.value = makeNoise(); this.rig = new CameraRig(canvas, (ray, o) => this.city.ground(ray, o), (x, z) => (this.city.heightData ? this.city.height(x, z) : 5)); this.scene.add(this.city.group); this.scene.matrixAutoUpdate = false;
+    this.post = new Post(this.r); U.uNoise.value = makeNoise(); this.rig = new CameraRig(canvas, (ray, o) => this.city.ground(ray, o), (x, z) => (this.city.heightData ? this.city.height(x, z) : 5)); this.scene.add(this.city.group, this.transit.group); this.casters.push(this.transit.group); this.scene.matrixAutoUpdate = false;
     const bg = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { ...U, ip: { value: new THREE.Matrix4() } }, depthTest: false, depthWrite: false, vertexShader: 'varying vec3 vD; uniform mat4 ip; void main(){ vec4 a=ip*vec4(position.xy,1.,1.); vD=a.xyz/a.w-cameraPosition; gl_Position=vec4(position.xy,1.,1.); }', fragmentShader: `precision highp float; varying vec3 vD; uniform vec3 uHorizon,uZenith,uFogCol,uSunDir,uSunCol,uMoonDir; uniform float uNight,uMoon,uCloud; float h(vec3 p){return fract(sin(dot(p,vec3(12.9,78.2,37.7)))*43758.5);} void main(){ vec3 d=normalize(vD); vec3 c=mix(uFogCol,mix(uHorizon,uZenith,1.-exp(-max(d.y,0.)*4.)),smoothstep(-.02,.10,d.y)); float s=max(dot(d,uSunDir),0.); c+=uSunCol*(pow(s,1800.)*8.+pow(s,24.)*.12)*(1.-uCloud*.8); vec3 q=floor(d*420.); float st=step(.9975,h(q)); c+=st*uNight*(1.-uCloud)*.5*smoothstep(0.,.2,d.y); c+=vec3(.8,.85,1.)*smoothstep(.99985,.9999,dot(d,uMoonDir))*uNight*2.*uMoon; gl_FragColor=vec4(c,1.); }` }));
     bg.frustumCulled = false; bg.renderOrder = -100; bg.onBeforeRender = (_r, _s, cam) => { (bg.material as THREE.ShaderMaterial).uniforms.ip.value.multiplyMatrices(cam.matrixWorld, (cam as THREE.PerspectiveCamera).projectionMatrixInverse); }; this.scene.add(bg);
     addEventListener('resize', () => this.resize()); new ResizeObserver(() => this.resize()).observe(canvas.parentElement!);
