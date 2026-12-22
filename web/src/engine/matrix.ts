@@ -22,8 +22,10 @@ export const SIGNS = [
 export const CODE = /* glsl */ `
 const int SIGN[16]=int[16](${SIGNS.join(',')});
 float sign5(vec2 f,float h){ vec2 q=floor(vec2(f.x*6.,(1.-f.y)*7.)); if(q.x>4.||q.y>5.) return 0.; return float((SIGN[int(h*15.99)]>>int(q.y*5.+q.x))&1); }
+// the first power of two that is no less than x, at least 1; whole numbers, because a floating-point power is not exact on every GPU
+float twice(float x){ int n=1; for(int i=0;i<12;i++){ if(float(n)>=x) break; n*=2; } return float(n); }
 vec2 code(vec2 m,vec2 cell,vec2 px,float s){
-  vec2 lod=exp2(max(vec2(0.),ceil(log2(max(px*1.7/cell,vec2(1e-3)))))), g=m/(cell*lod), c=floor(g), f=fract(g); float hc=h21(vec2(c.x,s)), len=(26.+34.*fract(hc*7.7))/lod.y, sp=(2.5+6.5*fract(hc*13.3))/lod.y;
+  vec2 lod=vec2(twice(px.x*1.7/cell.x),twice(px.y*1.7/cell.y)), g=m/(cell*lod), c=floor(g), f=fract(g); float hc=h21(vec2(c.x,s)), len=(26.+34.*fract(hc*7.7))/lod.y, sp=(2.5+6.5*fract(hc*13.3))/lod.y;
   float q=fract((c.y+uTime*sp)/len+hc*9.), run=exp(-q*4.2), head=smoothstep(1.6/len,.4/len,q), turn=floor(uTime*(.25+1.5*fract(hc*29.))+h21(c+s)*7.), hh=h21(c+s*3.1), lit=step(.44,hh)*(.35+1.3*fract(hh*37.)*fract(hh*37.));
   vec2 a=px/cell; float k=smoothstep(.34,.13,max(a.x,a.y)), far=smoothstep(16.,48.,max(lod.x*cell.x,lod.y*cell.y)), gapped=mix(1.,step(f.x,.84)*step(f.y,.80),smoothstep(.5,.2,max(a.x/lod.x,a.y/lod.y)));
   float ink=mix(lit*.42*gapped,sign5(f,h21(c+vec2(turn,s)))*lit,k); return vec2(mix(ink*(.07+1.0*run),.055,far),ink*head*(1.-far)); }
