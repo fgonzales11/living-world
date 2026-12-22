@@ -59,6 +59,7 @@ void main(){
   alb=mix(alb,vec3(.86,.88,.92),clamp(sn,0.,1.)); alb*=1.-.34*uWet*(1.-sn)*(road>.5||!veg?1.:.45);
   if(uNeon>.01){ float l=dot(alb,vec3(.333)); vec3 d=road>.5?vec3(.010,.012,.026)+l*l*vec3(.10,.13,.22):veg?vec3(.004,.022,.024)+l*vec3(.0,.07,.06):vec3(.014,.015,.032)+l*vec3(.035,.035,.07); alb=mix(alb,d,uNeon); }
   if(uFut>.01){ float l=dot(alb,vec3(.333)); vec3 d=road>.5?vec3(.020,.017,.017)+l*l*vec3(.13,.12,.12):veg?vec3(.006,.014,.009)+l*vec3(.022,.045,.020):vec3(.016,.016,.024)+l*vec3(.055,.050,.055); alb=mix(alb,d,uFut); }
+  if(uMtx>.01||uHolo>.01){ float l=dot(alb,vec3(.333)); alb=mix(alb,(road>.5?vec3(.006,.012,.009):veg?vec3(.002,.012,.005):vec3(.006,.014,.010))+l*l*vec3(.05,.09,.06),uMtx); alb=mix(alb,(road>.5?vec3(.004,.011,.017):veg?vec3(.002,.014,.016):vec3(.004,.012,.019))+l*l*vec3(.02,.05,.07),uHolo); }
   vec3 c=lit(alb,N,vW,1.);
   if(uWet>.02&&!veg&&sn<.5){ vec3 V=normalize(cameraPosition-vW); vec3 R=reflect(-V,normalize(N+vec3(noise(vW.xz*.09)-.5,0.,noise(vW.zx*.09+.4)-.5)*.05)); float fr=.03+.6*pow(1.-max(V.y,0.),5.); c+=sky(R)*fr*uWet*(road>.5?1.:.35); }
   ${'' /* street lamps */}
@@ -92,6 +93,32 @@ void main(){
     else if(veg) fe=vec3(.9,.62,.25)*alb*.5+vec3(1.,.66,.28)*.8*smoothstep(max(.03,px*.03),0.,length(fract(vW.xz/34.)-.5))*smoothstep(12.,3.,px)*(m==1||m==17?1.:0.);
     emit=mix(emit,fe,uFut);
   }
+  if(uMtx>.01){
+    ${'' /* Matrix: black wet ground. Streets carry light in broken runs down their lanes, as if the lamps and windows stood in the wet of them */}
+    vec3 g=vec3(.03,1.,.32), me=vec3(0.); float wet=smoothstep(.40,.78,noise(vW.xz*.030)*.6+noise(vW.xz*.11+.3)*.4), far=smoothstep(1.5,9.,px);
+    if(road>.5){
+      float k=m==32?.62:m==31||m==39?.50:m==30?.22:m==29?.07:m==28?.02:.25, n=max(2.,floor(mod(vInfo,16.)+.5)), x=(vAcross*.5+.5)*n, ln=floor(x), dir=ln>=n*.5?1.:-1., hd=h21(vec2(ln,floor(vInfo)));
+      float q=fract((dir*vAlong+hd*400.-uTime*(m==32?34.:18.))/190.), run=pow(q,5.), lane=mix(smoothstep(.42,.12,abs(fract(x)-.5)),.55,smoothstep(.3,1.2,px*n/max(vW8,1.)));
+      me=g*k*(mix(.05+.42*wet,.30,far)+run*lane*1.5)+vec3(.55,1.,.7)*k*smoothstep(.985,1.,q)*lane*smoothstep(4.,1.,px);
+    } else if(m>=41||m==38) me=g*.10; else if(m==27||m==17||m==11||m==16||m==19) me=g*(.012+.05*wet)*mix(1.,.6,far); else if(!veg) me=g*.010*wet;
+    emit=mix(emit,me,uMtx);
+  }
+  if(uHolo>.01){
+    ${'' /* Holo: dark ground ruled in fine squares, the land's heights as contour lines, and streets as bright edges with light running along them; the big ones have a warm core */}
+    vec3 cy=vec3(.06,.72,1.), he=vec3(0.); float w=max(.22,px*.8);
+    if(road<.5&&m!=37){
+      vec2 a=abs(fract(vW.xz/25.+.5)-.5)*25., b=abs(fract(vW.xz/100.+.5)-.5)*100.; float g1=smoothstep(w,w*.2,min(a.x,a.y))*smoothstep(3.2,.7,px), g2=smoothstep(w*1.3,w*.3,min(b.x,b.y))*smoothstep(13.,3.,px);
+      float fy=max(fwidth(vW.y),1e-4), steep=smoothstep(.03,.12,sqrt(max(0.,1.-N.y*N.y))), ct=smoothstep(1.5,.4,abs(fract(vW.y/10.+.5)-.5)*10./fy)*steep*smoothstep(5.,2.,fy);
+      he=cy*(g1*.055+g2*.12+ct*.20)*(veg?vec3(.6,1.,.8):vec3(1.)); if(m==38||m>=41) he=cy*(m>=41?.55:.16);
+    }
+    if(road>.5){
+      float k=m==32?1.:m==31||m==39?.80:m==30?.42:m==29?.14:m==28?.07:.45, ax=abs(vAcross), far=smoothstep(1.5,8.,px), aa=clamp(px/max(vW8,1.)*2.,.03,.6), kerb=smoothstep(.90-aa,.96,ax);
+      float dir=vAcross>0.?1.:-1., q=fract((dir*vAlong+floor(vInfo)*37.-uTime*(m==32?46.:26.))/260.), run=pow(q,7.);
+      he=cy*k*mix(kerb*1.3+.05,.50,far)+vec3(.45,.95,1.)*k*run*mix(smoothstep(.32,.0,abs(ax-.42)),.30,far)*1.5;
+      if(m==32||m==31) he+=vec3(1.,.36,.10)*(m==32?1.3:.95)*mix(smoothstep(.10+aa,.0,ax),.34,far);
+    }
+    emit=mix(emit,he,uHolo);
+  }
   ${'' /* representative traffic: simulated, density follows observed/typical conditions */}
   if(uTrafficOn>.5&&m>=30&&m<=32&&vInfo<250.){
     float n=max(1.,floor(mod(vInfo,16.)+.5)), one=step(15.5,mod(vInfo,32.)), hw=vW8*.5, lw=(hw*2.-(m==32?2.4:m==31?1.6:2.))/n, d=vAcross*hw+lw*n*.5, ln=floor(d/lw);
@@ -106,7 +133,7 @@ void main(){
         float cab=(1.-smoothstep(1.1,1.2,abs(o+.2)))*(1.-smoothstep(.7,.8,abs(x))); cc=mix(cc,vec3(.05,.06,.08),cab*.55); c=mix(c,lit(cc,vec3(0.,1.,0.),vW,1.),body*vis);
         ${'' /* head and tail lamps */}
         float hl=exp(-pow(max(0.,o-L)/7.,2.)-x*x*.5)*step(L-.3,o); float tl=exp(-pow((o+L)/1.1,2.)-x*x*.9); float gl=max(uLamps,uWet*.35); float k=mix(1.,2.1,smoothstep(1.,5.,px));
-        emit+=(vec3(1.,.92,.76)*hl*.8+vec3(1.,.06,.03)*tl*.9)*gl*k;
+        emit+=(vec3(1.,.92,.76)*hl*.8+vec3(1.,.06,.03)*tl*.9)*gl*k*(1.-.8*uHolo)*(1.-.6*uMtx);
       }
     }
   }

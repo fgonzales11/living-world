@@ -33,6 +33,8 @@ void main(){
   c+=vec3(1.,.72,.42)*alb*uLamps*.10*(1.-vY);
   if(uNeon>.01) c=mix(c,c*.45+vec3(0.,.030,.026)*(.35+vY),uNeon);
   if(uFut>.01) c=mix(c,c*.8+(g*vec3(1.25,1.2,.6)+vec3(.012,.007,.001))*(.035+.75*exp(-vY*4.2)*step(.35,r3)+.03*max(N.y,0.)),uFut); // futuristic: lit from the ground up
+  if(uMtx>.01) c=mix(c,c*.5+vec3(.001,.012,.005)*(.3+vY)+vec3(.02,.55,.16)*step(.93,h21(floor(vLp.xy*7.)+floor(uTime*.7+vR*9.)+vR*77.))*.10*vY,uMtx); // a leaf catches the light now and then
+  if(uHolo>.01) c=mix(c,vec3(.001,.010,.014)*(.4+vY)+vec3(.03,.42,.50)*.20*pow(1.-abs(dot(N,normalize(cameraPosition-vW))),2.6),uHolo); // glass, brightest at the rim
   if(uXray>.01) c=mix(c,c*.25,uXray);
   gl_FragColor=vec4(fog(c,vW,cameraPosition),alpha);
 }`;
@@ -54,5 +56,5 @@ export function treeGeometry(detail: number): THREE.BufferGeometry {
 export const lampMaterial = new THREE.ShaderMaterial({
   uniforms: { ...U }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: COMMON_VERT + `uniform float uPx; varying float vA; void main(){ vec4 w=modelMatrix*vec4(position.xyz,1.); w.y+=7.5; vec4 mv=viewMatrix*w; gl_Position=projectionMatrix*mv; float s=2.4/(uPx*-mv.z); gl_PointSize=clamp(s,1.6,22.); vA=min(1.,s/1.6); }`,
-  fragmentShader: `precision highp float; uniform float uLamps,uNeon; varying float vA; void main(){ vec2 p=gl_PointCoord*2.-1.; float d=dot(p,p); if(d>1.) discard; gl_FragColor=vec4(mix(vec3(1.,.70,.40),vec3(.30,.85,1.),uNeon)*(exp(-d*5.)*1.2+exp(-d*28.)*3.2)*uLamps*vA,1.); }`,
+  fragmentShader: `precision highp float; uniform float uLamps,uNeon,uMtx,uHolo; varying float vA; void main(){ vec2 p=gl_PointCoord*2.-1.; float d=dot(p,p); if(d>1.) discard; vec3 lc=mix(mix(mix(vec3(1.,.70,.40),vec3(.30,.85,1.),uNeon),vec3(.22,1.,.42),uMtx),vec3(.30,.90,1.),uHolo); gl_FragColor=vec4(lc*(1.-.45*max(uMtx,uHolo))*(exp(-d*5.)*1.2+exp(-d*28.)*3.2)*uLamps*vA,1.); }`,
 });

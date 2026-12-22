@@ -13,6 +13,7 @@ import { COMMON_FRAG, COMMON_VERT, U } from './env.ts';
 import type { Sections } from './codec.ts';
 import { MATS } from './ground.ts';
 import { treeMaterial } from './trees.ts';
+import { codeMaterial } from './matrix.ts';
 
 /** A repeatable random number from two numbers. */
 const hash = (a: number, b: number) => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -25,13 +26,13 @@ const hasScreen = (r: number, H: number, st: number) => H >= 30 && st !== 8 && (
 /** Trees a tile's roofs may hold, and square metres of roof to each. */
 const MAX_TREES = 1600, PER_TREE = 46;
 
-/** The gardens' trees and the screens of one tile of full buildings, as objects about the tile's middle. */
-export function dress(s: Sections, tree: THREE.BufferGeometry): THREE.Object3D[] {
+/** The gardens' trees and the screens of one tile of full buildings, as objects about the tile's middle. With `code`, for the Matrix basemap, there are no gardens and the screens show falling code. */
+export function dress(s: Sections, tree: THREE.BufferGeometry, code = false): THREE.Object3D[] {
   const P: Int16Array | undefined = s.p, A: Uint8Array = s.a, I: Uint16Array | Uint32Array = s.i; if (!P) return [];
   const trees: number[] = [], pos: number[] = [], uv: number[] = [], face: number[] = [], idx: number[] = [];
   for (let k = 0; k < I.length; k += 3) {
     const v = [I[k], I[k + 1], I[k + 2]], a0 = v[0] * 4, st = A[a0], r = A[a0 + 1], H = A[a0 + 2]; if (H < 14 || A[a0 + 3]) continue;
-    const garden = hasGarden(r, H, st), screen = hasScreen(r, H, st); if (!garden && !screen) continue;
+    const garden = !code && hasGarden(r, H, st), screen = hasScreen(r, H, st); if (!garden && !screen) continue;
     const [x0, y0, z0, x1, y1, z1, x2, y2, z2] = v.flatMap((q) => [P[4 * q] / 16, P[4 * q + 1] / 16, P[4 * q + 2] / 16]);
     const nx = (y1 - y0) * (z2 - z0) - (z1 - z0) * (y2 - y0), ny = (z1 - z0) * (x2 - x0) - (x1 - x0) * (z2 - z0), nz = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0), L = Math.hypot(nx, ny, nz); if (L < 1) continue;
     if (garden && Math.abs(ny) > 0.985 * L && P[a0 + 3] / 8 > 12) {
@@ -54,14 +55,14 @@ export function dress(s: Sections, tree: THREE.BufferGeometry): THREE.Object3D[]
       idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
     }
   }
-  const out: THREE.Object3D[] = [], sphere = () => new THREE.Sphere(new THREE.Vector3(0, 100, 0), 1500), put = (o: THREE.Mesh, kind: 'garden' | 'screen', order: number) => { o.userData.future = kind; o.renderOrder = order; o.visible = false; o.matrixAutoUpdate = false; o.frustumCulled = false; out.push(o); };
+  const out: THREE.Object3D[] = [], sphere = () => new THREE.Sphere(new THREE.Vector3(0, 100, 0), 1500), put = (o: THREE.Mesh, kind: 'garden' | 'screen' | 'code', order: number) => { o.userData.look = kind; o.renderOrder = order; o.visible = false; o.matrixAutoUpdate = false; o.frustumCulled = false; out.push(o); };
   if (trees.length) {
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', tree.getAttribute('position')); g.setAttribute('inst', new THREE.InstancedBufferAttribute(Int16Array.from(trees, (v) => Math.max(-32767, Math.min(32767, v))), 4, true)); g.instanceCount = trees.length / 4; g.boundingSphere = sphere();
     const o = new THREE.Mesh(g, treeMaterial); o.userData.n = trees.length / 4; put(o, 'garden', 8);
   }
   if (idx.length) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('face', new THREE.Float32BufferAttribute(face, 3)); g.setIndex(idx); g.boundingSphere = sphere();
-    put(new THREE.Mesh(g, screenMaterial), 'screen', 7);
+    put(new THREE.Mesh(g, code ? codeMaterial : screenMaterial), code ? 'code' : 'screen', 7);
   }
   return out;
 }

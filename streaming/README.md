@@ -153,14 +153,14 @@ map's own drawing; roofs read it blurred, so a roof is one colour, with a tree's
 
 Measured 19 December 2026 on this Mac: 123 requests and 2.8 to 3.7 MB for a first view, about 6 MB after five views of
 Santa Cruz; 0.2 to 0.4 ms a frame at 3000 by 1900 (4 to 8%). Settings has a switch, *Aerial imagery*, kept between
-visits; `?aerial=0` in the address turns it off for one visit. It is not drawn on the cyberpunk and futuristic basemaps,
+visits; `?aerial=0` in the address turns it off for one visit. It is drawn on the natural basemap only,
 and not on the lightest rendering tier. Not done: anything finer than 2 m (the USGS image service has 0.3 to 0.6 m but takes 5 to 20 s
 a request), and imagery outside the United States.
 
 ### The futuristic basemap
 
-Settings, *Basemap*, has three looks: natural, cyberpunk and futuristic (`?basemap=futuristic` in the address opens a place
-in it). The futuristic one is a night city whatever the hour: amber windows and streets with light trails under a navy sky,
+Settings, *Basemap*, has five looks: natural, cyberpunk, futuristic, Matrix and Holo (`?basemap=futuristic` in the address
+opens a place in it; `matrix` and `holo` do the same for the last two). The futuristic one is a night city whatever the hour: amber windows and streets with light trails under a navy sky,
 blue and violet lines on the towers, and three things that are imagined and not on any map, all in
 `web/src/engine/futuristic.ts`:
 
@@ -177,6 +177,23 @@ as wide as the natural one and no taller, so ships keep their true size, place a
 The gardens, screens and line are worked out from the engine's own tiles, so any place has them, baked or streamed, the same each time. Another
 basemap makes none of them; choosing this one reads the near building tiles again to add them. About Times Square
 it draws 11% more triangles than the natural map (3.76 against 3.38 million).
+
+### The Matrix and Holo basemaps
+
+Both are night cities at any hour, with no seasons and no snow, and both work in any place, baked or streamed. The last image
+pass (`post.ts`) draws the whole picture into one colour, green or cyan, so planes, ships and markers match; what is warm
+keeps some of its warmth.
+
+*Matrix* (`web/src/engine/matrix.ts`) is black and green. Some buildings show their lit windows; the others, and most tall ones,
+are written over in falling code. The signs are sixteen small bitmaps, and where one would fall under a pixel or two the cells
+double in size, so a far wall is still made of points. Some towers carry a large panel of code, on the walls where the
+futuristic basemap has its screens. Streets are wet, with light running along the lanes. The panels and the code are imagined.
+
+*Holo* (`web/src/engine/holo.ts`) is a wireframe on dark glass. Every edge of the near buildings is a line, found in the tile's own
+mesh (where two faces meet at more than about 30 degrees), and seen faintly through what stands before it; buildings over
+32 m have a point of light at their top corners. The shader adds storeys, window frames, a ruled ground with the land's heights as
+contour lines, and streets with bright edges, the larger ones with an orange core. Beyond the full building tiles there are
+no lines, only what the shader draws. Choosing either basemap reads the near building tiles again, as the futuristic one does.
 
 ### Towers in their parts
 
