@@ -8,4 +8,6 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
   `shop-print`, `ground`, `rails`, `road-graph`, `sim-export`, `spec`, `world` and `style/street-finish`. Japanese presets look as they did.
 - **Its map can come from outside.** `src/app.js`: `HAKONIWA_START.source`, `.look` and `.onTown`, `hakoniwa.enter(raw, shift)`, assets given as functions; `src/play.js`: `setWorld(next, { shift })`.
 - **Someone to walk as.** `src/walker.js` (new) in place of the capsule.
+- **The `code` style** (`HAKONIWA_START.style: 'code'`), for the Matrix basemap. `src/style/code-look.js`, `src/code-signs.js`, `src/rider.js` and `src/ride.js` (new); used in `play` and
+  `style/post-pipeline`; `src/walker.js` can be dressed and can sit; `src/world.js` hands out its `lots`. Without it nothing changes.
 - **three.js 0.187.** The paint shader's `vColor` is a `vec4`, and shadows use `PCFShadowMap`.

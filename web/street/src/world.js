@@ -414,7 +414,7 @@ export function buildWorld(scene, preset, options = {}) {
   }
   if(preset.architecturalDetail)groundContact(ground);
   const visibility=preset.architecturalDetail?wallVisibility(city,THREE):null;
-  return { walkSurface, visibility, urbanNight, skyAccess:access, lightField, glazing:buildings.glazing, previewTime, setLight, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, fogDensity: mood.fogDensity, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
+  return { walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setLight, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, fogDensity: mood.fogDensity, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
 }
 
 export function disposeWorld(world) {

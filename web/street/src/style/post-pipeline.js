@@ -3,6 +3,7 @@
 // per-weather colour grade. Built on Three.js core only, so the package still
 // runs from `python3 server.py` (and Colab) with no build step or extra download.
 import * as T from 'three';
+import { createCodePass, CODE_GRADE } from './code-look.js';
 
 // A finish may change the look of a weather: FINISH_LOOK[finish][weather] is laid over WEATHER_LOOK[weather].
 export const FINISH_LOOK = {
@@ -264,7 +265,8 @@ function pass(fragmentShader, uniforms) {
   return new T.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false });
 }
 
-export function createPostPipeline(renderer) {
+export function createPostPipeline(renderer, { code = false } = {}) {
+  const writing = code ? createCodePass(VERT) : null; let codeTarget = null;          // the 'code' style: one more pass between the scene and the glow (code-look.js)
   let focus = null;
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), null);
   quad.frustumCulled = false;
@@ -295,8 +297,8 @@ export function createPostPipeline(renderer) {
     return new T.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type: T.HalfFloatType, depthBuffer: false, magFilter: T.LinearFilter, minFilter: T.LinearFilter, ...options });
   }
   function disposeTargets() {
-    for (const t of [sceneTarget, aoTarget, aoBlurTarget, ...downTargets, ...upTargets]) { t?.depthTexture?.dispose(); t?.dispose(); }
-    sceneTarget = aoTarget = aoBlurTarget = null; downTargets = []; upTargets = [];
+    for (const t of [sceneTarget, codeTarget, aoTarget, aoBlurTarget, ...downTargets, ...upTargets]) { t?.depthTexture?.dispose(); t?.dispose(); }
+    sceneTarget = codeTarget = aoTarget = aoBlurTarget = null; downTargets = []; upTargets = [];
   }
   function build() {
     disposeTargets();
@@ -305,6 +307,7 @@ export function createPostPipeline(renderer) {
     const w = size.x, h = size.y;
     const depthTexture = new T.DepthTexture(w, h); depthTexture.type = T.UnsignedIntType;
     sceneTarget = target(w, h, { depthBuffer: true, depthTexture, samples: settings.msaa });
+    if (writing) codeTarget = target(w, h);
     if (settings.ao) {
       const aw = Math.ceil(w / 2), ah = Math.ceil(h / 2);
       aoTarget = target(aw, ah, { type: T.UnsignedByteType });
@@ -328,7 +331,9 @@ export function createPostPipeline(renderer) {
   return {
     get active() { return settings.post; },
     configure(next) { settings = { ...settings, ...next }; build(); },
-    setWeather(weather, finish) { base = { ...(WEATHER_LOOK[weather] || WEATHER_LOOK.sunny), ...(FINISH_LOOK[finish]?.[weather] || {}) }; },
+    setWeather(weather, finish) { base = { ...(WEATHER_LOOK[weather] || WEATHER_LOOK.sunny), ...(FINISH_LOOK[finish]?.[weather] || {}), ...(writing ? CODE_GRADE : {}) }; },
+    /** Where the character is, the seconds that have gone by and the way the streets and the nearest one run, for the 'code' style. */
+    setCode(...where) { writing?.place(...where); },
     /** v8.18: depth of field. {distance, range, strength}: what is `distance` metres from the camera is sharp, and things blur over `range` metres either side, up to `strength` pixels (at 1080 lines). null turns it off. */
     setToon(amount) { final.uniforms.toon.value = amount; },
     // Outline strength 0..1: sets both how dark and how wide the ink lines are (width is in CSS pixels, so it looks the same on high-density screens).
@@ -353,6 +358,9 @@ export function createPostPipeline(renderer) {
       renderer.render(scene, camera);
       renderer.shadowMap.autoUpdate = false; // the fullscreen passes must not redraw shadow maps
 
+      let picture = sceneTarget.texture;
+      if (writing) { writing.prepare(sceneTarget, camera); draw(writing.material, codeTarget); picture = codeTarget.texture; }
+
       let aoTexture = white;
       if (settings.ao) {
         ao.uniforms.tDepth.value = sceneTarget.depthTexture;
@@ -369,7 +377,7 @@ export function createPostPipeline(renderer) {
 
       let bloomTexture = black;
       if (settings.bloom) {
-        bright.uniforms.tColor.value = sceneTarget.texture;
+        bright.uniforms.tColor.value = picture;
         bright.uniforms.threshold.value = look.threshold;
         draw(bright, downTargets[0]);
         for (let i = 1; i < BLOOM_LEVELS; i++) {
@@ -391,7 +399,7 @@ export function createPostPipeline(renderer) {
       const u = final.uniforms; u.air.value = look.air || 0;
       const eye=camera.matrixWorld.elements, lens=camera.projectionMatrix.elements;
       u.skyElevation.value.set(eye[1]/lens[0],eye[5]/lens[5],-eye[9]);
-      u.tColor.value = sceneTarget.texture; u.tDepth.value = sceneTarget.depthTexture; u.tBloom.value = bloomTexture; u.tAO.value = aoTexture;
+      u.tColor.value = picture; u.tDepth.value = sceneTarget.depthTexture; u.tBloom.value = bloomTexture; u.tAO.value = aoTexture;
       u.exposure.value = look.exposure; u.bloomStrength.value = settings.bloom ? look.bloom / BLOOM_LEVELS * 2.2 : 0;
       u.aoStrength.value = settings.ao ? look.ao : 0;
       u.saturation.value = look.saturation; u.contrast.value = look.contrast; u.vignette.value = look.vignette;
@@ -401,7 +409,7 @@ export function createPostPipeline(renderer) {
       draw(final, null);
       renderer.shadowMap.autoUpdate = shadowUpdate;
     },
-    dispose() { disposeTargets(); for (const m of [ao, aoBlur, bright, down, up, final]) m.dispose(); quad.geometry.dispose(); white.dispose(); black.dispose(); },
+    dispose() { disposeTargets(); for (const m of [ao, aoBlur, bright, down, up, final, ...(writing ? [writing.material] : [])]) m.dispose(); quad.geometry.dispose(); white.dispose(); black.dispose(); },
   };
 }
 

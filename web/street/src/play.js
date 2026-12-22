@@ -2,6 +2,10 @@ import { frameBudgetStep } from './style/frame-budget.js';
 import { namedMotion } from './style/avatar-motion.js';
 // Walk, run and jump inside the town. The render loop, camera, character GLB loading, recording and GLB export are here too.
 import { makeWalker } from './walker.js';
+import { makeRider, makeMoth } from './rider.js';
+import { makeRide, stepRide } from './ride.js';
+import { buildCodeSigns } from './code-signs.js';
+import { streetGrain, streetAt } from './style/code-look.js';
 import { characterFill } from './style/street-light.js';
 import { surfaceFinish } from './style/surfaces.js';
 import * as THREE from 'three';
@@ -29,7 +33,8 @@ export const FINISH_LIGHT = {
 const MOVE_KEYS = { ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
 
 // finish: 'takabounce' = post-processing (ambient shading, glow, colour grading) and a painted sky / 'anime' = the same plus outlines and colour steps / 'plain' = none (lighter)
-export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, finish = 'crisp' } = {}) {
+export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, finish = 'crisp', style = null } = {}) {
+  const code = style === 'code';                                       // the night written over in characters, with a rider and a motorcycle (code-look.js, rider.js)
   // 'high-performance': on a laptop with two graphics chips (most Windows laptops with a GeForce or Radeon) the browser otherwise gives a page the
   // weak one built into the processor. This was written and tuned on one fast Mac; nothing in it is Mac-only, but it never asked for the fast chip.
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
@@ -52,13 +57,14 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
   const rig = createFollowRig();                                         // Follows as TakaBounce Campus 3D does (height follows with a lag, the view widens a little when running, the body leans)
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true; controls.minDistance = 2.5; controls.maxPolarAngle = Math.PI * 0.495;
-  const pipeline = createPostPipeline(renderer);
+  const pipeline = createPostPipeline(renderer, { code });
   let skyDome = null, finishMode = finish;
   const applyFinish = () => {
     const on = finishMode !== 'plain';
-    renderer.toneMapping = on ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;       // with post-processing on, tone mapping happens inside it
-    pipeline.configure({ post: on, ao: on, bloom: on, msaa: on ? 4 : 0 });
-    leafMark.value = on ? 0.2 : 1;
+    const post = on || code;                                                                // (the 'code' style is itself a pass: it stays when the rest is switched off)
+    renderer.toneMapping = post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;       // with post-processing on, tone mapping happens inside it
+    pipeline.configure({ post, ao: on, bloom: on, msaa: on ? 4 : 0 });
+    leafMark.value = post ? 0.2 : 1;
   };
   let lightOn = false, qualityLock = false;                                                    // 'run lighter': see setLight
   const resize = () => { const w = view.clientWidth || 1, h = view.clientHeight || 1; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false); pipeline.resize(); };
@@ -67,9 +73,14 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
   // the character (walker.js, until a GLB is opened)
   const player = new THREE.Group(), avatar = new THREE.Group();
   player.add(avatar); scene3.add(player);
-  const walker = makeWalker(), proxy = walker.group, was = new THREE.Vector3(); avatar.add(proxy);
+  const walker = code ? makeRider() : makeWalker(), proxy = walker.group, was = new THREE.Vector3(); avatar.add(proxy);
   const fill = characterFill(player.matrixWorld); fill.install(proxy);
   const lantern = new THREE.PointLight('#ffd8a8', 0, 13, 1.5);           // A small light near the character at night. It is not a child of the character, so the number of lights stays the same when the reflection is drawn
+
+  // The motorcycle of the 'code' style. It is a thing of its own in the scene: ridden, it carries the character; left, it stands where it was left.
+  const moth = code ? makeMoth() : null, ride = makeRide(), headlight = code ? new THREE.SpotLight('#ffeccb', 90, 46, 0.5, 0.7, 1.5) : null;
+  let riding = code, seat = code ? 1 : 0, alight = false, parkedAt = null, dragged = 0, clock = 0, grain = null, lane = null, laneTimer = 0, onRide = () => {};
+  if (code) { fill.install(moth.group); moth.parked(false); walker.helmetOn(true); moth.group.rotation.order = 'YXZ'; scene3.add(moth.group, headlight, headlight.target); }
 
   let world = null, policy = 'free', spawn = null, following = true;
   let mixer = null, actions = {}, active = null, mode = null, model = null, modelTurn = 0, loadVersion = 0;
@@ -106,13 +117,40 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     }
     return limit;
   }
+  const bikeFree = (x, z) => free(x, z, player.position.y);
+  const unpark = () => { if (parkedAt) parkedAt.off = true; parkedAt = null; };
+  function mount() {
+    unpark(); riding = true; alight = false;
+    player.position.set(moth.group.position.x, surface().groundAt(moth.group.position.x, moth.group.position.z, player.position.y), moth.group.position.z);
+    Object.assign(ride, { v: 0, heading: moth.group.rotation.y, steer: 0, lean: 0 }); player.rotation.y = heading = ride.heading;
+    velocity = 0; grounded = true; moth.parked(false); walker.helmetOn(true); onRide('riding');
+  }
+  function park(x, z, facing) {
+    moth.group.position.set(x, surface().groundAt(x, z, player.position.y), z); moth.group.rotation.set(0, facing, -0.13);    // on its stand, leaning to the left
+    unpark(); parkedAt = surface().solids?.circle(x, z, 0.4, 0.95, moth.group.position.y) || null; moth.parked(true);
+  }
+  function dismount() {
+    const { x, z } = player.position, f = [Math.sin(ride.heading), Math.cos(ride.heading)];
+    const beside = [[f[1], -f[0]], [-f[1], f[0]], [-f[0] * 1.5, -f[1] * 1.5], [f[0] * 1.5, f[1] * 1.5]].map(([a, b]) => [x + a * 0.95, z + b * 0.95]).find(([a, b]) => free(a, b, player.position.y));
+    alight = false; if (!beside) return;                                  // no room to step off
+    riding = false; ride.v = 0; park(x, z, ride.heading); player.position.x = beside[0]; player.position.z = beside[1]; walker.helmetOn(false); onRide('walking');
+  }
+  /** F: step off (it brakes first), get on when it is near, or have it brought when it is not. */
+  function toggleRide() {
+    if (!code || !world || !spawn) return;
+    if (riding) { alight = true; return; }
+    if (!grounded) return;
+    if (Math.hypot(moth.group.position.x - player.position.x, moth.group.position.z - player.position.z) < 2.8) return mount();
+    const at = [[1.5, 0], [-1.5, 0], [0, 1.6], [0, -1.6], [1.2, 1.2], [-1.2, 1.2], [1.2, -1.2], [-1.2, -1.2]].map(([a, b]) => [player.position.x + a, player.position.z + b]).find(([a, b]) => free(a, b, player.position.y));
+    if (at) { park(at[0], at[1], heading); puffs.userData.emit('road', at[0], moth.group.position.y, at[1], 14, [0, 0], 1.5); onRide('near'); }
+  }
   let wantDistance = 8, lastDistance = -1;
   function resetPosition() {
     spawn = surface().spawn(policy);
     player.visible = Boolean(spawn);
     if (!spawn) return onStatus('status.noSpawn');
     player.position.set(spawn[0], surface().groundAt(spawn[0], spawn[1], null), spawn[1]);
-    velocity = 0; grounded = true; player.rotation.y = heading = 0;
+    velocity = 0; grounded = true; player.rotation.y = heading = 0; if (code) { moth.group.position.copy(player.position); mount(); }
     if (following) setCamera('follow');
   }
   function setCamera(kind) {
@@ -129,6 +167,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
       const back = Math.min(7.5, Math.max(2.5, clearRun(player.position.x, player.position.z, Math.sin(best), Math.cos(best), 14) - 0.6));
       camera.position.copy(controls.target).add(new THREE.Vector3(Math.sin(best) * back, 1.2 + back * 0.22, Math.cos(best) * back));
       player.rotation.y = heading = best + Math.PI;
+      if (riding) { ride.heading = heading; ride.v = 0; }
       rig.reset({ x: player.position.x, y: player.position.y, z: player.position.z, heading });
       wantDistance = camera.position.distanceTo(controls.target); lastDistance = -1;
     } else {
@@ -171,6 +210,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     if (!next.water?.userData.reflection) mirror.target.dispose();
     auto.frames = 0; auto.time = 0; auto.skip = true; if (!lightOn) { auto.step = 0; auto.good = 0; }   // a new town is measured afresh
     world = next; if (backdropOn != null) world.setBackdrop?.(backdropOn); world.setLight?.(lightOn);
+    if (code) { world.environment.add(buildCodeSigns(world.lots || [], world.scene.buildings)); grain = streetGrain(world.scene.roads); parkedAt = null; }
     scene3.add(world.city, world.environment);
     scene3.fog = world.fog;
     renderer.toneMappingExposure = world.exposure;
@@ -181,6 +221,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
       spawn = at; player.visible = true;
       player.position.set(at[0], surface().groundAt(at[0], at[1], null), at[1]);
       heading = stay.facing; velocity = 0; grounded = true;
+      if (code && !riding) { const b = moth.group.position, x = b.x + (shift?.[0] || 0), z = b.z + (shift?.[1] || 0); if (surface().canWalk(x, z, null, policy)) park(x, z, moth.group.rotation.y); else { b.set(x, -500, z); } }   // out of the new square: F brings it
       if (following) { controls.target.copy(player.position).add(new THREE.Vector3(0, 1.3, 0)); camera.position.copy(controls.target).add(stay.offset); rig.reset({ x: at[0], y: player.position.y, z: at[1], heading }); lastDistance = -1; }
       else { controls.target.copy(stay.target); camera.position.copy(stay.target).add(stay.offset); }
       world.fog.density = world.fogDensity * (following ? 1 : 0.3);
@@ -200,6 +241,11 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     if (event.code === 'Space' && !event.repeat) jumpRequested = true;
     keys.add(event.code);
   });
+  if (code) {
+    window.addEventListener('keydown', event => { const t = event.target; if (event.code !== 'KeyF' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || t?.isContentEditable) return; event.preventDefault(); toggleRide(); });
+    controls.addEventListener('start', () => { dragged = Infinity; }); controls.addEventListener('end', () => { dragged = 1.6; });
+  }
   window.addEventListener('keyup', event => keys.delete(event.code));
   const clearKeys = () => { keys.clear(); jumpRequested = false; };
   canvas.addEventListener('blur', clearKeys); window.addEventListener('blur', clearKeys);
@@ -387,7 +433,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     v.updateMatrixWorld(); v.matrixWorldInverse.copy(v.matrixWorld).invert();
     u.uReflMatrix.value.copy(mirror.bias).multiply(v.projectionMatrix).multiply(v.matrixWorldInverse);
     mirror.plane.constant = -(level + 0.03);
-    const auto = renderer.shadowMap.autoUpdate, hidden = pavement ? [water,ground,puffs].filter(Boolean) : [water,puffs,player];
+    const auto = renderer.shadowMap.autoUpdate, hidden = pavement ? [water,ground,puffs].filter(Boolean) : [water,puffs,player,...(moth?[moth.group]:[])];
     // The distant ocean shares the water shader. It must not sample its
     // own reflection target during this pass.
     if(water?.userData.seaBeyond){
@@ -632,7 +678,21 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
       let mx = 0, mz = 0;
       for (const code of keys) if (MOVE_KEYS[code]) { mx += MOVE_KEYS[code][0]; mz += MOVE_KEYS[code][1]; }
       const run = keys.has('ShiftLeft') || keys.has('ShiftRight'), moving = Boolean(mx || mz);
-      if (spawn) {
+      if (spawn && riding) {
+        jumpRequested = false;
+        if (alight && Math.abs(ride.v) < 0.6) dismount();
+        else {
+          const from = { x: player.position.x, z: player.position.z };
+          const to = stepRide(ride, { throttle: alight ? 0 : Math.sign(mz), steer: Math.sign(mx), boost: run, stop: alight || keys.has('Space') }, dt, from, bikeFree);
+          player.position.x = to.x; player.position.z = to.z; heading = ride.heading;
+          const s = surface(), sin = Math.sin(heading), cos = Math.cos(heading), y = player.position.y, fore = s.groundAt(to.x + sin * 0.72, to.z + cos * 0.72, y), aft = s.groundAt(to.x - sin * 0.72, to.z - cos * 0.72, y);
+          player.position.y += ((fore + aft) / 2 - y) * Math.min(1, dt * 18); grounded = wasGrounded = true;
+          ride.pitch = (ride.pitch || 0) + (Math.max(-0.5, Math.min(0.5, -Math.atan2(fore - aft, 1.44))) - (ride.pitch || 0)) * Math.min(1, dt * 12);
+          moth.group.position.copy(player.position); moth.group.rotation.set(ride.pitch, heading, ride.lean); moth.update(ride.v * dt, ride.steer);
+          if (to.struck) puffs.userData.emit('dust', to.x + sin, player.position.y + 0.4, to.z + cos, 10, [0, 0], 1.2);
+          animate('idle');
+        }
+      } else if (spawn) {
         if (jumpRequested && grounded) { velocity = 6.2; grounded = false; }
         jumpRequested = false;
         if (moving) {
@@ -656,7 +716,8 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
         wasGrounded = grounded;
         animate(!grounded ? 'jump' : moving ? (run ? 'run' : 'walk') : 'idle');
       }
-      if (!model && dt > 0) { const went = Math.hypot(player.position.x - was.x, player.position.z - was.z) / dt; walker.update(dt, went < 25 ? went : 0, !grounded); } was.copy(player.position);
+      seat += ((riding ? 1 : 0) - seat) * (1 - Math.exp(-dt * 12)); if (seat < 0.002) seat = 0;
+      if (!model && dt > 0) { const went = Math.hypot(player.position.x - was.x, player.position.z - was.z) / dt; walker.update(dt, went < 25 ? went : 0, !grounded, seat, ride.steer); } was.copy(player.position);
       mixer?.update(dt);
       puffs.userData.update(dt);
       if (following && spawn) {
@@ -664,7 +725,12 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
         shift.set(r.cameraDelta.x, r.cameraDelta.y, r.cameraDelta.z);
         controls.target.add(shift); camera.position.add(shift);
         player.rotation.y = r.heading; avatar.rotation.set(r.pitch, modelTurn, r.roll, 'YXZ');
-        const fov = baseFov + (r.fov - rig.config.baseFov);
+        if (riding) {                                                                                // the character sits as the machine leans, and the view swings round behind it
+          player.rotation.y = heading; avatar.rotation.set(ride.pitch || 0, modelTurn, ride.lean, 'YXZ');
+          if ((dragged -= dt) <= 0 && ride.v > 0.8) { shift.copy(camera.position).sub(controls.target); const now3 = Math.atan2(shift.x, shift.z); let d = heading + Math.PI - now3; d = Math.atan2(Math.sin(d), Math.cos(d));
+            shift.applyAxisAngle(camera.up, d * (1 - Math.exp(-dt * Math.min(3.2, ride.v * 0.5)))); camera.position.copy(controls.target).add(shift); }
+        }
+        const fov = baseFov + (r.fov - rig.config.baseFov) + (riding ? Math.abs(ride.v) * 0.4 : 0);
         if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
         // if a building comes between the camera and the character, bring the camera in front of it (and back out once clear)
         shift.copy(camera.position).sub(controls.target);
@@ -690,6 +756,11 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
       if (camera.position.y < floor) camera.position.y = floor;
     }
     { const d = camera.position.distanceTo(controls.target), near = Math.min(12, Math.max(0.2, d * 0.03)); if (Math.abs(camera.near - near) > near * 0.05) { camera.near = near; camera.updateProjectionMatrix(); } }   // seen from far away, raise the near plane to stop overlapping faces flickering
+    if (code) {
+      const on = moth.group, a = on.rotation.y; clock += dt; if ((laneTimer -= dt) <= 0) { laneTimer = 0.4; lane = streetAt(world?.scene.roads || [], player.position.x, player.position.z, lane || grain || undefined); }
+      pipeline.setCode(player.position, clock, grain, lane);
+      headlight.position.set(on.position.x + Math.sin(a) * 0.75, on.position.y + 0.95, on.position.z + Math.cos(a) * 0.75); headlight.target.position.set(on.position.x + Math.sin(a) * 9, on.position.y - 0.2, on.position.z + Math.cos(a) * 9); headlight.target.updateMatrixWorld(); headlight.intensity = riding ? 90 : 26;
+    }
     lantern.position.set(player.position.x, player.position.y + 2.3, player.position.z);
     if (world) {
       // Background blur: focus at the distance of the character (or of the orbit target in the overview)
@@ -758,6 +829,8 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
   function face(dx, dz) { if (!Number.isFinite(dx) || !Number.isFinite(dz) || !(dx || dz)) return false; heading = Math.atan2(dx, dz); player.rotation.y = heading;
     rig.reset({ x: player.position.x, y: player.position.y, z: player.position.z, heading }); return true; }
   const api = { renderer, camera, controls, pipeline, player, canvas, setWorld, goTo, face,
+    /** The motorcycle of the 'code' style: null in the others. onRide is told 'riding', 'walking' or 'near' (it was brought). */
+    ride: code ? { get on() { return riding; }, get speed() { return ride.v; }, bike: moth.group, toggle: toggleRide, set onRide(f) { onRide = f; } } : null,
     setQualityLock(on) {
       qualityLock = !!on;
       Object.assign(auto, { step: 0, frames: 0, time: 0, good: 0, skip: true, last: performance.now() });

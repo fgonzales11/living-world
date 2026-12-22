@@ -9,6 +9,11 @@
 Walk with WASD or the arrows, Shift to run, Space to jump, drag to look. "Town" opens HakoniwaCity's own controls: time, weather, season, finish, one's own
 character (GLB), photographs and video, and exports. Near the edge of the square the next one is fetched and built, and the walk goes on into it.
 
+**On the Matrix basemap** the streets have a look of their own (`&basemap=matrix`): always a wet night, with walls, ground and sky written over in running characters, and lit signs
+on the fronts. One starts on a motorcycle: W and S to go and to brake, A and D to steer, Shift for more speed, Space to stop hard. `F` gets off and on again, and on foot it is the
+usual walk, run and jump; when the motorcycle has been left far behind, `F` brings it. The rider (Wren), the motorcycle (the Moth), the characters and the signs are this project's own.
+Every other basemap opens the streets described above.
+
 ## What is real and what is invented
 
 | From the map | Invented by rule |
@@ -29,6 +34,7 @@ It is an impression of the place, not a survey: a building has the right shape a
 | `web/src/street/terrain.ts` | the ground |
 | `web/src/street/region.ts` | a country's preset, side of the road and language |
 | `web/src/ui/enter.ts` | the button on the map |
+| `web/street/src/style/code-look.js`, `code-signs.js`, `rider.js`, `ride.js` | the Matrix streets: the writing, the signs, the rider and the motorcycle, how it rides |
 | `web/street/` | HakoniwaCity 0.3.0, with [our changes](../web/street/CHANGES.md) |
 
 `npm test` covers the first group and `npm run test:street` HakoniwaCity's own suite. To add a country, or a language for the invented signs: `region.ts`, and `WORDS` in

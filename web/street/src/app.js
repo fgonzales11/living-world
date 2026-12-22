@@ -103,7 +103,7 @@ export async function boot() {
   let lastStatus = ['status.loading', {}];
   const status = (key, values = {}) => { lastStatus = [key, values]; byId('status').textContent = key.includes('.') && !key.includes(' ') ? t(key, values) : key; };
   if (location.protocol.startsWith('http') && !start.source) await loadLandmarkPacks();
-  const game = createGame(byId('view'), { finish: 'real', onStatus: status, onAutoLight: (step, fps) => { byId('light').checked = true;
+  const game = createGame(byId('view'), { finish: 'real', style: start.style, onStatus: status, onAutoLight: (step, fps) => { byId('light').checked = true;
     if (step === 1) byId('reflect').checked = false;
     if (step === 2) { byId('finish').value = 'plain'; byId('outline-row').hidden = true; }
     status(step === 1 ? 'status.autoLight' : 'status.autoPlain', { fps }); } });
