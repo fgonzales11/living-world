@@ -85,6 +85,12 @@ A place higher than about 1,900 m (Flagstaff, Mexico City, Bogotá) has its heig
 its own lowest ground and not from the sea (`datum` in `makeFields`, `field.ts`): the engine's tiles hold heights as
 16-bit sixteenths of a metre, which end at 2,048 m, and before this such a place was drawn as open water.
 
+The map says where a bridge is and which level it runs on, not how high it stands. `deck.ts` works that out: the pieces of a
+bridge are joined, its ends meet the ground (or a short ramp), and between them it keeps room over water, roads and
+railways. These are estimates, not surveyed heights. The Bay Bridge's lower deck comes down too low at the San Francisco
+shore, because the map does not mark its approach there as a bridge. Along the water `levelShore` (`field.ts`) brings the
+ground to a bank of even height. Tile archives made before `level_rules` was kept draw stacked bridges on one level.
+
 The site is the Vercel project `living-places`, connected to this repository with `live/` as its Root Directory, so
 `live/vercel.json` is its configuration and the one at the top of the repository (the baked cities) is not read. A
 push to `main` deploys the site and a push to any other branch makes a preview. The build (`live/build.sh`) fetches

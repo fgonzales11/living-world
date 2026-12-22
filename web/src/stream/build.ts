@@ -7,13 +7,15 @@
  *   water      stands at the level the elevation survey holds for it, and is the sea's where that is the sea's level;
  *              the bake measures each lake's shore and asks whether it touches the sea
  *   bridges    a road is a bridge where Overture says so, and also where it has water on both sides
- *   great bridges, landmarks' materials and the region's 32 km tiles are a local's work (bake.json) and are not made
+ *              how high it stands is worked out in deck.ts
+ *   great bridges' cables, landmarks' materials and the region's 32 km tiles are a local's work (bake.json) and are not made
  */
 import { TILE, type Box, type Frame, tilesOf, toLon, toLat, lonToTx, latToTy } from './frame.ts';
 import { type Line, type Paths, type Poly, S, areaOf, boundsOf, boxesMeet, chain, clipLine, densify, fill, inside, less, lineLength, meet, obb, pointAt, polysOf, rectOf, ringM2, rng, simplify, simplifyLine, simplifyRing, stamp, subLine, triangulate, unite, type Grid } from './poly.ts';
 import { BMesh, MAT, Mesh, STYLES, drape, ribbon, skirt, type Sections } from './mesh.ts';
 import { type BPiece, type BTile, type Flag, type GTile, type RPiece, type Source, type TTile } from './source.ts';
-import { type Ground, SEA_LEVEL } from './field.ts';
+import { type Ground } from './field.ts';
+import { type Deck, type Ramp, type Way, REACH, REACH_LAND, decks, heightOn } from './deck.ts';
 
 export interface Out { head: Record<string, unknown>; s: Sections }
 const STY: Record<string, number> = Object.fromEntries(STYLES.map((k, i) => [k, i]));
@@ -30,7 +32,7 @@ const grow = (b: Box, m: number): Box => [b[0] - m, b[1] - m, b[2] + m, b[3] + m
 const lineBox = (c: Line): Box => { let a = Infinity, b = Infinity, x = -Infinity, y = -Infinity; for (let i = 0; i < c.length; i += 2) { if (c[i] < a) a = c[i]; if (c[i] > x) x = c[i]; if (c[i + 1] < b) b = c[i + 1]; if (c[i + 1] > y) y = c[i + 1]; } return [a, b, x, y]; };
 
 /** A road or a rail, whole or as much of it as the tiles at hand hold, of one kind from end to end: on the ground, or a bridge. */
-interface Road { id: string; c: Line; s: Float64Array; len: number; bb: Box; cls: number; mat: number; w: number; n: number; link: boolean; rail: string; svc: boolean; br: boolean; name: string; prof?: { s: Float64Array; p: Line; z: Float64Array } }
+interface Road { id: string; c: Line; s: Float64Array; len: number; bb: Box; cls: number; mat: number; w: number; n: number; link: boolean; rail: string; svc: boolean; br: boolean; quay: boolean; vague: boolean; lv: number; cutA: boolean; cutB: boolean; name: string }
 /** A part of a building, as the map records it: its outline, where its walls start and stop, and its roof. */
 interface Part { p: Paths; h: number | null; fl: number | null; lo: number; roof: string; rh: number; mat: string }
 interface Bld extends Part { id: string; cls: string; sub: string; name: string; x: number; n: number; area: number; parts: Part[] }
@@ -74,19 +76,22 @@ export class Builder {
     for (let d = a; ; d += 10) { const e = Math.min(d, b), w = this.over(c, s, e); if (w && st < 0) st = e; if (!w && st >= 0) { if (e - st >= 20) runs.push([Math.max(a, st - 12), Math.min(b, e + 2)]); st = -1; } if (d >= b) { if (st >= 0 && b - st >= 20) runs.push([Math.max(a, st - 12), b]); break; } }
     return runs;
   }
-  /** The roads and rails about a box. With whole set, a bridge that runs on into a tile not yet read has that tile read, so that every tile along it sees the same bridge. */
+  /** The roads and rails about a box. With whole set, the tiles that a bridge about the box runs on into are read too, piece after piece as far as REACH, so that every tile along it sees the same bridge. */
   private async roads(box: Box, z: number, whole: boolean): Promise<Road[]> {
     const f = this.f, keys = new Map<string, Promise<TTile>>(), add = (x: number, y: number) => { const k = x + '_' + y; if (!keys.has(k)) keys.set(k, this.src.roads(x, y, z)); };
     for (const [x, y] of tilesOf(f, this.frame(box), z)) add(x, y);
-    let ch: ReturnType<Builder['chains']> = [];
-    for (let round = 0; round < 4; round++) {
-      ch = this.chains(await Promise.all(keys.values())); if (!whole || round === 3) break; const before = keys.size;
-      for (const q of ch) {
-        if (!q.cutA && !q.cutB) continue; const bridge = q.r.flags.some((fl) => fl.values?.includes('is_bridge')); if (!boxesMeet(lineBox(q.c), box)) continue;
-        if (!bridge) { const s = chain(q.c); if (!this.wetRuns(q.c, s, 0, s[s.length - 1]).length) continue; }
-        const n = q.c.length;
+    let ch: ReturnType<Builder['chains']> = []; const lim = grow(box, REACH), dry = grow(box, REACH_LAND), spot = (x: number, y: number) => Math.round(x) + '_' + Math.round(y);
+    for (let round = 0; round < 10; round++) {
+      ch = this.chains(await Promise.all(keys.values())); if (!whole || round === 9) break; const before = keys.size;
+      const spans = ch.filter((q) => { if (q.r.flags.some((fl) => fl.values?.includes('is_bridge'))) return true; if (!q.cutA && !q.cutB) return false; const s = chain(q.c); return this.wetRuns(q.c, s, 0, s[s.length - 1]).length > 0; });
+      // the pieces about the box, and those that hang together with them
+      const at = new Map<string, number[]>(), seen = new Uint8Array(spans.length), st: number[] = [], tips = (c: Line) => [spot(c[0], c[1]), spot(c[c.length - 2], c[c.length - 1])];
+      spans.forEach((q, i) => { for (let k = 0; k < q.c.length; k += 2) { const p = spot(q.c[k], q.c[k + 1]), l = at.get(p); if (l) l.push(i); else at.set(p, [i]); } if (boxesMeet(lineBox(q.c), box)) { seen[i] = 1; st.push(i); } });
+      while (st.length) { const q = spans[st.pop()!]; for (const p of tips(q.c)) for (const j of at.get(p) ?? []) if (!seen[j]) { seen[j] = 1; st.push(j); } }
+      for (let i = 0; i < spans.length; i++) {
+        if (!seen[i]) continue; const q = spans[i], n = q.c.length;
         for (const [cut, ex, ey, px, py] of [[q.cutA, q.c[0], q.c[1], q.c[2], q.c[3]], [q.cutB, q.c[n - 2], q.c[n - 1], q.c[n - 4], q.c[n - 3]]] as const) {
-          if (!cut) continue; const L = Math.hypot(ex - px, ey - py) || 1, x = ex + ((ex - px) / L) * 3, y = ey + ((ey - py) / L) * 3; if (x < f.x0 - 3000 || x > f.x1 + 3000 || y < f.n0 - 3000 || y > f.n1 + 3000) continue;
+          if (!cut) continue; const L = Math.hypot(ex - px, ey - py) || 1, x = ex + ((ex - px) / L) * 3, y = ey + ((ey - py) / L) * 3; if (x < Math.max(lim[0], f.x0 - 3000) || x > Math.min(lim[2], f.x1 + 3000) || y < Math.max(lim[1], f.n0 - 3000) || y > Math.min(lim[3], f.n1 + 3000)) continue; if ((x < dry[0] || x > dry[2] || y < dry[1] || y > dry[3]) && !this.g.wet(x, y)) continue;
           add(Math.floor(lonToTx(toLon(f, x), z)), Math.floor(latToTy(toLat(f, y), z)));
         }
       }
@@ -98,29 +103,48 @@ export class Builder {
       const s = chain(q.c), L = s[s.length - 1]; if (L < 0.5) continue; const complete = !q.cutA && !q.cutB;
       // cut where a flag begins or ends (streaming/stream_inputs.py pieces); a flag whose place along a cut road is not known counts when it covers most of the road
       const cuts = new Set<number>([0, 1]); if (complete) for (const fl of r.flags) if (fl.between) { cuts.add(Math.min(1, Math.max(0, fl.between[0]))); cuts.add(Math.min(1, Math.max(0, fl.between[1]))); }
+      if (complete && r.flags.some((fl) => fl.values?.includes('is_bridge'))) for (const l of r.levels) if (l.between) for (const v of l.between) if (v > 0.002 && v < 0.998 && ![...cuts].some((o) => Math.abs(o - v) < 0.002)) cuts.add(v);
       const cs = [...cuts].sort((a, b) => a - b);
       for (let k = 0; k + 1 < cs.length; k++) {
         const a = cs[k], b = cs[k + 1]; if (b - a < 1e-6) continue; const on = (name: string) => r.flags.some((fl: Flag) => fl.values?.includes(name) && (!fl.between || (complete ? fl.between[0] <= a + 1e-9 && fl.between[1] >= b - 1e-9 : fl.between[1] - fl.between[0] >= 0.5)));
-        if (on('is_tunnel')) continue;
+        if (on('is_tunnel')) continue; const lv = r.levels.find((l) => !l.between || (complete ? l.between[0] <= (a + b) / 2 && l.between[1] >= (a + b) / 2 : l.between[1] - l.between[0] >= 0.5))?.value ?? 0;
         const parts: [number, number, boolean][] = [];
         if (on('is_bridge')) parts.push([a * L, b * L, true]);
-        else if (cls <= 7) { let at = a * L; for (const [u, v] of this.wetRuns(q.c, s, a * L, b * L)) { if (u - at > 0.5) parts.push([at, u, false]); parts.push([u, v, true]); at = v; } if (b * L - at > 0.5) parts.push([at, b * L, false]); }
+        else if (cls <= 7) { let at = a * L; for (const [u, v] of this.wetRuns(q.c, s, a * L, b * L)) { if (u - at > 0.5) parts.push([at, u, false]); if (lv >= 0) parts.push([u, v, true]); /* below the ground there: a tunnel the map does not call one */ at = v; } if (b * L - at > 0.5) parts.push([at, b * L, false]); }
         else parts.push([a * L, b * L, false]);
         for (const [u, v, br] of parts) {
           const c = u <= 0 && v >= L ? q.c : subLine(q.c, s, u, v), len = v - u; if (len < 0.5 || (r.cls === 'footway' && len < 4)) continue;
           let w = 3, n = 1, mat = MAT.rail;
           if (!r.rail) { n = r.link ? 1 : DEFL[cls]; w = n * WIDTH[cls]; if (cls === 5) w = Math.max(w, 6.4) + 1.4; if (cls >= 2 && cls <= 4 && !r.link) w += 1.4; if (cls <= 1) w += 2; if (cls === 6) w = ['driveway', 'parking_aisle', 'alley'].includes(r.sub) ? 3 : 4.2; if (cls === 8) w = r.cls === 'cycleway' ? 2.4 : 1.8; if (cls === 7) w = 5; mat = MAT[RMAT[cls]]; }
-          out.push({ id: r.id + ':' + k + ':' + Math.round(u), c, s: chain(c), len, bb: lineBox(c), cls, mat, w, n, link: r.link, rail: r.rail, svc: false, br, name: r.name });
+          out.push({ id: r.id + ':' + k + ':' + Math.round(u), c, s: chain(c), len, bb: lineBox(c), cls, mat, w, n, link: r.link, rail: r.rail, svc: false, br, quay: br && !r.flags.some((fl) => fl.values?.includes('is_bridge')), vague: !complete && !br && r.flags.some((fl) => fl.values?.includes('is_bridge')), lv, cutA: u <= 0.01 && q.cutA, cutB: v >= L - 0.01 && q.cutB, name: r.name });
         }
       }
     }
+    // a bridge the map marks a little short of the next one: a scrap of road between two decks is a deck
+    const tip = new Map<string, number>(), at = (r: Road, e: 0 | 1) => { const n = r.c.length - 2; return spot(r.c[e * n], r.c[e * n + 1]); }; for (const r of out) if (r.br && r.cls <= 4) for (const e of [0, 1] as const) tip.set(at(r, e), (tip.get(at(r, e)) ?? 0) + 1);
+    for (const r of out) if (!r.br && !r.rail && r.cls <= 2 && r.len < 90 && tip.has(at(r, 0)) && tip.has(at(r, 1))) r.br = true;
     return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
-  /** A deck's line and heights every 8 m or so: a gentle arch over the ground under it (the bake's profile). */
-  private profile(r: Road) {
-    if (r.prof) return r.prof; const m = Math.max(2, Math.ceil(r.len / 8) + 1), s = new Float64Array(m), p = new Float64Array(m * 2), z = new Float64Array(m), cap = Math.min(r.cls <= 2 ? 3.8 : 2.2, Math.max(0.8, r.len * 0.04));
-    for (let i = 0; i < m; i++) { s[i] = (r.len * i) / (m - 1); const [x, y] = pointAt(r.c, r.s, s[i]); p[2 * i] = x; p[2 * i + 1] = y; const h = this.g.height(x, y); z[i] = Math.max(h + 0.6, h + Math.sin((s[i] / Math.max(r.len, 1e-6)) * Math.PI) * cap); }
-    return (r.prof = { s, p, z });
+  /** The part of a deck inside a box, with its heights and how far along the way it starts. */
+  private within(d: Deck, box: Box): Deck[] { return clipLine(d.p, box).map(({ c, s0 }) => { const s = chain(c).map((v) => v + s0); return { p: c, s: s.map((v) => v + d.s[0]), z: s.map((v) => heightOn({ p: d.p, s: d.s.map((q) => q - d.s[0]), z: d.z }, v)) }; }); }
+  private spans = new Map<string, Promise<{ roads: Road[] } & ReturnType<typeof decks>>>();
+  /** The roads about one square kilometre and the decks of its bridges: asked for by its ground and again by its lamps. */
+  private crossings(tx: number, ty: number) {
+    const k = tx + '_' + ty; let p = this.spans.get(k);
+    if (!p) { p = this.roads(grow([tx * TILE, ty * TILE, tx * TILE + TILE, ty * TILE + TILE], 450), 14, true).then((roads) => ({ roads, ...decks(roads, this.g, grow([tx * TILE, ty * TILE, tx * TILE + TILE, ty * TILE + TILE], 80)) })); this.spans.set(k, p); p.catch(() => this.spans.delete(k)); if (this.spans.size > 6) this.spans.delete(this.spans.keys().next().value!); }
+    return p;
+  }
+  /** Columns under a deck: on land wherever they do not stand in a road, in the water near its banks. Farther out a high deck hangs from the towers the map draws. */
+  private piers(mesh: Mesh, r: Road, d: Deck, box: Box, under: ReturnType<typeof decks>['under']) {
+    const g = this.g, L = d.s[d.s.length - 1], hw = Math.max(0.7, r.w * 0.3), t = r.cls <= 2 || r.rail ? 1 : 0.6;
+    for (let k = 1, gap = 42; k * gap < L - 12; k++) {
+      const s = k * gap, [x, y] = pointAt(d.p, d.s, s); if (x < box[0] || x >= box[2] || y < box[1] || y >= box[3]) continue;
+      const wet = g.wet(x, y), foot = wet ? -2 : g.height(x, y) - 2, top = heightOn(d, s) - (r.cls < 6 ? 1.1 : 0.4); if (top - g.height(x, y) < 2.6) continue;
+      if (wet ? top > 25 && g.offshore(x, y) > 180 : under.near(x, y, 2.5)) continue;
+      const [x1, y1] = pointAt(d.p, d.s, Math.max(0, s - 2)), [x2, y2] = pointAt(d.p, d.s, s + 2), q = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / q, uy = (y2 - y1) / q, V: number[] = [], A: number[] = [], I: number[] = [];
+      for (const z of [foot, top]) for (const [a, b] of [[-t, -hw], [t, -hw], [t, hw], [-t, hw]]) { V.push(x + ux * a - uy * b, y + uy * a + ux * b, z, 0); A.push(MAT.deckside, 128, 0, 0); }
+      for (let a = 0; a < 4; a++) { const j = (a + 1) % 4; I.push(a, j, 4 + a, j, 4 + j, 4 + a); } mesh.add(V, A, I);
+    }
   }
 
   // ------------------------------------------------------------------ land and water
@@ -145,13 +169,9 @@ export class Builder {
   /** g: the ground of one square kilometre. */
   async ground(tx: number, ty: number): Promise<Out> {
     const x0 = tx * TILE, n0 = ty * TILE, box: Box = [x0, n0, x0 + TILE, n0 + TILE], g = this.g, H = g.height;
-    const [gt, roads] = await Promise.all([this.groundTiles(box, 13), this.roads(grow(box, 450), 14, true)]);
+    const [gt, { roads, deck, ramps, under }] = await Promise.all([this.groundTiles(box, 13), this.crossings(tx, ty)]);
     const { land, inl, pr } = this.landWater(box, gt), landA = areaOf(land);
-    const spans: { r: Road; a: number; b: number }[] = [];
-    for (const r of roads) {
-      if (!r.br) continue; const pf = this.profile(r), m = pf.s.length, k = Math.max(1, Math.round(r.len / 800)); let prev = 0;
-      for (let q = 1; q <= k; q++) { const b = Math.round(((m - 1) * q) / k); if (b > prev) { const mid = (prev + b) >> 1; if (Math.floor(pf.p[2 * mid] / TILE) === tx && Math.floor(pf.p[2 * mid + 1] / TILE) === ty) spans.push({ r, a: prev, b: b + 1 }); } prev = b; }
-    }
+    const spans = roads.filter((r) => r.br && boxesMeet(r.bb, box));
     if (landA <= 1 && areaOf(pr) <= 1 && areaOf(inl) < 1 && !spans.length) return { head: {}, s: {} };
     const base = new Mesh(), ov = new Mesh(), st = new Mesh(), wa = new Mesh();
     drape(base, land, x0, n0, TILE, 32, MAT.land, H); skirt(base, land, box, H, 7, MAT.seawall);
@@ -168,10 +188,20 @@ export class Builder {
     const runs = gt.flatMap((t) => t.run), far = grow(box, 40);
     for (const kind of ['taxiway', 'runway'] as const) for (const r of runs) if (r.kind === kind && boxesMeet(lineBox(r.c), far)) for (const p of clipLine(r.c, box)) { const c = densify(p.c, 24); if (kind === 'taxiway') ribbon(ov, c, r.w, MAT.taxiway, zs(c)); else ribbon(ov, c, Math.max(r.w, 30), MAT.runway, zs(c), 0, false, p.s0); }
     for (const r of roads) if (r.rail && !r.br && boxesMeet(r.bb, box)) for (const p of clipLine(r.c, box)) { const c = densify(p.c, 24); ribbon(ov, c, 3, MAT.rail, zs(c), r.rail === 'light_rail' || r.rail === 'tram' ? 1 : 0, false, p.s0); }
-    for (const { r, a, b } of spans) {
-      const pf = this.profile(r), p = pf.p.subarray(2 * a, 2 * b), z = pf.z.subarray(a, b), sw = !r.rail && r.cls >= 2 && r.cls <= 5, w = r.rail ? 3.6 : r.w, cl = r.rail ? 2 : r.cls;
-      ribbon(st, p, w + (sw ? 2.4 : 0.8), sw ? MAT.sidewalk : MAT.deckside, Array.from(z, (v) => v - 0.06), 0, false, 0, cl < 6 ? 1.2 : 0.5, cl < 6 ? MAT.deckside : null);
-      ribbon(st, p, w, r.mat, Array.from(z, (v) => v + 0.05), r.rail ? 0 : Math.min(r.n, 15), false, pf.s[a]);
+    for (const r of spans) {
+      const d = deck.get(r); if (!d) continue; const sw = !r.rail && r.cls >= 2 && r.cls <= 5, w = r.rail ? 3.6 : r.w, cl = r.rail ? 2 : r.cls;
+      for (const { p, z, s } of this.within(d, box)) {
+        ribbon(st, p, w + (sw ? 2.4 : 0.8), sw ? MAT.sidewalk : MAT.deckside, z.map((v) => v - 0.06), 0, false, 0, cl < 6 ? 1.2 : 0.5, cl < 6 ? MAT.deckside : null);
+        ribbon(st, p, w, r.mat, z.map((v) => v + 0.05), r.rail ? 0 : Math.min(r.n, 15), false, s[0]);
+      }
+      this.piers(st, r, d, box, under);
+    }
+    for (const { way, d, rise } of ramps) {
+      const r = way as Road, sw = !r.rail && r.cls >= 2 && r.cls <= 5 && !r.link, w = r.rail ? 3 : r.w;
+      for (const { p, z, s } of this.within(d, box)) {
+        ribbon(st, p, w + (sw ? 3.6 : 0.8), sw ? MAT.sidewalk : MAT.deckside, z.map((v) => v - 0.06), 0, false, 0, rise + 1);
+        ribbon(st, p, w, r.rail ? MAT.rail : r.mat, z.map((v) => v + 0.05), r.rail ? 0 : Math.min(r.n, 15), false, s[0]);
+      }
     }
     return { head: {}, s: { ...base.secs('b', x0 + 500, n0 + 500), ...ov.secs('o', x0 + 500, n0 + 500), ...st.secs('s', x0 + 500, n0 + 500), ...wa.secs('w', x0 + 500, n0 + 500) } };
   }
@@ -179,7 +209,7 @@ export class Builder {
   /** f: the ground of sixteen square kilometres, for the distance. */
   async far(tx: number, ty: number): Promise<Out> {
     const SZ = 4000, x0 = tx * SZ, n0 = ty * SZ, f = this.f, box: Box = [Math.max(x0, f.x0), Math.max(n0, f.n0), Math.min(x0 + SZ, f.x1), Math.min(n0 + SZ, f.n1)], H = this.g.height; if (box[2] <= box[0] || box[3] <= box[1]) return { head: {}, s: {} };
-    const [gt, roads] = await Promise.all([this.groundTiles(box, 12), this.roads(box, 12, false)]);
+    const [gt, roads] = await Promise.all([this.groundTiles(box, 12), this.roads(grow(box, REACH), 12, false)]), { deck } = decks(roads, this.g, box);
     const { land, inl } = this.landWater(box, gt, 6), main = roads.filter((r) => !r.rail && r.cls <= 4 && boxesMeet(r.bb, box));
     if (!land.length && !inl.length && !main.length) return { head: {}, s: {} };
     const base = new Mesh(), ov = new Mesh(), wa = new Mesh(), bx = [rectOf(box)];
@@ -187,9 +217,11 @@ export class Builder {
     drape(wa, inl.filter((r) => Math.abs(ringM2(r)) >= 3000), x0, n0, SZ, 32, MAT.water, this.g.level);
     const areas = gt.flatMap((t) => t.area.filter((a) => boxesMeet(a.bb, box))).map((a) => ({ a, o: AREA_ORDER.indexOf(a.c), m: areaOf(a.p) })).filter(({ a, m }) => (m > 4000 && !['parking', 'pitch', 'track', 'playground', 'pool'].includes(a.c)) || m > 15000 || !a.whole).sort((p, q) => p.o - q.o);
     for (const { a } of areas) drape(ov, meet(meet(unite(simplify(a.p, 8)), bx), land), x0, n0, SZ, 32, MAT[a.c], H, a.rnd);
-    const zs = (c: Line, up: number) => { const z = new Float64Array(c.length / 2); for (let i = 0; i < z.length; i++) z[i] = H(c[2 * i], c[2 * i + 1]) + up; return z; };
-    for (const r of main.sort((a, b) => b.cls - a.cls)) for (const p of clipLine(simplifyLine(r.c, 4), box)) { const c = densify(p.c, 125); ribbon(r.br ? base : ov, c, r.w + (r.cls < 4 ? 2.5 : 1), r.mat, zs(c, r.br ? 1.2 : 0), Math.min(r.n, 15), false); }
-    for (const r of roads) if (r.rail && r.len >= 40 && boxesMeet(r.bb, box)) for (const p of clipLine(simplifyLine(r.c, 4), box)) { const c = densify(p.c, 125); ribbon(r.br ? base : ov, c, 4, MAT.rail, zs(c, r.br ? 1.2 : 0), 0, false); }
+    const zs = (c: Line) => { const z = new Float64Array(c.length / 2); for (let i = 0; i < z.length; i++) z[i] = H(c[2 * i], c[2 * i + 1]); return z; };
+    // a bridge at the height it has close to, its line made plain only where that bends neither way
+    const spans = (r: Road, w: number, mat: number, info: number) => { const d = deck.get(r); if (d) for (const { p, z } of this.within(d, box)) { const c: number[] = [], h: number[] = []; for (let i = 0, last = -1e9, s = 0; i < z.length; i++) { if (i) s += Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]); if (s - last < 45 && i < z.length - 1) continue; last = s; c.push(p[2 * i], p[2 * i + 1]); h.push(z[i]); } ribbon(base, Float64Array.from(c), w, mat, h, info, false); } };
+    for (const r of main.sort((a, b) => b.cls - a.cls)) if (r.br) spans(r, r.w + (r.cls < 4 ? 2.5 : 1), r.mat, Math.min(r.n, 15)); else for (const p of clipLine(simplifyLine(r.c, 4), box)) { const c = densify(p.c, 125); ribbon(ov, c, r.w + (r.cls < 4 ? 2.5 : 1), r.mat, zs(c), Math.min(r.n, 15), false); }
+    for (const r of roads) if (r.rail && r.len >= 40 && boxesMeet(r.bb, box)) if (r.br) spans(r, 4, MAT.rail, 0); else for (const p of clipLine(simplifyLine(r.c, 4), box)) { const c = densify(p.c, 125); ribbon(ov, c, 4, MAT.rail, zs(c), 0, false); }
     return { head: {}, s: { ...base.secs('b', x0 + 2000, n0 + 2000), ...ov.secs('o', x0 + 2000, n0 + 2000), ...wa.secs('w', x0 + 2000, n0 + 2000) } };
   }
 
@@ -314,7 +346,7 @@ export class Builder {
   /** b, m and t of one square kilometre: buildings in full and in plain, trees and street lamps. They share their inputs, so they are made together. */
   async block(tx: number, ty: number): Promise<{ b: Out; m: Out; t: Out }> {
     const x0 = tx * TILE, n0 = ty * TILE, ox = x0 + 500, on = n0 + 500, box: Box = [x0, n0, x0 + TILE, n0 + TILE], g = this.g;
-    const [blds, gt, roads] = await Promise.all([this.buildings(box), this.groundTiles(box, 13), this.roads(grow(box, 30), 14, false)]);
+    const [blds, gt, { roads, deck }] = await Promise.all([this.buildings(box), this.groundTiles(box, 13), this.crossings(tx, ty)]);
     const B = new BMesh(ox, on), M = new BMesh(ox, on), names = new Map<string, number>(), info: number[] = [], foot: Paths = [];
     for (const b of blds) {
       if (b.area < 12) continue; for (const r of b.p) foot.push(r);
@@ -365,12 +397,12 @@ export class Builder {
     const tr = new Int16Array((pts.length / 3) * 4), c16 = (v: number) => Math.max(-32767, Math.min(32767, Math.round(v)));
     for (let i = 0; i < pts.length / 3; i++) { tr[4 * i] = c16((pts[3 * i] - 500) * 16); tr[4 * i + 1] = c16(g.height(pts[3 * i] + x0, pts[3 * i + 1] + n0) * 16); tr[4 * i + 2] = c16(-(pts[3 * i + 1] - 500) * 16); tr[4 * i + 3] = Math.max(20, Math.min(350, Math.round(pts[3 * i + 2] * 10))); }
     // ---- lamps: the ones the map holds, and more along the streets of a town, so that built-up places glow at night
-    const lamps: number[] = []; for (const t of gt) for (const [x, n] of t.lamp) if (x >= box[0] && x < box[2] && n >= box[1] && n < box[3]) lamps.push(x, n);
+    const lamps: number[] = []; for (const t of gt) for (const [x, n] of t.lamp) if (x >= box[0] && x < box[2] && n >= box[1] && n < box[3] && !g.wet(x, n)) lamps.push(x, n, g.height(x, n));
     for (const r of roads) {
       if (r.rail || r.cls > 5 || r.link || r.len < 15 || !boxesMeet(r.bb, box)) continue; const [mx, my] = pointAt(r.c, r.s, r.len / 2); if (!g.town(mx, my)) continue;
-      const step = r.cls <= 3 ? 44 : 56; for (let d = step * 0.5; d < r.len; d += step) { const [x, n] = pointAt(r.c, r.s, d); if (x >= box[0] && x < box[2] && n >= box[1] && n < box[3]) lamps.push(x, n); }
+      const on = deck.get(r), step = r.cls <= 3 ? 44 : 56; for (let d = step * 0.5; d < r.len; d += step) { const [x, n] = pointAt(r.c, r.s, d); if (x >= box[0] && x < box[2] && n >= box[1] && n < box[3]) lamps.push(x, n, on ? heightOn(on, d) : g.height(x, n)); }
     }
-    const nlamp = Math.min(1200, lamps.length / 2), la = new Int16Array(nlamp * 4); for (let i = 0; i < nlamp; i++) { la[4 * i] = c16((lamps[2 * i] - ox) * 16); la[4 * i + 1] = c16(g.height(lamps[2 * i], lamps[2 * i + 1]) * 16); la[4 * i + 2] = c16(-(lamps[2 * i + 1] - on) * 16); }
+    const nlamp = Math.min(1200, lamps.length / 3), la = new Int16Array(nlamp * 4); for (let i = 0; i < nlamp; i++) { la[4 * i] = c16((lamps[3 * i] - ox) * 16); la[4 * i + 1] = c16(lamps[3 * i + 2] * 16); la[4 * i + 2] = c16(-(lamps[3 * i + 1] - on) * 16); }
     const ts: Sections = {}; if (tr.length) ts.t = tr; if (la.length) ts.l = la;
     return { b: bOut, m: { head: {}, s: M.secs() }, t: { head: tr.length ? { ord: 1 } : {}, s: ts } };
   }

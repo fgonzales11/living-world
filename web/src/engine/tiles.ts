@@ -72,7 +72,11 @@ export class City {
       shore.uShore.value = st; shore.uShoreBox.value.set(x, z, w, hh);
       U.uNoSea.value = this.shoreData.some((v) => v > 0) ? 0 : 1;   // the field is the distance to land, so all zeros is a place with no sea: its east edge is land's, not open water
     } catch { /* sea still renders, without depth tint */ }
-    const sg = new THREE.PlaneGeometry(260000, 260000, 1, 1); sg.rotateX(-Math.PI / 2); { const a = sg.getAttribute('position'), q = new Float32Array(a.count * 4); for (let i = 0; i < a.count; i++) q.set([a.getX(i), a.getY(i), a.getZ(i), 0], i * 4); sg.setAttribute('pos4', new THREE.BufferAttribute(q, 4)); }
+    // The sea is a sheet 260 km wide. As two triangles its depth is out by metres near the view, where most of each lies behind the camera, and it
+    // cuts through low shores and piers; so it is laid in cells that are small about the view, which it follows (update), and grow outward.
+    const at: number[] = []; for (let v = 130000; v > 200; v /= 2) at.push(-v); at.push(...at.map((v) => -v).reverse()); const k = at.length, sg = new THREE.BufferGeometry(), sp: number[] = [], si: number[] = [];
+    for (const z of at) for (const x of at) sp.push(x, 0, z, 0); for (let j = 0; j + 1 < k; j++) for (let i = 0; i + 1 < k; i++) { const o = j * k + i; si.push(o, o + k, o + 1, o + 1, o + k, o + k + 1); }
+    sg.setAttribute('pos4', new THREE.BufferAttribute(new Float32Array(sp), 4)); sg.setIndex(si);
     this.sea = new THREE.Mesh(sg, this.mats.sea); this.sea.frustumCulled = false; this.sea.renderOrder = 9; /* after the land, so hidden water costs nothing */ this.group.add(this.sea);
   }
   /** The height a thing on wheels rides at: the ground's, or the deck's where it is on a great bridge. */
@@ -224,7 +228,7 @@ export class City {
     this.waterInView = water || this.seaInView(cam);
     this.pending = miss + this.ready.length; if (!this.loadedOnce && miss === 0 && this.frame > 5) this.loadedOnce = true;
     this.pump(); if (this.frame % 120 === 0) this.evict();
-    this.sea.position.set(0, U.uTide.value, 0);
+    this.sea.position.set(Math.round(focus.x / 500) * 500, U.uTide.value, Math.round(focus.z / 500) * 500);
     treeUniforms.uKeep.value = 1;
   }
   private evict() {
