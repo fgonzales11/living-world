@@ -47,7 +47,7 @@ export class App {
     void this.cities();
     this.feedEl.hidden = !this.feedOpen; live.onObs.push(() => this.renderFeed()); live.onEvents.push((a, snap) => { this.renderFeed(); if (!snap && this.notify) this.pushNotes(a); }); live.onState.push(() => this.renderStatus()); setInterval(() => { this.renderStatus(); this.renderFeed(); if (this.open === 'sources' || this.open === 'places') return; }, 15000); setInterval(() => this.renderMast(), 1000); clock.onChange.push(() => { this.renderMast(); this.renderBar(); if (this.open === 'time') this.renderTime(); }); live.onEnv.push(() => this.renderMast());
     en.rig.onFollowLost = () => this.refreshPanel(true); addEventListener('keydown', (e) => this.key(e)); let idle: any; const wake = () => { document.body.classList.remove('idle'); clearTimeout(idle); if (this.ambient) idle = setTimeout(() => document.body.classList.add('idle'), 3500); }; addEventListener('pointermove', wake); addEventListener('keydown', wake); addEventListener('pointerdown', wake);
-    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && this.ambient) this.setAmbient(false); }); en.rig.onUser = () => { if (this.ambient) this.cineHold = performance.now() + 25000; this.tourDue = Math.max(this.tourDue, performance.now() + 15000); }; this.renderMast(); this.renderBar(); this.renderStatus();
+    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && this.ambient) this.setAmbient(false); }); en.rig.onUser = () => { this.touched++; if (this.ambient) this.cineHold = performance.now() + 25000; this.tourDue = Math.max(this.tourDue, performance.now() + 15000); }; this.renderMast(); this.renderBar(); this.renderStatus();
   }
   private cineHold = 0; private opts: DisplayOptions;
   /** the window a camera opens in, in place of the panel */
@@ -241,7 +241,7 @@ export class App {
   }
   private tourAuto = true;
   /** When a paced tour moves on, what it has selected, and whether it is still looking for a plane to follow. */
-  private tourDue = Infinity; private tourSel: Sel | null = null; private tourSeek = false;
+  /** counts the visitor's own moves of the camera */ private touched = 0; private tourDue = Infinity; private tourSel: Sel | null = null; private tourSeek = false;
   /** What there is to know about a stop, in the panel. */
   private tourCard(t: Tour, i: number, s: TourStop) {
     const T = this.hooks.tours!, after = t.stops[i + 1];
@@ -250,9 +250,9 @@ export class App {
   /** The tour's plane: the camera flies to where it will be, then keeps with it, and the panel tells its route and height. False when none is over the map. */
   private tourPlane() {
     const p = pickPlane(this.fleet.tracks.values(), toX(CITY.bounds.east)), rig = this.en.rig; if (!p) return false;
-    const id = p.e.id, T = 3.5; this.tourSeek = false; this.select({ t: 'entity', id }); const mine = (this.tourSel = this.sel);
+    const id = p.e.id, T = 3.5; this.tourSeek = false; this.select({ t: 'entity', id }); const mine = (this.tourSel = this.sel), touched = this.touched;
     rig.flyTo({ x: p.x + p.vx * T, z: p.z + p.vz * T, dist: 800, tilt: 20, az: p.hd + 35 }, T);
-    setTimeout(() => { if (this.tourSel === mine && this.sel === mine) { rig.startFollow(() => this.fleet.pos(id)); this.refreshPanel(true); } }, T * 1000 + 50);
+    setTimeout(() => { if (this.tourSel === mine && this.sel === mine && this.touched === touched) { rig.startFollow(() => this.fleet.pos(id)); this.refreshPanel(true); } }, T * 1000 + 50);
     return true;
   }
   private tourTick(now: number) {
