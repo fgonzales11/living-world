@@ -21,7 +21,7 @@ function helmet() {
 
 export function makeRider() {
   let lid, curls;
-  const body = makeWalker({ pack: false, colors: { jacket: '#d4552a', seam: '#f0dfbd', trousers: '#a79d8a', skin: '#7d4e35', hair: '#c9ccd4', shoe: '#1f7f86', strap: '#efe6d2' },
+  const body = makeWalker({ pack: false, colors: { jacket: '#d4552a', seam: '#f0dfbd', trousers: '#a79d8a', skin: '#7d4e35', hair: '#c9ccd4', eye: '#1c1512', shoe: '#1f7f86', strap: '#efe6d2' },
     dress({ add, ball, mat, chest, head, legs, arms, materials }) {
       const scarf = mat('#1f8a90', 0.9), band = glow(AMBER, 1.1);
       for (const [y, r] of [[0.03, 0.176], [0.14, 0.178], [0.25, 0.188], [0.35, 0.188]]) add(chest, new THREE.TorusGeometry(r, 0.03, 8, 28), materials.jacket, 0, y, 0, 1.08, 0.74, 1, Math.PI / 2);   // the quilting

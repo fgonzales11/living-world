@@ -7,7 +7,7 @@ const RAIN_JACKET = { jacket: '#d9632f', seam: '#a84a22', trousers: '#2f3a47', s
 export function makeWalker({ colors = {}, pack = true, dress = null } = {}) {
   const K = { ...RAIN_JACKET, ...colors };
   const group = new THREE.Group(), mat = (color, roughness = 0.8) => new THREE.MeshStandardMaterial({ color, roughness });
-  const jacket = mat(K.jacket, 0.62), seam = mat(K.seam, 0.7), trousers = mat(K.trousers, 0.88), skin = mat(K.skin, 0.7), hair = mat(K.hair, 0.92), shoe = mat(K.shoe, 0.7), bag = mat(K.bag, 0.86), strap = mat(K.strap, 0.8);
+  const jacket = mat(K.jacket, 0.62), seam = mat(K.seam, 0.7), trousers = mat(K.trousers, 0.88), skin = mat(K.skin, 0.7), hair = mat(K.hair, 0.92), eye = K.eye ? mat(K.eye, 0.4) : hair, shoe = mat(K.shoe, 0.7), bag = mat(K.bag, 0.86), strap = mat(K.strap, 0.8);
   const add = (parent, geometry, material, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, rx = 0) => { const m = new THREE.Mesh(geometry, material); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.x = rx; m.castShadow = true; parent.add(m); return m; };
   const joint = (parent, x, y, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
   const limb = (r0, r1, len) => { const g = new THREE.CylinderGeometry(r0, r1, len, 12); g.translate(0, -len / 2, 0); return g; }, ball = (r) => new THREE.SphereGeometry(r, 16, 12);
@@ -25,7 +25,7 @@ export function makeWalker({ colors = {}, pack = true, dress = null } = {}) {
   add(chest, new THREE.CylinderGeometry(0.05, 0.056, 0.12, 10), skin, 0, 0.53, 0);
   const head = joint(chest, 0, 0.66, 0.012);
   add(head, ball(0.108), skin, 0, 0.012, 0, 0.88, 1.12, 0.98); add(head, new THREE.SphereGeometry(0.117, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), hair, 0, 0.026, -0.014, 0.93, 1.08, 1, -0.42);
-  add(head, new THREE.ConeGeometry(0.016, 0.034, 6), skin, 0, -0.004, 0.112, 1, 1, 1, 0.9); for (const s of [-1, 1]) { add(head, ball(0.02), skin, s * 0.096, 0, -0.005, 0.5, 1.1, 0.8); add(head, ball(0.0085), hair, s * 0.036, 0.018, 0.1); }
+  add(head, new THREE.ConeGeometry(0.016, 0.034, 6), skin, 0, -0.004, 0.112, 1, 1, 1, 0.9); for (const s of [-1, 1]) { add(head, ball(0.02), skin, s * 0.096, 0, -0.005, 0.5, 1.1, 0.8); add(head, ball(0.0085), eye, s * 0.036, 0.018, 0.1); }
 
   const legs = [-1, 1].map(s => { const hip = joint(hips, s * 0.082, -0.02); add(hip, limb(0.083, 0.06, 0.43), trousers); const knee = joint(hip, 0, -0.42); add(knee, ball(0.06), trousers); add(knee, limb(0.059, 0.05, 0.38), trousers);
     const foot = joint(knee, 0, -0.4); add(foot, new THREE.CapsuleGeometry(0.043, 0.15, 4, 10), shoe, 0, -0.012, 0.052, 1.05, 1, 1, Math.PI / 2); add(foot, new THREE.BoxGeometry(0.086, 0.018, 0.235), strap, 0, -0.051, 0.052); return { hip, knee, foot, s }; });
