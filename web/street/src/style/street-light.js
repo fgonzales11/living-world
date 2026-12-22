@@ -6,13 +6,13 @@ import * as THREE from 'three';
 
 // Linear light, in metres. Rasterise once for a town, so that adding a street
 // lamp never adds another render pass or a shadow map.
-export function streetLight(ground, lots, heads, size, night, surface) {
+export function* streetLight(ground, lots, heads, size, night, surface) {
   const canvas=document.createElement('canvas');
   const n=Math.min(2048,Math.ceil(size*4));
   canvas.width=canvas.height=n;
   const ctx=canvas.getContext('2d');
   ctx.fillStyle='#000';ctx.fillRect(0,0,n,n);
-  ctx.translate(n/2,n/2);ctx.scale(n/size,n/size);
+  yield 'streetLight'; ctx.translate(n/2,n/2);ctx.scale(n/size,n/size);
   ctx.globalCompositeOperation='lighter';
   function pool(x,z,r,s,angle,colour,power){
     ctx.save();ctx.translate(x,z);ctx.rotate(angle);ctx.scale(r,s);
@@ -35,7 +35,9 @@ export function streetLight(ground, lots, heads, size, night, surface) {
     const c=Math.cos(rot),s=Math.sin(rot);
     for(const k of [-.9,.9])pool(x+6.7*c+k*s,z-6.7*s+k*c,4.5,1.32,-rot,'255,237,197',night?.74:.38);
   }
+  yield 'streetLight'; let lit=0;
   for(const lot of lots){
+    if(++lit%6===0)yield 'door light';
     const {front:f,seed,approach}=lot;
     if(!f)continue;
     const kind=lot.use||lot.kind;

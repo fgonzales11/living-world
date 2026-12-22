@@ -1,3 +1,4 @@
+import { finish } from './steps.js';
 import { prepareRegion } from './regional.js';
 import { matchBuildings } from './mapped-buildings.js';
 // Makes a "scene spec v2" from raw map data and a preset.
@@ -288,7 +289,7 @@ function buildBuildings(raw, preset, roads, zones) {
       if (!context && urban(cx, cz)) context = 'urban-block';
       if (context) kind = f.area > 160 && preset.kinds.office ? 'office' : 'shop';
     }
-    const spec = preset.kinds[kind], seed = hash2(cx, cz);
+    const spec = preset.kinds[kind], seed = b.seed || hash2(cx, cz);
     const floor = spec.floor, ground = spec.ground ?? floor;
     let levels, height;
     if (b.height != null) {
@@ -410,14 +411,16 @@ function tidyRoads(all) {
   });
 }
 
-export function buildScene(raw, preset, options={}) {
+export const buildScene = (...map) => finish(sceneSteps(...map));
+export function* sceneSteps(raw, preset, options={}) {
   if (raw.regional || options.commercial) raw=prepareRegion(raw,{plateau:true,aerial:true,points:true,...options});
   const { roads, viaducts } = arrangeRails(tidyRoads(buildRoads(raw, preset)));
+  yield 'scene roads';
   // where railway lines go underground: the ends of the tunnelled stretches (a track that stops at one of these has not reached the end of the line)
   const railPortals = (raw.rails || []).filter(r => (r.brunnel === 'tunnel' || r.layer < 0) && r.points.length >= 2).flatMap(r => [r.points[0], r.points[r.points.length - 1]]);
   const passages = raw.roads.filter(r => r.brunnel === 'tunnel' && r.points.length >= 2).map(r => ({ points: r.points, width: 4, kind: 'passage' }));   // ways the map marks as passing under or through something: not laid as roads, but a gatehouse is known by one
   const { water, streams } = buildWater(raw, preset, roads);
-  const { areas, zones } = buildAreas(raw, preset);
+  yield 'scene water'; const { areas, zones } = buildAreas(raw, preset);
   // The ground a landmark stands on. A temple hall, a gate, a pagoda or a great public building does not rise out of grass and bare earth: it
   // stands on a paved court, with a paved approach running out before its front. These are added as paved ground (the map rarely draws them).
   for (const m of listLandmarks()) { const apron = { 'temple-hall': [10, 8, 30], 'temple-gate': [7, 12, 12], pagoda: [8, 8, 8], 'tiered-pavilion': [3, 3, 3], 'stone-palace': [40, 14, 60] }[m.kind]; if (!apron) continue;
@@ -433,9 +436,9 @@ export function buildScene(raw, preset, options={}) {
     areas.push({ kind: 'plaza', finish: 'gravel', rings: rect(-W, W, -D - apron[1], D + apron[2]) });
     const hw = (m.width || 12) / 2 + 3.2; areas.push({ kind: 'plaza', rings: rect(-hw, hw, -D - 3.2, D + 3.2) });
     if (m.kind === 'temple-hall') areas.push({ kind: 'plaza', rings: rect(-3.6, 3.6, D + 3, D + apron[2] + 40) }); else if (m.kind === 'temple-gate') areas.push({ kind: 'plaza', rings: rect(-2.8, 2.8, -D - apron[1], D + apron[2]) }); }
-  const trackHalls = [], buildings = clearTracks(buildBuildings(raw, preset, roads, zones), roads, viaducts, trackHalls);
-  fitRoads(roads, buildings, raw.size);
-  return { passages, osm: raw.osm || null, ...(raw.region ? { region: raw.region } : {}),
+  yield 'scene areas'; const trackHalls = [], buildings = clearTracks(buildBuildings(raw, preset, roads, zones), roads, viaducts, trackHalls);
+  yield 'scene buildings'; fitRoads(roads, buildings, raw.size); yield 'scene fit';
+  return { passages, ...(raw.origin ? { origin: raw.origin } : {}), osm: raw.osm || null, ...(raw.region ? { region: raw.region } : {}),
     format: SCENE_FORMAT,
     name: raw.name, center: raw.center, size: raw.size, credits: raw.credits, preset: preset.name,
     ...(raw.fringe?{fringe:raw.fringe}:{}),

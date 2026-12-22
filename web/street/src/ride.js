@@ -2,12 +2,12 @@
 export const RIDE = { top: 14, boost: 20, reverse: 2.6, push: 8, brake: 15, roll: 1.6, radius: 3.1, grip: 8.5, spin: 1.9, lean: 0.62 };
 export const makeRide = (heading = 0) => ({ v: 0, heading, steer: 0, lean: 0 });
 
-/** input: { throttle: -1..1, steer: -1 left .. 1 right, boost, stop }. free(x, z): whether the machine can stand there. Returns the new place, and whether it struck something. */
+/** input: { throttle: -1..1, steer: -1 left .. 1 right, boost, stop, limit: no faster than this under power }. free(x, z): whether the machine can stand there. Returns the new place, and whether it struck something. */
 export function stepRide(ride, input, dt, at, free) {
-  const c = RIDE, { throttle = 0, steer = 0, boost = false, stop = false } = input; let v = ride.v;
+  const c = RIDE, { throttle = 0, steer = 0, boost = false, stop = false, limit = Infinity } = input; let v = ride.v;
   const slow = (a) => { v = Math.sign(v) * Math.max(0, Math.abs(v) - a * dt); };
   if (stop) slow(c.brake * 1.2);
-  else if (throttle > 0) { if (v < 0) slow(c.brake); else { const top = boost ? c.boost : c.top; if (v > top) slow(c.roll * 2); else v = Math.min(top, v + c.push * (1.15 - v / top) * throttle * dt); } }
+  else if (throttle > 0) { if (v < 0) slow(c.brake); else { const top = Math.min(boost ? c.boost : c.top, limit); if (v > top) slow(limit < c.top ? c.push : c.roll * 2); else v = Math.min(top, v + c.push * (1.15 - v / top) * throttle * dt); } }
   else if (throttle < 0) { if (v > 0.2) slow(c.brake); else v = Math.max(-c.reverse, v - 4 * dt); }
   else slow(c.roll);
   ride.steer += (steer - ride.steer) * (1 - Math.exp(-dt * 7));

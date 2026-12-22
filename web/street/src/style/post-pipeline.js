@@ -334,6 +334,7 @@ export function createPostPipeline(renderer, { code = false } = {}) {
     setWeather(weather, finish) { base = { ...(WEATHER_LOOK[weather] || WEATHER_LOOK.sunny), ...(FINISH_LOOK[finish]?.[weather] || {}), ...(writing ? CODE_GRADE : {}) }; },
     /** Where the character is, the seconds that have gone by and the way the streets and the nearest one run, for the 'code' style. */
     setCode(...where) { writing?.place(...where); },
+    shiftCode(by) { writing?.shift(by); },
     /** v8.18: depth of field. {distance, range, strength}: what is `distance` metres from the camera is sharp, and things blur over `range` metres either side, up to `strength` pixels (at 1080 lines). null turns it off. */
     setToon(amount) { final.uniforms.toon.value = amount; },
     // Outline strength 0..1: sets both how dark and how wide the ink lines are (width is in CSS pixels, so it looks the same on high-density screens).

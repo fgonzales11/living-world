@@ -259,7 +259,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
     if (kind === 'water') raw.water.push({ rings: rings.map(round), class: q.subtype === 'ocean' ? 'ocean' : q.class ?? 'water', brunnel: '' });
     else if (kind === 'land') raw.areas.push({ rings: rings.map(round), class: q.class === 'pier' ? 'pier' : LAND[q.class] ?? 'plaza', subclass: q.class ?? '', layer: q.class === 'pier' ? 'transportation' : 'land' });
     else {
-      const floors = num(q.num_floors), hgt = num(q.height), b: any = { rings: fix(rings), height: hgt && hgt > 1.5 && hgt < 1000 ? hgt : null, minHeight: num(q.min_height) ?? 0, record: record(q, floors) };
+      const floors = num(q.num_floors), hgt = num(q.height), b: any = { rings: fix(rings), height: hgt && hgt > 1.5 && hgt < 1000 ? hgt : null, minHeight: num(q.min_height) ?? 0, record: record(q, floors) }; if (q.id) b.seed = seedOf(String(q.id));
       if (kind === 'part') { const l = parts.get(q.building_id) ?? []; l.push(b); parts.set(q.building_id, l); } else { b.id = q.id; b.has = q.has_parts === true || q.has_parts === 'true'; wholes.push(b); }
     }
   }
@@ -296,6 +296,8 @@ function record(q: Props, floors: number | null) {
   if (Object.keys(style).length) out.style = style; if (FABRIC.has(q.facade_material)) out.fabric = q.facade_material;
   return Object.keys(out).length > 1 ? out : undefined;
 }
+/** A number of a building's own, so that it is given the same floors, windows and colours in whichever square it is built. */
+const seedOf = (id: string) => { let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619); h ^= h >>> 15; h = Math.imul(h, 2246822507); return (h ^ (h >>> 13)) >>> 0 || 1; };
 /** Points every so many metres along a line. */
 function along(l: Pt[], step: number): Pt[] {
   const out: Pt[] = []; let left = 0;

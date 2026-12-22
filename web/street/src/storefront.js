@@ -193,8 +193,8 @@ export function retailLight(cells,room,edge,left,right,depth,floor,ceiling){
   };
 }
 
-export function litFurnishings(cells){
-  const meshes=cells.meshes();
+export function* litFurnishings(cells){
+  const meshes=yield* cells.meshSteps();
   if(!meshes.length)return meshes;
   const mat=meshes[0].material;
   mat.roughness=.63;

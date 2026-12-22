@@ -10,4 +10,9 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
 - **Someone to walk as.** `src/walker.js` (new) in place of the capsule.
 - **The `code` style** (`HAKONIWA_START.style: 'code'`), for the Matrix basemap. `src/style/code-look.js`, `src/code-signs.js`, `src/rider.js` and `src/ride.js` (new); used in `play` and
   `style/post-pipeline`; `src/walker.js` can be dressed and can sit; `src/world.js` hands out its `lots`. Without it nothing changes.
+- **The next town is built without stopping this one.** The heavy builders (`spec`, `surface`, `buildings`, `ground`, `scatter`, `mesh`, `world`, `style/street-light`,
+  `style/wall-visibility`) are generators that stop often; the old functions run them straight through (`src/steps.js`, new). `hakoniwa.prepare(raw, shift)` runs them between the frames,
+  sends the result to the graphics card, and `enter` then only swaps. `src/ground-update.js` paints ahead at speed. With `raw.origin`, lamps, poles and trees are counted from a point
+  common to neighbouring squares (`walkEven`, `chances` in `src/geo.js`), and a building's `seed` may come with the map.
+- **Roads meet smoothly on hills.** `src/surface.js`: a road may be as steep as the land it lies on, and `easeJunctions` brings the paving round every meeting into one surface.
 - **three.js 0.187.** The paint shader's `vColor` is a `vec4`, and shadows use `PCFShadowMap`.

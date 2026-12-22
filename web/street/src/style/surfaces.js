@@ -60,7 +60,7 @@ export function scannedSurface(material, wall, roadMask, cladding = 0) {
     active = enabled;
     material.needsUpdate = true;
   });
-  material.customProgramCacheKey = () => key() + (active ? '-scan' : '');
+  material.customProgramCacheKey = () => key() + (active ? '-scan' : '') + (material.userData.roadAlpha ? '-road' : '');
   material.onBeforeCompile = (shader, renderer) => {
     base(shader, renderer);
     if (!active) return;
@@ -68,6 +68,8 @@ export function scannedSurface(material, wall, roadMask, cladding = 0) {
     shader.uniforms.cladding = { value: cladding };
     if (!wall) {
       Object.assign(shader.uniforms, roadMask());
+      if (material.userData.roadAlpha) shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+        if(texture2D(roadClass,vGroundXZ/townSpan+.5).r>.5) gl_FragColor.a=${material.userData.roadAlpha.toFixed(2)};`);   // (the 'code' style's last pass knows the carriageway by this)
       shader.fragmentShader = '#define STREET_MATERIAL\nuniform sampler2D roadClass; uniform float townSpan; uniform vec4 courtBasis;\n' + shader.fragmentShader;
     } else {
       // A blind sits behind the pane. Its height and colour stay fixed as the viewpoint moves.

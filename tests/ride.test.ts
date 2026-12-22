@@ -6,7 +6,13 @@ import { RIDE, makeRide, stepRide } from '../web/street/src/ride.js';
 import { streetAt, streetGrain } from '../web/street/src/style/code-look.js';
 // @ts-expect-error plain JavaScript
 import { signPlaces } from '../web/street/src/code-signs.js';
-import { nextTown, readStart } from '../web/src/street/walk.ts';
+// @ts-expect-error plain JavaScript
+import { easeJunctions } from '../web/street/src/surface.js';
+// @ts-expect-error plain JavaScript
+import { finish, flatNormals } from '../web/street/src/steps.js';
+// @ts-expect-error plain JavaScript
+import { chances, walkEven } from '../web/street/src/geo.js';
+import { easeOff, nextTown, readStart } from '../web/src/street/walk.ts';
 
 const go = (ride: any, input: object, seconds: number, at = { x: 0, z: 0 }, free: (x: number, z: number) => boolean = () => true) => { let hit = false; for (let t = 0; t < seconds; t += 1 / 60) { const r = stepRide(ride, input, 1 / 60, at, free); at = { x: r.x, z: r.z }; hit ||= r.struck; } return { ...at, hit }; };
 
@@ -29,6 +35,10 @@ describe('the motorcycle of the Matrix streets', () => {
   it('glances off a wall it meets at a small angle', () => {
     const r = makeRide(0.2), at = go(r, { throttle: 1 }, 6, undefined, (x) => x < 4); expect(at.hit).toBe(false); expect(at.z).toBeGreaterThan(40); expect(at.x).toBeLessThan(4);
   });
+  it('eases off to a lower limit without braking hard, and picks up again after it', () => {
+    const r = makeRide(0); go(r, { throttle: 1 }, 8); const before = r.v; go(r, { throttle: 1, limit: 8 }, 1 / 60); expect(before - r.v).toBeLessThan(0.3);
+    go(r, { throttle: 1, limit: 8 }, 6); expect(r.v).toBeCloseTo(8, 0); go(r, { throttle: 1 }, 8); expect(r.v).toBeCloseTo(RIDE.top, 0);
+  });
 });
 
 describe('the look', () => {
@@ -50,5 +60,39 @@ describe('entering from the map', () => {
     for (const b of ['', '&basemap=holo', '&basemap=natural']) expect(readStart('?at=1,2&hour=9&weather=snow' + b)).toMatchObject({ matrix: false, hour: 9, weather: 'snow' });
     expect(readFileSync('web/src/ui/enter.ts', 'utf8')).toContain("engine.basemap === 'matrix'");
   });
-  it('fetches the next square sooner for a motorcycle', () => { expect(nextTown(140, 0, 250)).toBe('stay'); expect(nextTown(140, 0, 250, true)).toBe('fetch'); expect(nextTown(240, 0, 250, true)).toBe('cross'); });
+  it('asks for the next square early enough to ride on without a stop', () => {
+    const v = 20, takes = 9; let x = 0; while (!nextTown(x, 0, [v, 0], 250, takes, true)) x += 1; expect((250 - x) / v).toBeGreaterThan(takes);
+    expect(nextTown(0, 0, [0, 0], 250, takes, true)).toBeNull();
+  });
+  it('eases off, and never stops, while the streets ahead are not ready', () => { expect(easeOff(200)).toBe(Infinity); expect(easeOff(80)).toBeLessThan(20); expect(easeOff(0)).toBe(7); });
+});
+
+describe('roads on a hill', () => {
+  // two level roads crossing on a slope, one a metre above the other
+  const n = 61, step = 2, half = 60, paved = new Uint8Array(n * n), heights = new Float32Array(n * n);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const i = r * n + c, across = Math.abs(r - 30) <= 3, along = Math.abs(c - 30) <= 3; paved[i] = across || along ? 1 : 0; heights[i] = across ? 0 : along ? 1 + Math.abs(r - 30) * 0.2 : 3; }
+  const steepest = (h: Float32Array) => { let m = 0; for (let r = 20; r <= 40; r++) for (let c = 28; c <= 32; c++) m = Math.max(m, Math.abs(h[r * n + c] - h[(r + 1) * n + c])); return m; };
+  it('meet without a step, and stay as they were away from the meeting', () => {
+    const was = heights.slice(), now = heights.slice(); finish(easeJunctions(now, n, step, half, paved, [[0, 0, 7]]));
+    expect(steepest(was)).toBeGreaterThan(1.5); expect(steepest(now)).toBeLessThan(steepest(was) * 0.4); expect(now[2 * n + 30]).toBe(was[2 * n + 30]); expect(now[30 * n + 2]).toBe(was[30 * n + 2]);
+    const none = heights.slice(); finish(easeJunctions(none, n, step, half, paved, [])); expect(none).toEqual(heights);
+  });
+});
+
+describe('building in steps', () => {
+  it('gives the same town as building it at once', () => {
+    function* job() { let sum = 0; for (let i = 1; i < 5; i++) { sum += i; yield; } return sum; } expect(finish(job())).toBe(10);
+    expect([...finish(flatNormals([0, 0, 0, 0, 0, 1, 1, 0, 0]))]).toEqual([0, 1, 0, 0, 1, 0, 0, 1, 0]);
+  });
+});
+
+describe('streets shared by two squares', () => {
+  it('have their lamps and trees in the same places in both', () => {
+    const line = [[-150, 20], [150, 60]], move = [-90, 12], len = Math.hypot(300, 40), d = [300 / len, 40 / len];
+    // the same street from the next square: another middle, and cut off elsewhere
+    const other = [[-150 + d[0] * 37, 20 + d[1] * 37], [150 + d[0] * 60, 60 + d[1] * 60]].map(([x, z]) => [x + move[0], z + move[1]]);
+    const a = walkEven(line, 25, [0, 0]).map(([x, z, , , , n]: number[]) => [x, z, n]), b = walkEven(other, 25, [-move[0], -move[1]]).map(([x, z, , , , n]: number[]) => [x - move[0], z - move[1], n]);
+    let shared = 0; for (const p of b) { const q = a.find((o: number[]) => o[2] === p[2]); if (q) { shared++; expect(Math.hypot(p[0] - q[0], p[1] - q[1])).toBeLessThan(0.01); } } expect(shared).toBeGreaterThan(8);
+    expect(chances([0, 0])(30, 40)()).toBe(chances([-90, 12])(120, 28)());
+  });
 });

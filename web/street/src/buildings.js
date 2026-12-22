@@ -1,3 +1,4 @@
+import { finish } from './steps.js';
 import {facesStreet,serviceTrim} from './street-front.js';
 import {chilledCase} from './chilled-case.js';
 import {paneLight} from './style/pane-light.js';
@@ -29,7 +30,7 @@ import './landmarks/bridge.js';
 import { JAPAN } from './landmarks/japan.js';
 registerLandmarks(JAPAN);
 import { ringArea, centroid, orientedBox, pointInRing, pointInPolygon, distToSegment, rng, hash2 } from './geo.js';
-import { Batch, FineBatch, CellQuads, addRoomDepth, cityBlocks } from './mesh.js';
+import { Batch, FineBatch, CellQuads, addRoomDepth, cityBlockSteps } from './mesh.js';
 import { FACES } from './trades.js';
 import { mappedTrade, trades, oldTrades, officeTrades, words as localWords } from './dress.js';
 import { facadeTexture, roofTexture, signTexture, awningTexture, norenTexture, acUnitTexture, standBoardTexture, windowAtlasTexture, shopAtlasTexture, shade, HOUSE_WINDOWS, castleStoneTexture, brickTexture, ashlarTexture, patinaTexture, plasterTexture, grimeTexture, goldLeafTexture, timberTexture, lanternTexture, paintTexture, dragonTexture, tabletTexture, ruinTexture, mirrorGlassTexture, castConcreteTexture } from './textures.js';
@@ -106,7 +107,7 @@ function addRooms(material, facade, finish) {
 
 // Walls that share one picture become one mesh, whatever their colours: the wall colour is written on each vertex and the shader mixes it into the
 // picture. (They were one mesh per colour: several hundred extra orders to the graphics card every frame in a dense town.)
-function mergeFacades(meshes) {
+function* mergeFacades(meshes) {
   const groups = new Map(), out = [];
   for (const m of meshes) { if (m.material.name?.startsWith('f|') && m.material.map) { const k = m.material.map.uuid; (groups.get(k) || groups.set(k, []).get(k)).push(m); } else out.push(m); }
   for (const list of groups.values()) {
@@ -116,7 +117,7 @@ function mergeFacades(meshes) {
       pos.set(g.getAttribute('position').array, at * 3); nor.set(g.getAttribute('normal').array, at * 3); uv.set(g.getAttribute('uv').array, at * 2);
       if (g.getAttribute('color')) col.set(g.getAttribute('color').array, at * 3);
       for (let i = 0; i < c; i++) { tint[(at + i) * 3] = t[0]; tint[(at + i) * 3 + 1] = t[1]; tint[(at + i) * 3 + 2] = t[2]; }
-      at += c; g.dispose(); }
+      at += c; g.dispose(); yield 'facades'; }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('tint', new THREE.BufferAttribute(tint, 3));
     const first = list[0], mat = first.material; if (col) { g.setAttribute('color', new THREE.BufferAttribute(col, 3)); mat.vertexColors = true; mat.needsUpdate = true; }
@@ -226,7 +227,8 @@ const FRONT_WINDOWS = {
 const OFFICE_RECTS = { ribbon: [[0.03, 0.97, 0.25, 0.7]], punched: [[0.1, 0.43, 0.24, 0.7], [0.57, 0.9, 0.24, 0.7]], piers: [[0.07, 0.29, 0.12, 0.88], [0.38, 0.61, 0.12, 0.88], [0.69, 0.92, 0.12, 0.88]], curtain: [[0.02, 0.48, 0.02, 0.75], [0.52, 0.98, 0.02, 0.75]], deep: [[0.09, 0.48, 0.18, 0.77], [0.5, 0.91, 0.18, 0.77]] };   // where the glass is in an office bay, by kind of front (fractions of the bay)
 const DOOR_CANOPY = { house: 0.9, apartment: 0.93, public: 0.9, office: 0.95, tower: 0.95 };   // Height of the entrance canopy (as a fraction of the ground-floor height)
 
-export function buildBuildings(scene, preset, surface, info=buildingInfo(scene)) {
+export const buildBuildings = (...town) => finish(buildingSteps(...town));
+export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene)) {
   const batch = new Batch(), fine = new FineBatch(batch,preset.architecturalDetail?{cell:32}:{}), vending = [], roofTowers = [], torii = [], planters = [], bikes = [], lots = [], random0 = rng(scene.buildings.length + 11);
   const floors=shopFloors(), away = !!localWords();   // outside Japan: no washing or quilts over the street, no outdoor units on the pavement, few balconies
   const shopRooms = new CellQuads({ range: 170 });
@@ -363,7 +365,7 @@ export function buildBuildings(scene, preset, surface, info=buildingInfo(scene))
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
       for (let x = x0 + 3; x < x1; x += 13) for (let z = z0 + 3; z < z1; z += 13) { if (!inRing(x, z, ring) || railPts.some(p => Math.abs(p[0] - x) < 3.6 && Math.abs(p[1] - z) < 3.6 && Math.hypot(p[0] - x, p[1] - z) < 3.6)) continue;
         const y = surface.heightAt(x, z), up = tall ? deck : top - 0.55; batch.box('c|#a9acae', x, (y + up) / 2, z, 1, 0, 0.32, (up - y) / 2, 0.32); surface.solids.as('pillar').circle(x, z, 0.45, up - y, y); } } }
-  scene.buildings.forEach((b, index) => {
+  const raise = (b, index) => {
     const hall=surface.courtBuildings?.get(b)?.hall;
     const style = b.style || {};
     if (style.hide || inTower.has(index)) return;
@@ -2351,16 +2353,17 @@ export function buildBuildings(scene, preset, surface, info=buildingInfo(scene))
           if (rnd() < 0.7) { B('c|#5f8fb8', t + 0.42, 0.3, 0, 0.19, 0.4, 0.19); B('c|#4a769c', t + 0.42, 0.3, 0.8, 0.2, 0.025, 0.2); }
           const q = P(t, 0.3, 0); surface.solids.as('other').segment(q[0] - e.dx * 0.4, q[2] - e.dz * 0.4, q[0] + e.dx * 0.6, q[2] + e.dz * 0.6, 0.25, 0.9); } }
     });
-  });
+  };
+  for (let i = 0; i < scene.buildings.length; i++) { raise(scene.buildings[i], i); yield 'building'; }
 
   if(detail){
-    planApproaches(scene,surface,lots);
+    planApproaches(scene,surface,lots); yield 'approaches';
     stats.deliveries=dressApproaches(scene,surface,lots,fine,claimed,onPad,claim);
   }
-  const group = new THREE.Group(); group.name = 'Buildings';
+  yield 'dressed'; const group = new THREE.Group(); group.name = 'Buildings';
   if(detail) {
     group.userData.architecturalDetail=stats;
-    const parts=detail.meshes();
+    const parts=yield* detail.meshSteps();
     if(parts.length)group.add(...parts);
   }
   const glazing = detail ? { meshes:[], uniforms:{
@@ -2370,8 +2373,8 @@ export function buildBuildings(scene, preset, surface, info=buildingInfo(scene))
   }} : null;
   stats.interiorFloors=floors.count;
   const wallMaterial=materialFactory();
-  const walls = mergeFacades(batch.meshes(key=>key.startsWith('shopFloor|') ? floors.material(Number(key.split('|')[1])) : wallMaterial(key)));
-  if (walls.length) group.add(...(detail ? walls.flatMap(cityBlocks) : walls));
+  const walls = yield* mergeFacades(yield* batch.meshSteps(key=>key.startsWith('shopFloor|') ? floors.material(Number(key.split('|')[1])) : wallMaterial(key)));
+  for (const wall of walls) group.add(...(detail ? yield* cityBlockSteps(wall) : [wall]));
   { const atlas = windowAtlasTexture(), room = name => { const m = new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }); m.name = name; return addRoomDepth(m, { depth: name === 'Shop rooms' ? 4.2 : 2.8, shop: name === 'Shop rooms', reveals:!!detail }); };
     // The pane: glass seen from the street is mostly a pale reflection of the sky across its upper part, fading down to clear, with a faint streak of light.
     // (A true mirror of the surroundings turned the lower half of every window a deep blue, because below the horizon there is nothing to mirror.)
@@ -2442,13 +2445,13 @@ diffuseColor.a=coverage;
       };
     }
     const shopMat = room('Shop rooms'); shopMat.map = shopAtlasTexture();
-    const units = [...shopRooms.meshes(shopMat, 'Shop rooms'), ...roomsDark.meshes(room('Window rooms'), 'Window rooms'), ...roomsLit.meshes(room('Window rooms lit'), 'Window rooms lit'), ...panes.meshes(glass, 'Window glass'), ...shopPanes.meshes(glassClear, 'Window glass'), ...lmDark.meshes(room('Window rooms'), 'Window rooms'), ...lmLit.meshes(room('Window rooms lit'), 'Window rooms lit'), ...lmPanes.meshes(glass, 'Window glass')];
+    const units = [...yield* shopRooms.meshSteps(shopMat, 'Shop rooms'), ...yield* roomsDark.meshSteps(room('Window rooms'), 'Window rooms'), ...yield* roomsLit.meshSteps(room('Window rooms lit'), 'Window rooms lit'), ...yield* panes.meshSteps(glass, 'Window glass'), ...yield* shopPanes.meshSteps(glassClear, 'Window glass'), ...lmDark.meshes(room('Window rooms'), 'Window rooms'), ...lmLit.meshes(room('Window rooms lit'), 'Window rooms lit'), ...lmPanes.meshes(glass, 'Window glass')];
     for (const m of units) { if (m.name === 'Window glass') { glazing?.meshes.push(m); m.receiveShadow = false; m.renderOrder = 2; } group.add(m); } }
   if(furnishings){
-    const stock=litFurnishings(furnishings);
+    const stock=yield* litFurnishings(furnishings);
     if(stock.length)group.add(...stock);
   }
-  const details = fine.meshes(); if (details.length) group.add(...details);   // small parts, hidden when far away                              // a block with no buildings adds nothing
+  const details = yield* fine.meshSteps(); if (details.length) group.add(...details);   // small parts, hidden when far away                              // a block with no buildings adds nothing
   const freePlanters = planters.filter(([x, z]) => !onPad(x, z, 0.3));
   const freeBikes = bikes.filter(([x, z, a]) => ![-0.85, -0.42, 0, 0.42, 0.85].some(d => onPad(x + Math.sin(a) * d, z + Math.cos(a) * d, 0.2)));
   return { group, glazing, vending, torii, planters: freePlanters, bikes: freeBikes, lots, pads, roofTowers };

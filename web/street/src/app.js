@@ -3,14 +3,15 @@ import { inRegion, regionalData, prepareRegion } from './regional.js';
 import { tokyoPoints } from './tokyo-las.js';
 // The page's controls, and the flow fetch → scene spec → 3D build.
 import { geocode, fetchRaw, localBuildingDetails } from './fetch.js';
-import { buildScene, sceneSummary, SCENE_FORMAT } from './spec.js';
-import { buildWorld, disposeWorld } from './world.js';
+import { buildScene, sceneSteps, sceneSummary, SCENE_FORMAT } from './spec.js';
+import { buildWorld, townSteps, disposeWorld, disposeSteps } from './world.js';
 import { mergePreset } from './merge.js';
 import { createGame } from './play.js';
 import { WALK_POLICIES } from './surface.js';
 import { applyConditions, TIMES, WEATHERS, SEASONS } from './atmosphere.js';
 import { t, getLanguage, setLanguage, LANGUAGES } from './i18n.js';
 import { makeZip } from './zip.js';
+import { CODE_GROUND, ROAD } from './style/code-look.js';
 import { registerLandmarks, registerBuilder, listLandmarks } from './landmarks.js';
 
 // Landmark packs are plain JSON files: { "format": "hakoniwa-landmarks-v1", "landmarks": [ ... ] } (see docs/LANDMARKS.md).
@@ -150,7 +151,58 @@ export async function boot() {
   const regionOptions=()=>Object.fromEntries(['commercial','plateau','aerial','points'].map(k=>[k,byId(k).checked]));
   const report=key=>{ byId('region-report').textContent=t('region.'+key); };
   const refreshShops = byId('refresh-shops');
+  /** The preset as the panel's settings have it: hour, weather, season and the rest. */
+  function dressed(preset) {
+    const look = applyConditions(preset, { time: Number(byId('time').value), weather: byId('weather').value, season: byId('season').value });
+    // "More settings": override the preset's values (clouds and haze are multipliers; train count and viaduct height are used as given)
+    const trains = Number(byId('trains').value), rail = { ...(look.props.railway || {}), viaductHeight: Number(byId('viaduct').value) };
+    if (trains >= 0) rail.trains = trains;
+    look.mood = { ...look.mood, clouds: Math.round((look.mood.clouds || 0) * Number(byId('clouds').value)), fogDensity: look.mood.fogDensity * Number(byId('fog').value) };
+    look.props = { ...look.props, railway: rail };
+    look.trees = { ...look.trees, street: { ...look.trees.street, amount: Number(byId('street-trees').value) } };
+    if (start.style === 'code') { look.ground = { ...look.ground, ...CODE_GROUND }; look.roadAlpha = ROAD; }
+    look.showShopNames = byId('shop-names').checked;
+    look.architecturalDetail = byId('realism').checked;
+    return look;
+  }
+  function showTown(scene) {
+    byId('title').textContent = scene.name;
+    byId('credit').replaceChildren(...(scene.credits || []).map(c => Object.assign(document.createElement('a'), { href: c.link || '#', target: '_blank', rel: 'noopener', textContent: c.text })));
+    showFacts();
+    byId('save-raw').disabled = !state.raw;
+  }
+  // The next town, built between the frames of this one (play.js, background): { raw, settings, done, town }. Changing a setting or the place drops it.
+  let ahead = null;
+  const SETTINGS = ['time', 'weather', 'season', 'clouds', 'fog', 'street-trees', 'trains', 'viaduct', 'shop-names', 'realism', 'commercial', 'finish', 'light'];
+  const settings = name => [name, ...SETTINGS.map(id => { const el = byId(id); return el?.type === 'checkbox' ? el.checked : el?.value; })].join('|');
+  const presetFor = raw => raw.region?.preset && !state.chosen ? raw.region.preset : byId('preset').value;
+  function drop() { const a = ahead; ahead = null; if (!a) return; a.job?.stop(); if (a.world) disposeWorld(a.world, state.world); }
+  /** Builds the town of a map without stopping the one on screen. shift: how far this town's middle lies from that one's. Resolves true when enter(raw, shift) can go into it at once. */
+  async function prepare(raw, shift) {
+    drop(); if (!state.world || inRegion(raw.center)) return false;
+    const name = presetFor(raw), mine = ahead = { raw, settings: settings(name), world: null, scene: null, job: null, ready: false };
+    try {
+      const preset = await loadPreset(name);
+      if (preset.dress !== 'local' || (raw.region?.words ?? 'ja') === 'ja') await (await import('./fonts.js')).fontsReady;
+      if (ahead !== mine) return false;
+      const look = dressed(preset);
+      mine.job = game.background((function* () {
+        const scene = mine.scene = yield* sceneSteps(raw, preset, regionOptions()); yield 'scene';
+        const world = mine.world = yield* townSteps(scene, look, { ahead: true }); yield 'built';
+        yield* game.ready(world, shift);
+      })());
+      await mine.job; mine.ready = ahead === mine && !mine.job.chore.stopped;
+      return mine.ready;
+    } catch (error) { console.warn('the next streets could not be built ahead', error); if (ahead === mine) drop(); return false; }
+  }
+  function moveOn(shift) {
+    const { raw, scene, world } = ahead, previous = state.world; ahead = null;
+    Object.assign(state, { raw, scene, world, builtFrom: raw }); byId('preset').value = presetFor(raw);
+    game.setWorld(world, { keep: true, shift, quiet: true }); game.setPolicy(byId('policy').value);
+    start.onTown?.({ game, state }); showTown(scene); void game.background(disposeSteps(previous, world));
+  }
   async function rebuild() {
+    drop();
     refreshShops.hidden = true;
     if (!state.raw && !state.scene) return;
     status('status.building');
@@ -165,17 +217,9 @@ export async function boot() {
     }
     state.scene = scene;
     const previous = state.world;
-    const look = applyConditions(preset, { time: Number(byId('time').value), weather: byId('weather').value, season: byId('season').value });
-    // "More settings": override the preset's values (clouds and haze are multipliers; train count and viaduct height are used as given)
-    const trains = Number(byId('trains').value), rail = { ...(look.props.railway || {}), viaductHeight: Number(byId('viaduct').value) };
-    if (trains >= 0) rail.trains = trains;
-    look.mood = { ...look.mood, clouds: Math.round((look.mood.clouds || 0) * Number(byId('clouds').value)), fogDensity: look.mood.fogDensity * Number(byId('fog').value) };
-    look.props = { ...look.props, railway: rail };
-    look.trees = { ...look.trees, street: { ...look.trees.street, amount: Number(byId('street-trees').value) } };
+    const look = dressed(preset);
     if (previous) disposeWorld(previous);   // free the old town's buffers and textures before the new one is built, so the two are never both held by the graphics card
     if (preset.dress !== 'local' || (scene.region?.words ?? 'ja') === 'ja') await (await import('./fonts.js')).fontsReady;   // the faces of Japanese signs (fonts.js, two megabytes) must be there before the first sign is painted
-    look.showShopNames = byId('shop-names').checked;
-    look.architecturalDetail = byId('realism').checked;
     state.world = buildWorld(scene, look);
     const origin = state.raw || state.scene, keep = Boolean(previous) && state.builtFrom === origin;   // when only the look changed and the place is the same, the character and camera stay put
     state.builtFrom = origin;
@@ -184,11 +228,8 @@ export async function boot() {
     game.setPolicy(byId('policy').value);
     start.onTown?.({ game, state });
     if (scene.extras?.models?.length) await game.loadModels(scene.extras.models);
-    byId('title').textContent = scene.name;
-    byId('credit').replaceChildren(...(scene.credits || []).map(c => Object.assign(document.createElement('a'), { href: c.link || '#', target: '_blank', rel: 'noopener', textContent: c.text })));
-    showFacts();
+    showTown(scene);
     for (const id of ['save-scene', 'save-raw', 'save-glb', 'save-kit', 'record', 'photo']) byId(id).disabled = false;
-    byId('save-raw').disabled = !state.raw;
     if(byId('commercial').checked && /open[- ]meteo/i.test(state.raw?.terrain?.source||'')) status('region.removed');
     else status('status.play');
     game.canvas.focus();
@@ -492,7 +533,8 @@ export async function boot() {
   byId('stop').onclick = () => game.recording?.stop();
   byId('toggle').onclick = () => { const closed = byId('panel').classList.toggle('closed'); byId('toggle').textContent = t(closed ? 'panel.open' : 'panel.close'); };
 
-  globalThis.hakoniwa.enter = guard(async (raw, shift = null) => { state.raw = raw; state.scene = null; state.shift = shift; dressFor(raw); await rebuild(); if (inRegion(raw.center)) void loadRegion(); });   // build the town of a map the embedding page has already fetched
+  globalThis.hakoniwa.prepare = prepare;
+  globalThis.hakoniwa.enter = guard(async (raw, shift = null) => { if (shift && ahead?.ready && ahead.raw === raw && ahead.settings === settings(presetFor(raw))) return moveOn(shift); state.raw = raw; state.scene = null; state.shift = shift; dressFor(raw); await rebuild(); if (inRegion(raw.center)) void loadRegion(); });   // build the town of a map the embedding page has already fetched
   for (const [id, value] of Object.entries(start.look || {})) if (value != null) byId(id).value = value;
   if (start.look) showTime();
   if (start.raw) { state.raw = start.raw; await guard(rebuild)(); }
