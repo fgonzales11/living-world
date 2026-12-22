@@ -1,0 +1,11 @@
+# Changes to HakoniwaCity
+
+This folder is [HakoniwaCity](https://github.com/ntakafumi/hakoniwa-city) 0.3.0 by Takafumi Nakanishi (MIT, see `LICENSE` and `NOTICE.md`), without its
+single-file build, media, Colab notebook and the character Takanyan. Changed here:
+
+- **Any country's streets.** `src/dress.js` (new) and the presets `north-america`, `europe` and `world-city` (new): the side of the road, signals, stop, speed and crossing signs, hydrants,
+  post boxes, shop signs in the country's language, churches, and none of the things only a Japanese street has. Used in `buildings`, `scatter`, `textures`, `shop-signs`,
+  `shop-print`, `ground`, `rails`, `road-graph`, `sim-export`, `spec`, `world` and `style/street-finish`. Japanese presets look as they did.
+- **Its map can come from outside.** `src/app.js`: `HAKONIWA_START.source`, `.look` and `.onTown`, `hakoniwa.enter(raw, shift)`, assets given as functions; `src/play.js`: `setWorld(next, { shift })`.
+- **Someone to walk as.** `src/walker.js` (new) in place of the capsule.
+- **three.js 0.187.** The paint shader's `vColor` is a `vec4`, and shadows use `PCFShadowMap`.

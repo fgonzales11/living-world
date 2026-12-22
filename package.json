@@ -1,9 +1,9 @@
 {
-  "name": "living-boston",
+  "name": "living-world",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "A miniature Boston that runs on the real city's data.",
+  "description": "A spatial digital twin of Boston.",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },
@@ -13,12 +13,13 @@
     "dev:web": "vite --config web/vite.config.ts",
     "live": "vite --config web/vite.live.config.ts",
     "live:build": "DIST_DIR=dist-live vite build --config web/vite.live.config.ts",
-    "live:deploy": "PUBLIC_URL=https://si-inc.vercel.app npm run live:build && VERCEL_ORG_ID=team_jyfYcMVQularIJQu9G4XDzRT VERCEL_PROJECT_ID=prj_8UjCcVkgCzht8UQ22CO4AcMFfqN4 vercel deploy --prod --yes --cwd dist-live",
+    "live:deploy": "npm run live:build && vercel deploy --cwd dist-live",
     "live:publish": "sh live/publish.sh",
     "build": "tsc --noEmit -p tsconfig.json && vite build --config web/vite.config.ts",
     "start": "NODE_ENV=production tsx server/src/main.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
+    "test:street": "npm test --prefix web/street",
     "probe": "tsx server/src/probe.ts",
     "export-html": "node tools/export-html.mjs",
     "export-atlas": "node streaming/export-atlas.mjs",

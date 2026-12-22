@@ -57,6 +57,25 @@ jobs:
           grep -q "<title>$title</title>" dist/index.html
           ! grep -q '%CITY_' dist/index.html
 
+  street:
+    name: any city, from the air and on foot
+    runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: The street engine's tests
+        run: npm run test:street
+      - name: Build the page
+        run: npm run live:build
+      - name: Both pages are there
+        run: test -s dist-live/index.html && test -s dist-live/street.html
+
   scripts:
     runs-on: ubuntu-latest
     steps:

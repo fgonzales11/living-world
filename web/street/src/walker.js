@@ -1,0 +1,42 @@
+// The one who walks, until a character of one's own is opened: a person in a rain jacket with a small rucksack, 1.74 m tall, whose legs and arms swing
+// with the ground that goes by. Everything is built here (no model, no licence to carry). Faces +z, stands on y = 0.
+import * as THREE from 'three';
+
+export function makeWalker() {
+  const group = new THREE.Group(), mat = (color, roughness = 0.8) => new THREE.MeshStandardMaterial({ color, roughness });
+  const jacket = mat('#d9632f', 0.62), seam = mat('#a84a22', 0.7), trousers = mat('#2f3a47', 0.88), skin = mat('#c98f6c', 0.7), hair = mat('#2a211c', 0.92), shoe = mat('#ebe8e0', 0.7), bag = mat('#37423c', 0.86), strap = mat('#222a26', 0.8);
+  const add = (parent, geometry, material, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, rx = 0) => { const m = new THREE.Mesh(geometry, material); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.x = rx; m.castShadow = true; parent.add(m); return m; };
+  const joint = (parent, x, y, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
+  const limb = (r0, r1, len) => { const g = new THREE.CylinderGeometry(r0, r1, len, 12); g.translate(0, -len / 2, 0); return g; }, ball = (r) => new THREE.SphereGeometry(r, 16, 12);
+
+  const hips = joint(group, 0, 0.9); add(hips, ball(0.155), trousers, 0, 0, 0, 1.08, 0.75, 0.82);
+  const chest = joint(hips, 0, 0.05);
+  // the jacket: a turned shape, wide at the hem and the shoulders, flattened front to back
+  add(chest, new THREE.LatheGeometry([[0.001, -0.1], [0.172, -0.1], [0.178, -0.06], [0.165, 0.06], [0.172, 0.2], [0.186, 0.33], [0.17, 0.42], [0.1, 0.485], [0.062, 0.5], [0.001, 0.5]].map(p => new THREE.Vector2(...p)), 24), jacket, 0, 0, 0, 1.06, 1, 0.7);
+  add(chest, new THREE.TorusGeometry(0.175, 0.011, 6, 28), seam, 0, -0.095, 0, 1.06, 0.7, 1, Math.PI / 2); add(chest, new THREE.BoxGeometry(0.012, 0.5, 0.012), seam, 0, 0.17, 0.124);
+  add(chest, new THREE.TorusGeometry(0.07, 0.034, 8, 18), jacket, 0, 0.5, -0.015, 1.1, 1, 1, Math.PI / 2 - 0.25);                                  // the hood, lying on the back of the neck
+  add(chest, new THREE.CapsuleGeometry(0.115, 0.17, 6, 14), bag, 0, 0.24, -0.175, 1.05, 1, 0.66); add(chest, new THREE.CapsuleGeometry(0.06, 0.09, 4, 10), bag, 0, 0.16, -0.255, 1.25, 1, 0.5);
+  for (const s of [-1, 1]) { const a = add(chest, new THREE.TorusGeometry(0.155, 0.014, 6, 18, Math.PI), strap, s * 0.105, 0.26, -0.01, 1, 1, 1); a.rotation.set(0, Math.PI / 2, Math.PI / 2 - Math.PI / 2); a.scale.set(0.86, 1.2, 1); }
+  add(chest, new THREE.CylinderGeometry(0.05, 0.056, 0.12, 10), skin, 0, 0.53, 0);
+  const head = joint(chest, 0, 0.66, 0.012);
+  add(head, ball(0.108), skin, 0, 0.012, 0, 0.88, 1.12, 0.98); add(head, new THREE.SphereGeometry(0.117, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), hair, 0, 0.026, -0.014, 0.93, 1.08, 1, -0.42);
+  add(head, new THREE.ConeGeometry(0.016, 0.034, 6), skin, 0, -0.004, 0.112, 1, 1, 1, 0.9); for (const s of [-1, 1]) { add(head, ball(0.02), skin, s * 0.096, 0, -0.005, 0.5, 1.1, 0.8); add(head, ball(0.0085), hair, s * 0.036, 0.018, 0.1); }
+
+  const legs = [-1, 1].map(s => { const hip = joint(hips, s * 0.082, -0.02); add(hip, limb(0.083, 0.06, 0.43), trousers); const knee = joint(hip, 0, -0.42); add(knee, ball(0.06), trousers); add(knee, limb(0.059, 0.05, 0.38), trousers);
+    const foot = joint(knee, 0, -0.4); add(foot, new THREE.CapsuleGeometry(0.043, 0.15, 4, 10), shoe, 0, -0.012, 0.052, 1.05, 1, 1, Math.PI / 2); add(foot, new THREE.BoxGeometry(0.086, 0.018, 0.235), strap, 0, -0.051, 0.052); return { hip, knee, foot, s }; });
+  const arms = [-1, 1].map(s => { const shoulder = joint(chest, s * 0.2, 0.41); shoulder.rotation.z = s * 0.1; add(shoulder, ball(0.064), jacket); add(shoulder, limb(0.06, 0.05, 0.28), jacket); const elbow = joint(shoulder, 0, -0.27); add(elbow, ball(0.05), jacket); add(elbow, limb(0.05, 0.042, 0.23), jacket); add(elbow, ball(0.042), skin, 0, -0.265, 0.006, 0.8, 1.25, 1); return { shoulder, elbow, s }; });
+
+  let phase = 0, stride = 0, lean = 0, breath = 0;
+  /** speed: metres a second over the ground; air: off the ground. */
+  function update(dt, speed, air = false) {
+    const ease = 1 - Math.exp(-dt * 11), want = Math.min(1, speed / 1.2), run = Math.min(1, Math.max(0, (speed - 5) / 4));
+    stride += (want - stride) * ease; lean += (run - lean) * ease; breath += dt; phase += dt * speed / (0.42 + run * 0.12 + Math.min(speed, 5) * 0.05);
+    const swing = stride * (0.56 + lean * 0.36);
+    for (const { hip, knee, foot, s } of legs) { const p = phase + (s > 0 ? Math.PI : 0), a = Math.sin(p), lift = Math.max(0, Math.cos(p));
+      hip.rotation.x = air ? -0.5 + s * 0.35 : -a * swing - lean * 0.12; knee.rotation.x = air ? 0.9 : lift * stride * (0.95 + lean * 0.6) + 0.04; foot.rotation.x = air ? 0.4 : -(hip.rotation.x + knee.rotation.x) * 0.55; }
+    for (const { shoulder, elbow, s } of arms) { const a = Math.sin(phase + (s > 0 ? Math.PI : 0)); shoulder.rotation.x = air ? -0.7 : a * swing * 0.8 + 0.03; elbow.rotation.x = -(0.16 + stride * 0.2 + lean * 1.05); }
+    chest.rotation.set(lean * 0.2 + stride * 0.035, Math.sin(phase) * stride * 0.1, 0); head.rotation.x = -lean * 0.15; chest.scale.setScalar(1 + Math.sin(breath * 1.7) * 0.004 * (1 - stride));
+    hips.position.y = 0.9 - stride * (0.028 + lean * 0.03) + Math.abs(Math.cos(phase)) * stride * (0.03 + lean * 0.035);
+  }
+  update(0, 0); return { group, update };
+}

@@ -9,7 +9,9 @@
  * but its public server refuses pages on shared hosting addresses (*.vercel.app and others): once it has refused, it
  * is not asked again, and places are still found.
  */
-interface Hit { name: string; where: string; lat: number; lon: number }
+import type { Engine } from '../engine/engine.ts';
+import type { Clock } from '../ui/clock.ts';
+export interface Hit { name: string; where: string; lat: number; lon: number }
 const START: Hit[] = [
   { name: 'Santa Cruz', where: 'California', lat: 36.9741, lon: -122.0308 }, { name: 'Charleston', where: 'South Carolina', lat: 32.7795, lon: -79.9375 }, { name: 'Pittsburgh', where: 'Pennsylvania', lat: 40.4406, lon: -79.9959 },
   { name: 'Chicago', where: 'Illinois', lat: 41.8819, lon: -87.6278 }, { name: 'San Francisco', where: 'California', lat: 37.7936, lon: -122.3965 },
@@ -44,7 +46,7 @@ async function photon(q: string, near: { lat: number; lon: number }, signal: Abo
   return out;
 }
 /** What both searches find: streets and addresses on the map shown first, then the world's places, then the rest. Fails only when neither answers. */
-async function search(q: string, near: { lat: number; lon: number }, here: (h: Hit) => boolean, signal: AbortSignal): Promise<Hit[]> {
+export async function search(q: string, near: { lat: number; lon: number }, here: (h: Hit) => boolean, signal: AbortSignal): Promise<Hit[]> {
   const [a, b] = await Promise.allSettled([places(q, signal), photon(q, near, signal)]);
   if (a.status === 'rejected' && b.status === 'rejected') throw a.reason;
   const world = a.status === 'fulfilled' ? a.value : [], osm = b.status === 'fulfilled' ? b.value : [], out: Hit[] = [], seen = new Set<string>();
@@ -56,7 +58,7 @@ async function search(q: string, near: { lat: number; lon: number }, here: (h: H
 export function mount(here: { lat: number; lon: number; half: number; name: string }, kept: Hit[] = []) {
   const mast = document.querySelector('.mast'), root = mast?.parentElement; if (!mast || !root) return;
   const css = el('style', {}, `.goto{pointer-events:auto;font:inherit;font-size:12.5px;color:#f2eee5d9;text-decoration:underline;text-decoration-color:#f2eee54d;text-underline-offset:3px;margin-top:7px;padding:0;background:none;border:0;cursor:pointer}.goto:hover,.goto:focus-visible{color:var(--acc)}
-.gobox{position:absolute;left:16px;top:112px;width:318px;max-width:calc(100vw - 32px);background:var(--bg);border-radius:13px;padding:14px 20px 16px;z-index:3;animation:slide .22s ease-out}.gobox .quiet{margin-top:10px}.gobox .res{max-height:min(44vh,400px);overflow-y:auto}.ambient .goto,.ambient .gobox{opacity:0;pointer-events:none!important}`);
+.gobox{position:absolute;left:16px;top:112px;width:318px;max-width:calc(100vw - 32px);background:var(--bg);border-radius:13px;padding:14px 20px 16px;z-index:3;animation:slide .22s ease-out}.gobox .quiet{margin-top:10px}.gobox .hit{display:flex;align-items:center}.gobox .hit>button:first-child{flex:1;min-width:0}.gobox .hit>.in{flex:none;width:auto;color:var(--acc);font-weight:600;padding:6px 10px;border-radius:8px}.gobox .hit>.in:hover,.gobox .hit>.in:focus-visible{background:#ffffff18}.gobox .res{max-height:min(44vh,400px);overflow-y:auto}.ambient .goto,.ambient .gobox{opacity:0;pointer-events:none!important}`);
   const open = el('button', { className: 'goto', type: 'button', title: 'Show any other place' }, 'Go to another place');
   const inp = el('input', { type: 'search', placeholder: 'A city, a town, an address: anywhere', autocomplete: 'off', spellcheck: false }); inp.setAttribute('aria-label', 'Go to another place');
   const list = el('ul', { className: 'res' }), note = el('p', { className: 'quiet' });
@@ -71,8 +73,14 @@ export function mount(here: { lat: number; lon: number; half: number; name: stri
     if (onMap(h) && app) { app.fly(h.lon, h.lat, 900); toggle(false); return; }
     const u = new URL(location.href); u.hash = ''; u.search = ''; u.searchParams.set('at', `${h.lat.toFixed(4)},${h.lon.toFixed(4)}${here.half !== 12 ? ',' + here.half : ''}`); u.searchParams.set('name', h.name); location.href = u.href;
   };
+  // straight into its streets: over the map when it is on it, and as a page of its own when it is not, which need not wait for a map
+  const enter = async (h: Hit) => {
+    const lb = (window as { lb?: { e: Engine; clock: Clock; app: { fly(lon: number, lat: number, dist?: number): void } } }).lb;
+    if (onMap(h) && lb) { toggle(false); (await import('../ui/enter.ts')).enterStreet(lb.e, lb.clock, lb.app, h); return; }
+    location.href = 'street.html?' + new URLSearchParams({ at: `${h.lat.toFixed(5)},${h.lon.toFixed(5)}`, name: h.name });
+  };
   const show = (hits: Hit[], empty = '') => {
-    list.replaceChildren(...hits.map((h) => el('li', {}, el('button', { type: 'button', onclick: () => go(h) }, el('span', {}, h.name), el('em', {}, onMap(h) ? `On this map · ${h.where}` : h.where)))));
+    list.replaceChildren(...hits.map((h) => el('li', { className: 'hit' }, el('button', { type: 'button', onclick: () => go(h) }, el('span', {}, h.name), el('em', {}, onMap(h) ? `On this map · ${h.where}` : h.where)), el('button', { type: 'button', className: 'in', title: `Walk in ${h.name}`, ariaLabel: `Enter ${h.name}`, onclick: () => void enter(h) }, 'Enter'))));
     if (!hits.length && empty) list.append(el('li', { className: 'quiet' }, empty));
   };
   const starts = () => show((kept.length ? kept : START).filter((s) => !onMap(s)));

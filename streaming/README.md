@@ -48,6 +48,10 @@ Measured 18–19 December 2026, this Mac, headless Chrome, cold, 1500 × 950, to
 (a street tile of a dense city is 0.5–1.3 MB compressed, mostly footpaths and tags the map never reads), and only
 zoom 14 keeps heights and street classes, so there is no lighter level to read instead.
 
+### On foot
+
+"Enter" on any place opens it at street level, built from the same Overture tiles: [docs/STREET.md](../docs/STREET.md).
+
 ### Tiles of our own
 
 The page reads Overture's archives at the address Overture publishes for it, a public bucket that answers a page on

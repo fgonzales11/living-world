@@ -1,3 +1,27 @@
+# Living World
+
+**Fly over any city in the world, then enter it and walk its streets.** Both views are built in your browser, from the same open map data,
+when you ask for them. Nothing is prepared for any place beforehand.
+
+| | |
+|---|---|
+| ![Charleston from the air](docs/media/street/map.jpg) | ![The same streets on foot](docs/media/street/charleston.jpg) |
+| ![London](docs/media/street/london.jpg) | ![Shibuya, Tokyo](docs/media/street/shibuya.jpg) |
+
+```sh
+npm install
+npm run live             # http://localhost:5183/
+```
+
+Search for a place, then press **Enter** beside it, or the door in the toolbar (or the `E` key) to go down to the middle of the view.
+How it works, what is real and what is invented: [docs/STREET.md](docs/STREET.md).
+
+This repository joins two: the Spatial Intelligence engine, with its live digital twins of Boston and other cities (everything below), and
+[HakoniwaCity](https://github.com/ntakafumi/hakoniwa-city) by Takafumi Nakanishi (MIT), which builds the walkable town and is kept in
+[`web/street`](web/street) with its own licence, notices and tests.
+
+---
+
 # Spatial Intelligence
 
 **A spatial digital twin of Boston .** Trains, buses, ships and planes move where they really are.

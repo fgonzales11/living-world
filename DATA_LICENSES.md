@@ -74,6 +74,13 @@ Included because they are openly published and this is a small non-commercial ex
 - **TransitMatters** slow zones, **atis.info** (Logan ATIS), **Bluebikes** GBFS: public feeds, data terms not stated or not read
 - **data.boston.gov**: robots.txt asks crawlers to skip `/api/`; the documented open-data API is polled every 3 to 12 hours
 
+## Software and textures of the street level
+
+`web/street` is HakoniwaCity, © 2026 Takafumi Nakanishi, MIT, changed as listed in `web/street/CHANGES.md`. Its textures, sign lettering and
+optional Japanese data layers have their own terms, in `web/street/NOTICE.md` and `web/street/THIRD_PARTY_FONTS.md`. The character Takanyan and
+the project's own pictures are not included. A street is built from Overture Maps data (partly © OpenStreetMap contributors, ODbL) and its elevation from
+Mapterhorn or Terrain Tiles; the page shows the credits of what it used.
+
 ## Not used
 
 Sources whose terms or access controls rule this use out are recorded as `restricted` in the registry and are not contacted. Adapters for

@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { oneway, pieces, spanOf } from '../web/src/street/raw.ts';
+import { regionOf } from '../web/src/street/region.ts';
+import { nextTown, readStart, seasonAt, streetWeather } from '../web/src/street/walk.ts';
+import { dress, hand, setDress, trades, words } from '../web/street/src/dress.js';
+
+type Pt = [number, number];
+
+describe('the address of a street', () => {
+  it('reads where, when and how large', () => expect(readStart('?at=48.857,2.359&name=Paris&size=430&hour=18.6&weather=rain&season=autumn')).toEqual({ at: { lat: 48.857, lon: 2.359 }, name: 'Paris', size: 450, hour: 18.5, weather: 'rain', season: 'autumn' }));
+  it('asks for a place when there is none, or none on earth', () => { for (const q of ['', '?at=', '?at=paris', '?at=95,10', '?at=10']) expect(readStart(q).at).toBeNull(); });
+  it('ignores what it does not know', () => expect(readStart('?at=0,0&weather=frogs&season=x&hour=noon')).toMatchObject({ at: { lat: 0, lon: 0 }, hour: null, weather: null, season: null }));
+});
+
+describe('walking on', () => {
+  it('fetches the next square before its edge and crosses at it', () => { expect(nextTown(0, 0, 250)).toBe('stay'); expect(nextTown(190, 0, 250)).toBe('fetch'); expect(nextTown(0, -240, 250)).toBe('cross'); });
+  it('takes the map\'s weather and season', () => {
+    expect(streetWeather({ wx: 'thunder' })).toBe('rain'); expect(streetWeather({ cloud: 0.9 })).toBe('cloudy'); expect(streetWeather(null)).toBe('clear');
+    const july = Date.UTC(2026, 6, 1); expect(seasonAt(july, 48)).toBe('summer'); expect(seasonAt(july, -34)).toBe('winter'); expect(seasonAt(july, 10)).toBe('summer');
+  });
+});
+
+describe('a country\'s streets', () => {
+  it('knows the side of the road and the language', () => {
+    expect(regionOf('US')).toMatchObject({ preset: 'north-america', side: 'right', words: 'en' }); expect(regionOf('GB')).toMatchObject({ preset: 'europe', side: 'left' });
+    expect(regionOf('FR')).toMatchObject({ preset: 'europe', side: 'right', words: 'fr' }); expect(regionOf('JP')).toMatchObject({ preset: 'japan-city', side: 'left', words: 'ja' }); expect(regionOf(null).preset).toBe('world-city');
+  });
+  it('dresses a town in them, and leaves a Japanese one as it was', () => {
+    setDress({ dress: 'local' }, regionOf('FR')); expect(hand()).toBe(-1); expect(dress().japanese).toBe(false); expect(trades().some((t: any) => t.words.includes('Boulangerie'))).toBe(true);
+    setDress({}, regionOf('JP')); expect(hand()).toBe(1); expect(dress().japanese).toBe(true); expect(words()).toBeNull();
+  });
+});
+
+describe('roads and railways cut by the map\'s tiles', () => {
+  const line: Pt[] = [[0, 0], [100, 0]];
+  it('cuts a line where its bridge begins and ends', () => {
+    const out = pieces(line, [0, 1], [{ values: ['is_bridge'], between: [0.25, 0.5] }], [{ value: 1, between: [0.25, 0.5] }]);
+    expect(out.map((p) => [p.points[0][0], p.points.at(-1)![0], p.bridge, p.layer])).toEqual([[0, 25, false, 0], [25, 50, true, 1], [50, 100, false, 0]]);
+  });
+  it('finds where a cut line lies along its road from two junctions', () => {
+    const span = spanOf(line, [{ p: [20, 0], at: 0.52 }, { p: [80, 0], at: 0.58 }, { p: [50, 40], at: 0.9 }])!; expect(span[0]).toBeCloseTo(0.5); expect(span[1]).toBeCloseTo(0.6);
+    const out = pieces(line, span, [{ values: ['is_tunnel'], between: [0.55, 1] }], []); expect(out.map((p) => p.tunnel)).toEqual([false, true]); expect(out[0].points.at(-1)![0]).toBeCloseTo(50);
+    expect(spanOf(line, [{ p: [20, 0], at: 0.5 }])).toBeNull();
+  });
+  it('reads one-way streets', () => {
+    expect(oneway('[{"access_type":"denied","when":{"heading":"backward"}}]')).toBe(1); expect(oneway('[{"access_type":"denied","when":{"heading":"forward"}}]')).toBe(-1);
+    expect(oneway('[{"access_type":"denied","when":{"heading":"backward","mode":["bicycle"]}}]')).toBe(0); expect(oneway(null)).toBe(0);
+  });
+});

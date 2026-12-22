@@ -43,7 +43,8 @@ const live: Plugin = {
   },
   transformIndexHtml: {
     order: 'pre',
-    handler: (html) => html
+    // street.html, the walkable town, is a page of its own and has none of the map page's words
+    handler: (html, ctx) => ctx.filename.endsWith('street.html') ? html : html
       .replace('<html ', '<html data-standalone data-live ')
       .replace('/src/main.ts', '/src/stream/entry.ts')
       .replace(/<link rel="preload"[^>]*>\n?/, '')
@@ -55,4 +56,4 @@ const live: Plugin = {
       .replace('</style>', 'html[data-standalone] .feedbox{display:none}\n</style>'),
   },
 };
-export default mergeConfig(base, { server: { port: 5183, strictPort: true, open: false }, plugins: [live] });
+export default mergeConfig(base, { build: { rollupOptions: { input: { index: fileURLToPath(new URL('./index.html', import.meta.url)), street: fileURLToPath(new URL('./street.html', import.meta.url)) } } }, server: { port: 5183, strictPort: true, open: false }, plugins: [live] });

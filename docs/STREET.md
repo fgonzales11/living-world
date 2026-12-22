@@ -1,0 +1,41 @@
+# Entering a city
+
+`npm run live` serves two pages: the map of any place (`index.html`, see [streaming](../streaming/README.md)) and its streets (`street.html`).
+
+- **From the map:** the door in the toolbar, or `E`, enters at the middle of the view, at the map's own hour, weather and season. **← Map** goes back to where the walk ended.
+- **From the search:** "Enter" beside any result goes straight to its streets.
+- **By address:** `street.html?at=48.8570,2.3590&name=Paris`, with `&size=` (100 to 1000 m, 500 unless told otherwise), `&hour=18.5`, `&weather=clear|after|cloudy|rain|snow`, `&season=spring|summer|autumn|winter`.
+
+Walk with WASD or the arrows, Shift to run, Space to jump, drag to look. "Town" opens HakoniwaCity's own controls: time, weather, season, finish, one's own
+character (GLB), photographs and video, and exports. Near the edge of the square the next one is fetched and built, and the walk goes on into it.
+
+## What is real and what is invented
+
+| From the map | Invented by rule |
+|---|---|
+| Outlines, heights and roofs of buildings, where they are recorded | Windows, doors, interiors, and heights that are not recorded |
+| Streets, paths, crossings, bridges, railways, water, parks, trees, signals and stops | Road widths, markings, parked cars, most street furniture |
+| Names and trades of shops that are mapped | Other shops and their signs |
+| Terrain | Weather and light, unless the map passes them on |
+
+It is an impression of the place, not a survey: a building has the right shape and position, not its real face.
+
+## Where things are
+
+| | |
+|---|---|
+| `web/street.html`, `web/src/street/enter.ts` | the page, and the walk from one square into the next |
+| `web/src/street/raw.ts` | Overture tiles → HakoniwaCity's `raw.json` |
+| `web/src/street/terrain.ts` | the ground |
+| `web/src/street/region.ts` | a country's preset, side of the road and language |
+| `web/src/ui/enter.ts` | the button on the map |
+| `web/street/` | HakoniwaCity 0.3.0, with [our changes](../web/street/CHANGES.md) |
+
+`npm test` covers the first group and `npm run test:street` HakoniwaCity's own suite. To add a country, or a language for the invented signs: `region.ts`, and `WORDS` in
+`web/street/src/dress.js`. Languages now: English, French, German, Italian, Portuguese, Spanish and Japanese; elsewhere the invented signs are in English and the mapped names in their own script.
+
+## Limits
+
+- Overture keeps a release for about two months. When `RELEASE` in `web/src/stream/source.ts` is gone, both pages fail until it is moved on.
+- A square takes some seconds to fetch and build, and the picture stands still while the next one is put in place. It wants a computer with a real graphics card; "Run lighter" is in the Town panel.
+- A railway's bridges and tunnels are placed from its junctions. Where the map gives only one, their place along the line is an estimate.

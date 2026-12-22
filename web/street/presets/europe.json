@@ -1,0 +1,550 @@
+{
+ "name": "europe",
+ "extends": "japan-city",
+ "label": "European city",
+ "description": "Rendered and stone fronts, pitched slate and tile roofs, shopfronts under apartments, narrow paved streets, signals on posts.",
+ "dress": "local",
+ "ground": {
+  "lot": "#a39d8b",
+  "sidewalk": "#b8b2a6",
+  "curb": "#cbc5b8",
+  "asphalt": "#6c6d6f",
+  "paving": "#a59a8a",
+  "pavingJoint": "#83796b",
+  "footpath": "#bdb3a0"
+ },
+ "roads": {
+  "arterial": {
+   "width": 12,
+   "sidewalk": 3.4,
+   "center": "dashed"
+  },
+  "street": {
+   "width": 7.4,
+   "sidewalk": 2.4,
+   "center": "dashed"
+  },
+  "lane": {
+   "width": 5.2,
+   "sidewalk": 1.3,
+   "edgeLine": false
+  },
+  "alley": {
+   "width": 3.4,
+   "surface": "asphalt"
+  },
+  "promenade": {
+   "width": 5
+  }
+ },
+ "classify": [
+  {
+   "kind": "church",
+   "when": {
+    "poi": "worship",
+    "poiSubclass": "christian",
+    "minArea": 90
+   }
+  },
+  {
+   "kind": "hall",
+   "when": {
+    "poi": "worship",
+    "minArea": 45
+   }
+  },
+  {
+   "kind": "shed",
+   "when": {
+    "maxArea": 22
+   }
+  },
+  {
+   "kind": "tower",
+   "when": {
+    "minHeight": 52
+   }
+  },
+  {
+   "kind": "public",
+   "when": {
+    "poi": "public",
+    "minArea": 250
+   }
+  },
+  {
+   "kind": "public",
+   "when": {
+    "zone": "public",
+    "minArea": 250
+   }
+  },
+  {
+   "kind": "warehouse",
+   "when": {
+    "zone": "industrial",
+    "minArea": 300
+   }
+  },
+  {
+   "kind": "office",
+   "when": {
+    "zone": "commercial",
+    "minHeight": 17
+   }
+  },
+  {
+   "kind": "office",
+   "when": {
+    "minHeight": 17,
+    "road": [
+     "arterial"
+    ],
+    "maxRoadDist": 26
+   }
+  },
+  {
+   "kind": "apartment",
+   "when": {
+    "minHeight": 13
+   }
+  },
+  {
+   "kind": "apartment",
+   "when": {
+    "poi": "lodging",
+    "minArea": 200
+   }
+  },
+  {
+   "kind": "office",
+   "when": {
+    "poi": "shop",
+    "minArea": 700
+   }
+  },
+  {
+   "kind": "shop",
+   "when": {
+    "poi": "shop"
+   }
+  },
+  {
+   "kind": "shop",
+   "when": {
+    "zone": "commercial",
+    "road": [
+     "arterial",
+     "street",
+     "promenade"
+    ],
+    "maxRoadDist": 13,
+    "maxArea": 420
+   }
+  },
+  {
+   "kind": "apartment",
+   "when": {
+    "minArea": 420
+   }
+  },
+  {
+   "kind": "townhouse",
+   "when": {
+    "maxWidth": 7.5,
+    "minAspect": 1.5,
+    "maxArea": 190
+   }
+  },
+  {
+   "kind": "house"
+  }
+ ],
+ "kinds": {
+  "house": {
+   "label": "House",
+   "walls": [
+    "#efe6d3",
+    "#e6d6b8",
+    "#d9c3a0",
+    "#f1ece0",
+    "#d8b89a",
+    "#c98f72",
+    "#a9664f",
+    "#e3dccd",
+    "#d2d6d2"
+   ],
+   "roofs": [
+    "#5b6066",
+    "#6a5a50",
+    "#7c4a38",
+    "#8d5540",
+    "#4d5358",
+    "#9a5f45"
+   ],
+   "facade": "house",
+   "planters": 0.12,
+   "bikes": 0.04,
+   "lantern": 0,
+   "levels": [
+    2,
+    3
+   ],
+   "floor": 2.9,
+   "ground": 3,
+   "roof": [
+    "gable",
+    "hip",
+    "gable"
+   ],
+   "pitch": 0.75,
+   "eave": 0.25,
+   "roofTexture": "slate",
+   "bay": 3
+  },
+  "townhouse": {
+   "label": "Row house",
+   "walls": [
+    "#e8dfcd",
+    "#d9ccb4",
+    "#cfc2ab",
+    "#e3d6bd",
+    "#c9bda9",
+    "#ded3c0",
+    "#e2c7a0",
+    "#d6a987",
+    "#a9664f",
+    "#efe8da"
+   ],
+   "roofs": [
+    "#5b6066",
+    "#6a5a50",
+    "#7c4a38",
+    "#8d5540",
+    "#4d5358",
+    "#9a5f45"
+   ],
+   "facade": "house",
+   "pent": false,
+   "levels": [
+    3,
+    4
+   ],
+   "floor": 3,
+   "ground": 3.2,
+   "bay": 2.9,
+   "pitch": 0.75,
+   "eave": 0.15,
+   "planters": 0.12,
+   "bikes": 0.04,
+   "lantern": 0,
+   "roof": [
+    "street-gable",
+    "gable"
+   ],
+   "roofTexture": "slate"
+  },
+  "shop": {
+   "label": "Shop",
+   "walls": [
+    "#e8dfcd",
+    "#d9ccb4",
+    "#cfc2ab",
+    "#e3d6bd",
+    "#c9bda9",
+    "#ded3c0",
+    "#e6cfa8",
+    "#d9b18c",
+    "#f0e9dc",
+    "#b7826a"
+   ],
+   "sideSign": 0.2,
+   "awning": 0.6,
+   "planters": 0.12,
+   "bikes": 0.04,
+   "lantern": 0,
+   "roof": [
+    "hip",
+    "gable",
+    "flat"
+   ],
+   "pitch": 0.7,
+   "parapet": 0.6,
+   "floor": 3.1,
+   "ground": 3.9,
+   "levels": [
+    2,
+    4
+   ],
+   "roofTexture": "slate",
+   "sign": 0.8
+  },
+  "apartment": {
+   "label": "Apartments",
+   "walls": [
+    "#e8dfcd",
+    "#d9ccb4",
+    "#cfc2ab",
+    "#e3d6bd",
+    "#c9bda9",
+    "#ded3c0",
+    "#e8d8b8",
+    "#dcc0a0",
+    "#c9a98c",
+    "#efe9de",
+    "#b98d74"
+   ],
+   "bikes": 0.05,
+   "levels": [
+    4,
+    6
+   ],
+   "balcony": false,
+   "floor": 3.2,
+   "ground": 3.9,
+   "roof": [
+    "hip",
+    "gable",
+    "flat"
+   ],
+   "pitch": 0.8,
+   "parapet": 0.6,
+   "eave": 0.3,
+   "rooftop": [
+    "stair"
+   ],
+   "roofTexture": "slate"
+  },
+  "office": {
+   "label": "Offices",
+   "walls": [
+    "#d5cbb8",
+    "#c4b9a5",
+    "#e2dccf",
+    "#aeb4b5",
+    "#b3a48f",
+    "#9d6a56"
+   ],
+   "sideSign": 0.05,
+   "rooftop": [
+    "units",
+    "units",
+    "stair"
+   ],
+   "levels": [
+    4,
+    7
+   ],
+   "floor": 3.5,
+   "ground": 4.4
+  },
+  "tower": {
+   "label": "Tower",
+   "walls": [
+    "#8aa1b3",
+    "#a7b3b9",
+    "#b8a996",
+    "#7d8a93",
+    "#c9c0b0"
+   ]
+  },
+  "public": {
+   "label": "Public building",
+   "walls": [
+    "#e0d5bf",
+    "#cfc2aa",
+    "#d9cbb0",
+    "#a9664f"
+   ],
+   "roof": [
+    "hip",
+    "flat"
+   ],
+   "pitch": 0.6,
+   "roofTexture": "slate"
+  },
+  "warehouse": {
+   "label": "Warehouse",
+   "walls": [
+    "#b8bcbd",
+    "#a9b3b0",
+    "#c7bfb0",
+    "#8f5a49"
+   ]
+  },
+  "shed": {
+   "label": "Shed"
+  },
+  "temple": {
+   "label": "Temple"
+  },
+  "shrine": {
+   "label": "Shrine"
+  },
+  "church": {
+   "label": "Church",
+   "levels": [
+    1,
+    1
+   ],
+   "floor": 9,
+   "ground": 8,
+   "roof": [
+    "gable"
+   ],
+   "pitch": 1.05,
+   "eave": 0.25,
+   "podium": 0.35,
+   "steeple": true,
+   "facade": "public",
+   "bay": 4.2,
+   "roofTexture": "slate",
+   "rooftop": [],
+   "walls": [
+    "#e8dfcd",
+    "#d9ccb4",
+    "#cfc2ab",
+    "#e3d6bd",
+    "#c9bda9",
+    "#ded3c0"
+   ],
+   "roofs": [
+    "#4d5358",
+    "#5b5f62",
+    "#3f464b"
+   ]
+  },
+  "hall": {
+   "label": "Hall",
+   "levels": [
+    1,
+    2
+   ],
+   "floor": 5,
+   "ground": 5.5,
+   "roof": [
+    "hip",
+    "flat"
+   ],
+   "pitch": 0.5,
+   "eave": 0.3,
+   "parapet": 0.7,
+   "facade": "public",
+   "bay": 3.8,
+   "roofTexture": "slate",
+   "rooftop": [],
+   "walls": [
+    "#e8dfcd",
+    "#d9ccb4",
+    "#cfc2ab",
+    "#e3d6bd",
+    "#c9bda9",
+    "#ded3c0"
+   ],
+   "roofs": [
+    "#5b5f62",
+    "#6f6a60"
+   ]
+  }
+ },
+ "trees": {
+  "species": {
+   "palm": {
+    "trunk": "#8d7d68",
+    "leaves": [
+     "#6d9a4a",
+     "#5d8a40",
+     "#88a658"
+    ],
+    "height": [
+     7,
+     13
+    ],
+    "shape": "palm"
+   }
+  },
+  "mix": {
+   "wood": [
+    "broadleaf",
+    "camphor",
+    "conifer",
+    "zelkova",
+    "maple"
+   ],
+   "grass": [
+    "broadleaf",
+    "zelkova",
+    "camphor",
+    "maple",
+    "shrub"
+   ],
+   "lot": [
+    "shrub",
+    "shrub",
+    "broadleaf",
+    "maple"
+   ],
+   "cemetery": [
+    "conifer",
+    "broadleaf",
+    "shrub"
+   ],
+   "play": [
+    "broadleaf",
+    "maple"
+   ]
+  },
+  "street": {
+   "roads": [
+    "arterial",
+    "street"
+   ],
+   "spacing": 12,
+   "species": [
+    "camphor",
+    "zelkova",
+    "broadleaf"
+   ]
+  },
+  "riverside": {
+   "species": [
+    "willow",
+    "broadleaf",
+    "camphor",
+    "shrub"
+   ]
+  }
+ },
+ "props": {
+  "lanternLine": null,
+  "vending": {
+   "perShop": 0
+  },
+  "curveMirror": null,
+  "guardrail": null,
+  "lotEdge": {
+   "roads": [
+    "street",
+    "lane",
+    "alley"
+   ],
+   "kinds": [
+    "house"
+   ],
+   "styles": [
+    "hedge",
+    "fence",
+    "hedge"
+   ]
+  },
+  "streetLamp": {
+   "roads": [
+    "arterial",
+    "street",
+    "promenade"
+   ],
+   "spacing": 28
+  },
+  "utilityPole": null
+ }
+}
