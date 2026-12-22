@@ -13,6 +13,7 @@
  * shared/city.ts; then the workers are started and the page proper is loaded.
  */
 import { install } from './live.ts';
+import { guideFor, SIGN } from './guide.ts';
 
 const q = new URLSearchParams(location.search), at = (q.get('at') ?? '').split(',').map(Number);
 /** Where the page opens when the address names no place, and how: Santa Cruz, looking down over the town to the wharf and Monterey Bay. */
@@ -56,9 +57,11 @@ async function sky(): Promise<{ tz: string; env: unknown[] }> {
   } catch { return fallback; }
 }
 
+/** The landmarks of a place the site knows, as a tour and as names on the map (guide.ts). */
+const guide = guideFor(lat, lon, half);
 say('Finding ' + name);
 // the map's sources can fail the page (a dropped connection, a release Overture no longer keeps): say so and stop
-const [here, live] = await Promise.all([sky(), install({ lat, lon, half, tiles: home ? tilesAt + home.slug + '/' : undefined, whole: q.get('parts') === '0' }, say)]).catch((e) => {
+const [here, live] = await Promise.all([sky(), install({ lat, lon, half, tiles: home ? tilesAt + home.slug + '/' : undefined, whole: q.get('parts') === '0', guide }, say)]).catch((e) => {
   const p = boot?.querySelector('p');
   if (home || !kept.length || !p) say('The map data for this place could not be reached, so there is nothing to draw. Reload to try again.');
   else {
@@ -77,7 +80,7 @@ const reach = half * 1000, mLat = 111320, mLon = 111320 * Math.cos((lat * Math.P
   tz: here.tz, center: { lat, lon },
   bounds: { south: lat - reach / mLat, north: lat + reach / mLat, west: lon - reach / mLon, east: lon + reach / mLon },
   view: ok ? { open: { ...spot, dist: 3400, az: 20, tilt: 26 }, openPhone: { ...spot, dist: 4400, az: 20, tilt: 28 } } : START.view,
-  places: [[name, { ...spot, dist: 3400, az: 20, tilt: 30 }], ['From above', { x: 0, z: 0, dist: 9000, az: 0, tilt: 62 }], ['The whole map', { x: 0, z: 0, dist: reach * 1.3, az: 0, tilt: 50 }]],
+  places: [[name, { ...spot, dist: 3400, az: 20, tilt: 30 }], ...(guide?.views ?? []), ['From above', { x: 0, z: 0, dist: 9000, az: 0, tilt: 62 }], ['The whole map', { x: 0, z: 0, dist: reach * 1.3, az: 0, tilt: 50 }]],
   text: {
     buildingRest: 'Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints). Height is estimated from the kind of building where none is recorded',
     form: 'Buildings, streets, water and land are Overture Maps data and the ground’s height is Mapterhorn’s, both built into this map in your browser while you look. In the United States the ground and low roofs are colored from U.S. Geological Survey aerial photographs. Walls, windows and trees are stylized.',
@@ -90,3 +93,4 @@ await import('../main.ts');
 void import('./feeds.ts').then((m) => m.mount({ lat, lon, half }, (globalThis as any).lb));
 void import('./goto.ts').then((m) => m.mount({ lat, lon, half, name }, kept));
 void import('./imagery.ts').then((m) => m.mount({ lat, lon, half }));
+{ const s = guide?.tour.stops.find((q) => q.n === SIGN); if (s) void import('./sign.ts').then((m) => m.mount((globalThis as any).lb.e, s.x, s.z)); }
