@@ -36,7 +36,9 @@ export function buildRails(scene, preset, surface) {
       lift = pts.map((_, i) => { const d = Math.min(rampA ? i : Infinity, rampB ? n - 1 - i : Infinity), t = Math.min(1, d / 50); return HIGH * t * t * (3 - 2 * t); });
       ys = pts.map((_, i) => { const a = Math.max(0, i - W), b = Math.min(n, i + W + 1), smooth = (sum[b] - sum[a]) / (b - a), k = lift[i] / HIGH; return raw[i] + (smooth - raw[i]) * k + lift[i]; });
     }
-    return { road, elevated, pts, ys, lift, length: pts.length - 1 };
+    // The heights the cars ride at: the track's, evened over a few metres as springs would. A street has short ledges where another meets it on a hill, and a car took each as a jolt.
+    let ride = ys; for (let pass = 0; pass < 2; pass++) { const from = ride; ride = from.map((_, i) => { const w = Math.min(3, i, from.length - 1 - i); let sum = 0; for (let j = i - w; j <= i + w; j++) sum += from[j]; return sum / (2 * w + 1); }); }
+    return { road, elevated, pts, ys, ride, lift, length: pts.length - 1 };
   };
   for (const line of lines) {
     let run = [];
@@ -48,6 +50,9 @@ export function buildRails(scene, preset, surface) {
   const index = (track, s) => Math.max(0, Math.min(track.length, Math.round(s)));
   const along = (track, s) => track.pts[index(track, s)];
   const yAt = (track, s) => track.ys[index(track, s)];
+  // Where a car's bogie s metres along a track is, between the points too: [x, height, z]. (By the nearest point a car stood still for a few frames and then
+  // jumped a whole metre, and on a hill up or down with it. Past an end the track runs straight on.)
+  const between = (track, s) => { const k = Math.max(0, Math.min(track.length - 1, Math.floor(s))), t = s - k, a = track.pts[k], b = track.pts[k + 1]; return [a[0] + (b[0] - a[0]) * t, track.ride[k] + (track.ride[k + 1] - track.ride[k]) * t, a[1] + (b[1] - a[1]) * t]; };
   const nearestOn = (track, x, z) => { let best = Infinity, at = 0; track.pts.forEach((p, k) => { const d = Math.hypot(p[0] - x, p[1] - z); if (d < best) { best = d; at = k; } }); return [at, best]; };
 
   // Is there another track beside this one? (side = 1 is right of the direction of travel, -1 is left. px = x - dz * side * d, pz = z + dx * side * d)
@@ -683,9 +688,9 @@ export function buildRails(scene, preset, surface) {
         const q = head - k * carLen - carLen / 2, s = way > 0 ? q : L - q, on = s > 1 && s < L - 1, mover = train.movers[k];
         car.visible = on; mover.off = !on || (track.elevated && track.lift[index(track, s)] > 2.5);   // a train up on a viaduct does not hit people walking underneath
         if (!on) return;
-        const [x, z, dx, dz] = along(track, s);
-        const reach = carLen * 0.32, yFront = yAt(track, s + reach * way), yBack = yAt(track, s - reach * way);     // on a slope the body tilts, from the heights of the front and rear bogies
-        car.rotation.order = 'YXZ'; car.position.set(x, (yFront + yBack) / 2 + 0.23, z); car.rotation.y = Math.atan2(dx * way, dz * way); car.rotation.x = -Math.atan2(yFront - yBack, reach * 2);
+        const reach = carLen * 0.32, [fx, fy, fz] = between(track, s + reach * way), [bx, by, bz] = between(track, s - reach * way), run = Math.hypot(fx - bx, fz - bz) || 1;   // the body rests on its front and rear bogies: they give its place, its heading and, on a slope, its tilt
+        const x = (fx + bx) / 2, z = (fz + bz) / 2, dx = (fx - bx) / run, dz = (fz - bz) / run;
+        car.rotation.order = 'YXZ'; car.position.set(x, (fy + by) / 2 + 0.23, z); car.rotation.y = Math.atan2(dx, dz); car.rotation.x = -Math.atan2(fy - by, run);
         mover.ax = x - dx * carLen / 2; mover.az = z - dz * carLen / 2; mover.bx = x + dx * carLen / 2; mover.bz = z + dz * carLen / 2;
       });
     }
