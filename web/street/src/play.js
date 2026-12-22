@@ -744,6 +744,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
           lastDistance = eased;
         } else lastDistance = now3;
       }
+      if (code && !following && spawn) { player.rotation.y = heading; avatar.rotation.set(riding ? ride.pitch || 0 : 0, modelTurn, riding ? ride.lean : 0, 'YXZ'); }   // seen from the overview too, the rider sits as the machine stands
       world.update(dt, following ? player.position : controls.target, camera.position);
       if (finishMode !== 'plain') stabiliseSunShadow(world.sun);
       advanceWind(dt); skyDome?.update(camera);
