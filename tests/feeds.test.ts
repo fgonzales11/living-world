@@ -59,3 +59,12 @@ describe('true sizes', () => {
   it('draws planes as large as they are built', () => { expect(aircraftSize('B738')).toEqual({ len: 39.5, span: 35.8 }); expect(aircraftSize('A388')!.span).toBeGreaterThan(79); expect(aircraftSize('ZZZZ')).toBeUndefined(); for (const t of ['A19N', 'E295', 'E190', 'BCS3']) expect(aircraftModel(t)).toBe('narrow'); expect(aircraftModel('B350')).toBe('prop'); });
   it('flies them at their true height until well clear of the ground', () => { expect(skyY(1400)).toBe(1400); expect(skyY(1700, 1600)).toBe(1700); expect(skyY(1600 + TRUE_SKY + 1000, 1600)).toBeCloseTo(1600 + TRUE_SKY + 220); });
 });
+
+describe('a page without its feed', () => {
+  const r = (status: number, type: string) => new Response('', { status, headers: { 'content-type': type } });
+  it('gives up only where there is no feed, not on a passing error page', async () => {
+    const { noFeed } = await import('../web/src/stream/feeds.ts');
+    expect(noFeed(r(200, 'text/html'))).toBe(true); expect(noFeed(r(404, 'text/html'))).toBe(true);
+    for (const s of [429, 500, 502, 503, 504]) expect(noFeed(r(s, 'text/html')), String(s)).toBe(false); expect(noFeed(r(502, 'application/json'))).toBe(false); expect(noFeed(r(200, 'application/json; charset=utf-8'))).toBe(false);
+  });
+});

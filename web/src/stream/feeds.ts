@@ -12,6 +12,9 @@ interface Told { now: number; entities: Entity[]; airports?: { iata: string; nam
 const FEEDS = [{ kind: 'air', source: 'aircraft', every: 5000, keep: 60e3 }, { kind: 'sea', source: 'openwaters', every: 20e3, keep: 600e3 }] as const;
 export const NAMES = [{ id: 'aircraft', name: 'Planes: adsb.fi and adsb.lol' }, { id: 'openwaters', name: 'Ships: Open Waters AIS' }] as unknown as SourceRecord[];
 
+/** A plain static host has nothing at the feed's address, or its own page: there is no feed to wait for. Any other error page may pass, so is asked again. */
+export const noFeed = (r: Pick<Response, 'ok' | 'status' | 'headers'>) => !r.headers.get('content-type')?.includes('json') && (r.ok || [404, 405, 410].includes(r.status));
+
 export function mount(w: { lat: number; lon: number; half: number }, { live, app }: { live: Live; app: App }) {
   app.setNames(NAMES);
   let ahead = -Infinity;   // how far the feeds' clock is ahead of this one; an answer kept a while on its way here reads as behind, so the most is the truest
@@ -24,9 +27,8 @@ export function mount(w: { lat: number; lon: number; half: number }, { live, app
       busy = true;
       try {
         const hpa = Math.round(Number(live.get('weather')?.pressureHpa)), q = new URLSearchParams({ at: `${w.lat.toFixed(2)},${w.lon.toFixed(2)}`, half: String(w.half), ...(f.kind === 'air' && hpa ? { qnh: String(hpa) } : {}) });
-        const r = await fetch(`/feed/${f.kind}?${q}`, { signal: AbortSignal.timeout(30e3) }), json = r.headers.get('content-type')?.includes('json');
-        if (!json) { live.take(f.source, live.now(), [], health('dormant')); return; }   // a plain static host: there is no feed here to wait for
-        const d = await r.json(); if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
+        const r = await fetch(`/feed/${f.kind}?${q}`, { signal: AbortSignal.timeout(30e3) }); if (noFeed(r)) { live.take(f.source, live.now(), [], health('dormant')); return; }
+        const d = r.ok ? await r.json() : await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
         const t = d as Told; fails = 0; good = Date.now(); last = t.entities; ahead = Math.max(ahead, t.now - Date.now()); live.take(f.source, Date.now() + ahead, last, health('ok'));
         if (!named && t.airports) { named = true; for (const a of t.airports) VIEWS.push([a.name, { x: toX(a.lon), z: toZ(a.lat), dist: 5200, az: 20, tilt: 30 }]); }
         next(f.every);
