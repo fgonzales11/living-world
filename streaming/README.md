@@ -48,6 +48,23 @@ Measured 18–19 December 2026, this Mac, headless Chrome, cold, 1500 × 950, to
 (a street tile of a dense city is 0.5–1.3 MB compressed, mostly footpaths and tags the map never reads), and only
 zoom 14 keeps heights and street classes, so there is no lighter level to read instead.
 
+### Planes and ships
+
+The map shows the planes and ships that are there now, with no key: planes from adsb.fi (adsb.lol when it does not answer), ships from
+Open Waters AIS. The page asks its own site, `/feed/air` and `/feed/sea`, which asks the providers, keeps each answer for a few
+seconds and withholds what must not be shown (military, privacy-listed and private registrations). `npm run live` answers
+these itself; a site on Vercel does it in one function (`live/api/feed.ts`), which `npm run live:build` puts beside the page too. On a host
+that only serves files the page works without them.
+
+- **Landings and take-offs.** `server/src/feeds/airports.json` holds the runways of 4,009 airports (OurAirports; made by
+  `node tools/airports.mjs`). A plane low, in line with a runway and descending or climbing is said to be landing at or taking off from it.
+- **Height.** True up to 1,500 m above the ground, compressed above. Pressure altitude is put right for the day's pressure.
+- **Size.** Everything is drawn at its real size (`web/src/live/sizes.ts`): a plane as its type is built, a ship as long and wide
+  as it reports, or as is usual for its kind when it reports nothing believable. A dot marks what is too small to see from afar.
+- **Coverage** depends on volunteers' receivers: some ports and airports have few or none.
+- **Terms.** adsb.fi and Open Waters AIS are free for personal use. For anything else set `AIRCRAFT_PROVIDER=adsb.lol` (ODbL) and
+  arrange the ships with Open Waters: [DATA_LICENSES.md](../DATA_LICENSES.md).
+
 ### On foot
 
 "Enter" on any place opens it at street level, built from the same Overture tiles: [docs/STREET.md](../docs/STREET.md).

@@ -18,6 +18,11 @@ export class Live {
     es.onerror = () => { this.state(false); es.close(); if (this.es !== es) return; this.es = null; setTimeout(() => this.start(), this.wait * (0.8 + Math.random() * 0.4)); this.wait = Math.min(30000, this.wait * 1.8); };
     if (!this.dog) this.dog = setInterval(() => { if (this.es && Date.now() - this.lastMsg > 45000) { this.state(false); this.es.close(); this.start(); } }, 10000);
   }
+  /** Everything one feed has to show, in place of what it showed before: for a page that asks its feeds itself (web/src/stream/feeds.ts). */
+  take(source: string, now: number, list: Entity[], health: SourceHealth) {
+    const keep = new Set(list.map((e) => e.id)), del = [...this.entities.values()].filter((e) => e.source === source && !keep.has(e.id)).map((e) => e.id);
+    this.lastMsg = Date.now(); this.delta({ now, up: list, del, health: [health] }, false); this.onState.forEach((f) => f());
+  }
   private dog: any = 0;
   private state(c: boolean) { if (c !== this.connected) { this.connected = c; this.onState.forEach((f) => f()); } }
   private clock(t: number) { const s = t - Date.now(); this.skew = this.skew ? this.skew * 0.9 + s * 0.1 : s; }

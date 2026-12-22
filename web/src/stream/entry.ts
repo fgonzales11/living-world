@@ -87,5 +87,6 @@ const reach = half * 1000, mLat = 111320, mLon = 111320 * Math.cos((lat * Math.P
 };
 console.info('[live]', name, live.note);
 await import('../main.ts');
+void import('./feeds.ts').then((m) => m.mount({ lat, lon, half }, (globalThis as any).lb));
 void import('./goto.ts').then((m) => m.mount({ lat, lon, half, name }, kept));
 void import('./imagery.ts').then((m) => m.mount({ lat, lon, half }));

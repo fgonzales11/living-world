@@ -8,7 +8,8 @@ import { CENTER } from '../shared/model.ts';
 import { check, CITY, ENGINE } from '../shared/city.ts';
 import { sunMoon } from '../web/src/engine/sky.ts';
 import { toLat, toLon, toX, toZ } from '../shared/geo.ts';
-import { Path, aircraftModel, skyY } from '../web/src/live/fleet.ts';
+import { Path } from '../web/src/live/fleet.ts';
+import { aircraftModel, skyY } from '../web/src/live/sizes.ts';
 import { decodeHeight, decodeTile } from '../web/src/engine/codec.ts';
 import { LAYERS, layerOfEvent } from '../web/src/live/layers.ts';
 
@@ -81,7 +82,7 @@ describe('sky', () => {
 describe('geometry', () => {
   it('round-trips coordinates', () => { const lon = CENTER.lon + 0.0553, lat = CENTER.lat + 0.0089; expect(toLon(toX(lon))).toBeCloseTo(lon, 9); expect(toLat(toZ(lat))).toBeCloseTo(lat, 9); expect(toX(CENTER.lon)).toBe(0); });
   it('projects onto a path and back', () => { const p = new Path(Float32Array.from([0, 0, 5, 0, 100, 0, 5, 1, 100, 100, 9, 0])); expect(p.len).toBe(200); const [s, d] = p.project(50, 4); expect(s).toBeCloseTo(50); expect(d).toBeCloseTo(4); const o = p.at(150, { x: 0, y: 0, z: 0, tx: 0, tz: 0, u: 0 }); expect([o.x, o.z, o.y]).toEqual([100, 50, 7]); });
-  it('picks plausible aircraft', () => { expect(aircraftModel('B789')).toBe('wide'); expect(aircraftModel('A321')).toBe('narrow'); expect(aircraftModel('E75L')).toBe('regional'); expect(aircraftModel('', 'A7')).toBe('heli'); expect(skyY(200)).toBe(200); expect(skyY(10000)).toBeLessThan(2500); });
+  it('picks plausible aircraft', () => { expect(aircraftModel('B789')).toBe('wide'); expect(aircraftModel('A321')).toBe('narrow'); expect(aircraftModel('E75L')).toBe('regional'); expect(aircraftModel('', 'A7')).toBe('heli'); expect(skyY(200)).toBe(200); expect(skyY(10000)).toBeLessThan(4000); });
   it('gives every switchable event a layer', () => { expect(layerOfEvent({ kind: 'sports', source: 'x' } as any)?.id).toBe('sports'); expect(new Set(LAYERS.map((l) => l.id)).size).toBe(LAYERS.length); });
 });
 
