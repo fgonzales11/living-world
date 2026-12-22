@@ -1,7 +1,7 @@
 import { HttpError, type FetchOpts } from './adapter.ts';
+import { userAgent } from './plain.ts';
+export { userAgent };
 
-/** Deliberately generic: no project, operator or contact. Operators may set their own identity with USER_AGENT. */
-export const userAgent = () => process.env.USER_AGENT || 'open-data-client/1.0';
 interface Cached { etag?: string; modified?: string; body: Buffer }
 
 /** Conditional-request aware fetcher, one per adapter. */

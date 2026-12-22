@@ -4,6 +4,8 @@
   "installCommand": "cd .. && npm ci --ignore-scripts",
   "buildCommand": "sh build.sh",
   "outputDirectory": "dist",
+  "functions": { "api/feed.ts": { "maxDuration": 30 } },
+  "rewrites": [{ "source": "/feed/:kind", "destination": "/api/feed?kind=:kind" }],
   "headers": [
     { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
     { "source": "/tiles/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600" }] },

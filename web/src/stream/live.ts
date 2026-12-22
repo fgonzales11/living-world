@@ -16,6 +16,8 @@ export interface LiveCity {
   tile(url: string): Promise<Decoded>;
   stats(): Promise<Record<string, unknown>>;
   note: Record<string, number>;
+  /** the level of the river or lake at a point of the map (engine metres), or nothing where there is none within a few steps */
+  water(x: number, z: number): number | null;
 }
 
 export async function install(w: Where, say: (s: string) => void = () => {}): Promise<LiveCity> {
@@ -76,6 +78,12 @@ export async function install(w: Where, say: (s: string) => void = () => {}): Pr
       const m = /\/city\/([a-z])\/(-?\d+)_(-?\d+)\.bin/.exec(url); if (!m) return Promise.reject(new Error('404'));
       const kind = m[1], tx = +m[2], ty = +m[3];
       return new Promise((ok, no) => { const id = ++jid; jobs.set(id, { ok, no, kind, t: performance.now() }); build[pick(kind, tx, ty)].postMessage({ type: 'job', id, kind, tx, ty }); });
+    },
+    water(x, z) {
+      const i0 = Math.round((x - f.gx0) / CELL), j0 = Math.round((-z - f.gn0) / CELL); let best: number | null = null, bd = Infinity;
+      // a ship's fix can fall on the bank: the nearest water within 100 m is the water it is on
+      for (let dj = -3; dj <= 3; dj++) for (let di = -3; di <= 3; di++) { const i = i0 + di, j = j0 + dj, d = di * di + dj * dj; if (i < 0 || j < 0 || i >= f.gw || j >= f.gh || d >= bd) continue; const o = j * f.gw + i; if (F.wet[o]) { bd = d; best = F.wet[o] === 2 ? 0 : Math.max(F.wl[o], 0.75); } }
+      return best;
     },
     async stats() {
       const netS = await new Promise((ok) => { const id = ++sid; asks.set(id, ok); netW.postMessage({ type: 'stats', id }); });
