@@ -7,11 +7,13 @@
 - **By address:** `street.html?at=48.8570,2.3590&name=Paris`, with `&size=` (100 to 1000 m, 500 unless told otherwise), `&hour=18.5`, `&weather=clear|after|cloudy|rain|snow`, `&season=spring|summer|autumn|winter`.
 
 Walk with WASD or the arrows, Shift to run, Space to jump, drag to look. "Town" opens HakoniwaCity's own controls: time, weather, season, finish, one's own
-character (GLB), photographs and video, and exports. Near the edge of the square the next one is fetched and built, and the walk goes on into it.
+character (GLB), photographs and video, and exports. While one goes on, the next square is fetched and built between the
+frames of this one, and takes its place in one frame when it is ready.
 
-**On the Matrix basemap** the streets have a look of their own (`&basemap=matrix`): always a wet night, with walls, ground and sky written over in running characters, and lit signs
+**On the Matrix basemap** the streets have a look of their own (`&basemap=matrix`): always a wet night, with walls, ground and sky written over in running characters, a black road, and lit signs
 on the fronts. One starts on a motorcycle: W and S to go and to brake, A and D to steer, Shift for more speed, Space to stop hard. `F` gets off and on again, and on foot it is the
-usual walk, run and jump; when the motorcycle has been left far behind, `F` brings it. The rider (Wren), the motorcycle (the Moth), the characters and the signs are this project's own.
+usual walk, run and jump; when the motorcycle has been left far behind, `F` brings it. The rider (Wren, in charcoal armored gear with silver
+panels), the motorcycle (the Moth, black with silver bands), the characters and the signs are this project's own.
 Every other basemap opens the streets described above.
 
 ## What is real and what is invented
@@ -30,7 +32,9 @@ It is an impression of the place, not a survey: a building has the right shape a
 | | |
 |---|---|
 | `web/street.html`, `web/src/street/enter.ts` | the page, and the walk from one square into the next |
-| `web/src/street/raw.ts` | Overture tiles → HakoniwaCity's `raw.json` |
+| `web/src/street/walk.ts` | when the next square is asked for, and where |
+| `web/src/street/raw.ts`, `reader.ts`, `town.worker.ts` | Overture tiles → HakoniwaCity's `raw.json`, read in a worker |
+| `web/street/src/steps.js`, `prepare` in `app.js`, `background` and `ready` in `play.js` | building the next square a few milliseconds at a time |
 | `web/src/street/terrain.ts` | the ground |
 | `web/src/street/region.ts` | a country's preset, side of the road and language |
 | `web/src/ui/enter.ts` | the button on the map |
@@ -43,5 +47,6 @@ It is an impression of the place, not a survey: a building has the right shape a
 ## Limits
 
 - Overture keeps a release for about two months. When `RELEASE` in `web/src/stream/source.ts` is gone, both pages fail until it is moved on.
-- A square takes some seconds to fetch and build, and the picture stands still while the next one is put in place. It wants a computer with a real graphics card; "Run lighter" is in the Town panel.
+- A square takes some seconds to fetch and build. If it is not ready in time the motorcycle eases off towards the edge until it is. On a device that reports less than 4 GB of memory
+  two squares are not held at once, and the picture stands still while the next one is built. Moving traffic and people start afresh in the next square. It wants a computer with a real graphics card; "Run lighter" is in the Town panel.
 - A railway's bridges and tunnels are placed from its junctions. Where the map gives only one, their place along the line is an estimate.
