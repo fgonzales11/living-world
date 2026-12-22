@@ -169,7 +169,12 @@ blue and violet lines on the towers, and three things that are imagined and not 
 - a raised transit line with ring-shaped stations. Its stops are the main-street points nearest the knots of a 1.1 km net,
   and it runs between them by the shortest way along the streets, where there is town enough. It is not a real or planned line.
 
-They are worked out from the engine's own tiles, so any place has them, baked or streamed, the same each time. Another
+Ships and ferries have forms of their own there (`web/src/live/futureships.ts`): dark hulls with lines of light, lit decks, a
+glow on the water and a coloured wake. The colour tells the trade: blue for cargo, violet for tankers, cyan for passengers,
+amber for tugs and pilots, green for fishing and research, pale blue for sailing and pleasure boats. Only the look is imagined. Each form is as long and
+as wide as the natural one and no taller, so ships keep their true size, place and heading. Planes look the same on every basemap.
+
+The gardens, screens and line are worked out from the engine's own tiles, so any place has them, baked or streamed, the same each time. Another
 basemap makes none of them; choosing this one reads the near building tiles again to add them. About Times Square
 it draws 11% more triangles than the natural map (3.76 against 3.38 million).
 
