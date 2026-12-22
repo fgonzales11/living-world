@@ -82,7 +82,7 @@ export interface BPiece { id: string; p: Paths; cut: number; h: number | null; f
 export interface BTile { x: number; y: number; box: Box; b: BPiece[] }
 // ---------------------------------------------------------------- roads and rails
 export interface Flag { values: string[]; between?: [number, number] }
-export interface RPiece { id: string; c: Line; cutA: boolean; cutB: boolean; rail: string; cls: string; link: boolean; sub: string; flags: Flag[]; name: string }
+export interface RPiece { id: string; c: Line; cutA: boolean; cutB: boolean; rail: string; cls: string; link: boolean; sub: string; flags: Flag[]; /** which level it runs on, where that is not the ground's */ levels: { value: number; between?: [number, number] }[]; name: string }
 export interface TTile { x: number; y: number; box: Box; r: RPiece[] }
 // ---------------------------------------------------------------- land, water and what stands on them
 export interface Area { p: Paths; bb: Box; c: string; rnd: number; whole: boolean }
@@ -136,7 +136,8 @@ export class Source {
         const ft = l.feature(i), q = ft.properties as Record<string, any>; if (ft.type !== 2) continue;
         const rail = q.subtype === 'rail' ? RAIL[q.class] ?? '' : ''; if (q.subtype !== 'road' && !rail) continue;
         let flags: Flag[] = []; const fs = q.subtype === 'road' ? q.road_flags : q.rail_flags; if (typeof fs === 'string') try { flags = JSON.parse(fs); } catch { /* none */ }
-        for (const g of lines(a, ft)) out.r.push({ id: String(q.id), ...g, rail, cls: q.class ?? '', link: q.subclass === 'link', sub: q.subclass ?? '', flags, name: q['@name'] ?? '' });
+        let levels: RPiece['levels'] = []; if (typeof q.level_rules === 'string') try { levels = JSON.parse(q.level_rules); } catch { /* none */ }
+        for (const g of lines(a, ft)) out.r.push({ id: String(q.id), ...g, rail, cls: q.class ?? '', link: q.subclass === 'link', sub: q.subclass ?? '', flags, levels, name: q['@name'] ?? '' });
       }
       return out;
     });

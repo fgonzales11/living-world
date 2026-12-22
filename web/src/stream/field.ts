@@ -9,8 +9,12 @@ import { type Paths, type Grid, blur, fill, minFilter, nearest, unite, meet, rec
 import type { Source } from './source.ts';
 
 export interface Fields {
-  /** the ground at each node of the height grid, metres; row 0 is the southernmost */
+  /** the ground at each node of the height grid, metres; row 0 is the southernmost. A node under water is no riverbed: it stands where it must for the ground to come down to the waterline at the bank's height (levelShore) */
   hg: Float32Array;
+  /** what stands over water stands no lower than this: the height of the bank there; over land, the ground itself */
+  lo: Float32Array;
+  /** how far each node of water is from land, metres; 0 on land */
+  off: Float32Array;
   /** the level water stands at there */
   wl: Float32Array;
   /** 0 land, 1 inland water, 2 sea, at each node */
@@ -48,9 +52,11 @@ async function elevation(f: Frame, decode: Decode): Promise<{ raw: Float32Array;
 export async function makeFields(f: Frame, src: Source, decode: Decode): Promise<{ fields: Fields; shore: ArrayBuffer; hoods: Hood[]; places: Place[]; note: Record<string, number> }> {
   const t0 = performance.now(), box: Box = [f.x0, f.n0, f.x1, f.n1];
   let zb = 11; while (zb > 7 && tilesOf(f, box, zb).length > 6) zb--;
+  // the shore is wanted finer than the names are: the ground is brought level with it (levelShore)
+  let zw = 12; while (zw > zb && tilesOf(f, box, zw).length > 20) zw--;
   const [el, low, div] = await Promise.all([
     elevation(f, decode),
-    Promise.all(tilesOf(f, box, zb).map(([x, y]) => src.ground(x, y, zb))),
+    Promise.all(tilesOf(f, box, zw).map(([x, y]) => src.ground(x, y, zw))),
     Promise.all(tilesOf(f, box, Math.min(zb, 10)).map(([x, y]) => src.divisions(x, y, Math.min(zb, 10)))),
   ]);
   const t1 = performance.now(), n = f.gw * f.gh, node: Grid = { x0: f.gx0 - CELL / 2, n0: f.gn0 - CELL / 2, cell: CELL, w: f.gw, h: f.gh };
@@ -84,10 +90,8 @@ export async function makeFields(f: Frame, src: Source, decode: Decode): Promise
       } else if (low > size * 0.5) for (const i of cells) if (wl[i] < TIDAL) wet[i] = 2;
     }
   }
-  // the ground: under water it takes the height of the nearest shore, so that a bank does not fall away and a bridge has ends to rest on
-  const dry = new Uint8Array(n); let anyDry = false, anyWet = false; for (let i = 0; i < n; i++) { dry[i] = wet[i] ? 0 : 1; if (dry[i]) anyDry = true; else anyWet = true; }
-  let land = el.raw; if (anyDry && anyWet) { const { idx } = nearest(dry, f.gw, f.gh); land = new Float32Array(n); for (let i = 0; i < n; i++) land[i] = el.raw[idx[i] < 0 ? i : idx[i]]; }
-  const hg = blur(land, f.gw, f.gh, 0.45); for (let i = 0; i < n; i++) hg[i] = Math.round(Math.min(Math.max(hg[i], 1.15), TOP) * 16) / 16;
+  // the ground: along the water it comes down to a bank of an even height
+  const { hg, lo, off } = levelShore(f, low, el.raw, wet, wl); for (const a of [hg, lo]) for (let i = 0; i < n; i++) a[i] = Math.round(Math.min(Math.max(a[i], wet[i] && a === hg ? DEEP : 1.15), TOP) * 16) / 16;
 
   // how far each cell of sea is from land, for the sea's colour
   const cg: Grid = { x0: f.gx0, n0: f.gn0, cell: CELL, w: f.gw - 1, h: f.gh - 1 }, sm = new Uint8Array(cg.w * cg.h), notSea = new Uint8Array(cg.w * cg.h);
@@ -110,7 +114,52 @@ export async function makeFields(f: Frame, src: Source, decode: Decode): Promise
   }
   if (!hoods.length) { const R = 2500, r: [number, number][] = []; for (let k = 0; k <= 48; k++) r.push([Math.round(R * Math.cos((k / 48) * 2 * Math.PI)), Math.round(R * Math.sin((k / 48) * 2 * Math.PI))]); hoods.push({ n: '', x: 0, y: 0, a: Math.round(Math.PI * R * R), r }); for (let j = 0; j < f.gh; j++) for (let i = 0; i < f.gw; i++) if (Math.hypot(f.gx0 + i * CELL, f.gn0 + j * CELL) < R) town[j * f.gw + i] = 1; }
   const places: Place[] = []; for (const d of div) for (const p of d.place) if (p.x > f.x0 && p.x < f.x1 && p.n > f.n0 && p.n < f.n1) places.push({ n: p.name, k: p.k, x: Math.round(p.x), y: Math.round(p.n) });
-  return { fields: { hg, wl, wet, town }, shore, hoods, places, note: { fetchMs: Math.round(t1 - t0), fieldMs: Math.round(performance.now() - t1), elevationZoom: el.z, elevationTiles: el.tiles, lowZoom: zb, hoods: hoods.length, datum } };
+  return { fields: { hg, lo, off, wl, wet, town }, shore, hoods, places, note: { fetchMs: Math.round(t1 - t0), fieldMs: Math.round(performance.now() - t1), elevationZoom: el.z, elevationTiles: el.tiles, lowZoom: zw, hoods: hoods.length, datum } };
+}
+/** How far under the water a node of the height grid may be set. */
+const DEEP = -60;
+/** A bank's height over the water it holds, least and most: the sea's, and a river's or a lake's. */
+const BANK = { sea: [1.25, 2.4], inland: [0.45, 1.6] } as const;
+/**
+ * The ground beside the water. The survey's grid is 31 m wide and the shore runs through its cells anywhere, so heights read from it
+ * along the shore rise and fall with where the grid happens to lie: a coast comes out as a wall of uneven height. Here the shore itself
+ * is walked, a point every 8 m, and the four nodes about each point are moved until the ground read there is the bank's height, which
+ * changes only slowly along the shore. The nodes under water, which are never seen, do nearly all of the moving; the land keeps its survey.
+ */
+export function levelShore(f: Frame, tiles: { box: Box; water: { p: Paths; whole: boolean; sea: boolean }[] }[], raw: Float32Array, wet: Uint8Array, wl: Float32Array): { hg: Float32Array; lo: Float32Array; off: Float32Array } {
+  const W = f.gw, H = f.gh, n = W * H, dry = new Uint8Array(n); let nd = 0; for (let i = 0; i < n; i++) nd += dry[i] = wet[i] ? 0 : 1;
+  const hg = Float32Array.from(raw), off = new Float32Array(n); if (nd === n || !nd) { const h = blur(hg, W, H, 0.45); return { hg: h, lo: h.slice(), off: nd ? off : off.fill(1e4) }; }
+  const land = nearest(dry, W, H), water = nearest(wet, W, H); for (let i = 0; i < n; i++) { off[i] = wet[i] ? land.dist[i] * CELL : 0; hg[i] = raw[land.idx[i]]; }
+  const g = blur(hg, W, H, 0.45);
+  // the bank: what the survey has beside the water, within limits, evened out along the shore
+  const sum = new Float32Array(n), cnt = new Float32Array(n), base = new Float32Array(n), sea = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const j = water.idx[i]; sea[i] = wet[j] === 2 ? 1 : 0; base[i] = sea[i] ? 0 : Math.max(wl[j], 0.75);
+    if (dry[i] && water.dist[i] < 1.5) { const [a, b] = sea[i] ? BANK.sea : BANK.inland; sum[i] = Math.min(b, Math.max(a, raw[i] - base[i])); cnt[i] = 1; }
+  }
+  const sb = blur(sum, W, H, 3), cb = blur(cnt, W, H, 3), bank = new Float32Array(n);
+  for (let i = 0; i < n; i++) bank[i] = base[i] + (cb[i] > 1e-4 ? sb[i] / cb[i] : (sea[i] ? BANK.sea : BANK.inland)[0]);
+  for (let i = 0; i < n; i++) if (wet[i]) g[i] = bank[i];
+  const lo = new Float32Array(n); for (let i = 0; i < n; i++) lo[i] = wet[i] ? bank[i] : Math.min(bank[i], g[i]);
+  // the shore: the outline of all the water of a tile as one, without what lies past the tile's own edge
+  const P: number[] = [];
+  for (const t of tiles) for (const r of unite(t.water.filter((w) => w.sea || !w.whole || areaOf(w.p) > 200).flatMap((w) => w.p))) {
+    if (Math.abs(ringM2(r)) < 200) continue;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const ax = r[j].x / S, ay = r[j].y / S, dx = r[i].x / S - ax, dy = r[i].y / S - ay, m = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 8));
+      for (let k = 0; k < m; k++) { const x = ax + (dx * k) / m, y = ay + (dy * k) / m; if (x > t.box[0] && x < t.box[2] && y > t.box[1] && y < t.box[3] && x > f.gx0 && y > f.gn0 && x < f.x1 && y < f.n1) { const u = (x - f.gx0) / CELL, v = (y - f.gn0) / CELL; if (water.dist[Math.round(v) * W + Math.round(u)] < 2) P.push(u, v); } }   // a pond too small for the grid has no level of its own there
+    }
+  }
+  const N = P.length / 2, at = new Int32Array(N), w = new Float32Array(N * 4), want = new Float32Array(N), o = [0, 1, W, W + 1];
+  for (let k = 0; k < N; k++) {
+    const i = Math.min(W - 2, P[2 * k] | 0), j = Math.min(H - 2, P[2 * k + 1] | 0), a = P[2 * k] - i, b = P[2 * k + 1] - j, q = j * W + i; at[k] = q;
+    w[4 * k] = (1 - a) * (1 - b); w[4 * k + 1] = a * (1 - b); w[4 * k + 2] = (1 - a) * b; w[4 * k + 3] = a * b; for (let c = 0; c < 4; c++) want[k] += w[4 * k + c] * bank[q + o[c]];
+  }
+  for (let round = 0; round < 60; round++) for (let s = 0; s < N; s++) {
+    const k = round & 1 ? N - 1 - s : s, q = at[k]; let h = 0, m = 0; for (let c = 0; c < 4; c++) { const v = w[4 * k + c]; h += v * g[q + o[c]]; m += v * v * (dry[q + o[c]] ? 0.06 : 1); }
+    const e = (0.8 * (want[k] - h)) / (m + 0.01); for (let c = 0; c < 4; c++) { const i = q + o[c]; g[i] = Math.max(DEEP, g[i] + e * w[4 * k + c] * (dry[i] ? 0.06 : 1)); }
+  }
+  return { hg: g, lo, off };
 }
 /** The highest ground the engine's 16-bit heights can hold, with room above it for what stands on the ground, and how far under a high place's lowest ground its heights are measured from. */
 const TOP = 1900, DATUM_UNDER = 40;
@@ -126,7 +175,9 @@ export class Ground {
     const f = this.f, fx = Math.min(Math.max((x - f.gx0) / CELL, 0), f.gw - 1.001), fn = Math.min(Math.max((n - f.gn0) / CELL, 0), f.gh - 1.001), i = fx | 0, j = fn | 0, a = fx - i, b = fn - j, o = j * f.gw + i;
     return (G[o] * (1 - a) + G[o + 1] * a) * (1 - b) + (G[o + f.gw] * (1 - a) + G[o + f.gw + 1] * a) * b;
   }
-  height = (x: number, n: number) => this.at(this.F.hg, x, n);
+  height = (x: number, n: number) => Math.max(this.at(this.F.hg, x, n), this.at(this.F.lo, x, n));
+  /** Metres from land, over water. */
+  offshore = (x: number, n: number) => this.at(this.F.off, x, n);
   level = (x: number, n: number) => Math.max(this.at(this.F.wl, x, n), 0.75);
   rawLevel = (x: number, n: number) => this.at(this.F.wl, x, n);
   private cell(M: Uint8Array, x: number, n: number): number { const f = this.f, i = Math.min(f.gw - 1, Math.max(0, Math.round((x - f.gx0) / CELL))), j = Math.min(f.gh - 1, Math.max(0, Math.round((n - f.gn0) / CELL))); return M[j * f.gw + i]; }

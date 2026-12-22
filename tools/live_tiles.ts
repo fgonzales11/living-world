@@ -43,8 +43,8 @@ function used(theme: string, layer: string, type: number, q: Props): string[] | 
   }
   if (theme === 'transportation') {
     if (layer !== 'segment' || type !== 2) return null;
-    if (q.subtype === 'road') return ['id', 'subtype', 'class', 'subclass', 'road_flags', '@name'];
-    return q.subtype === 'rail' && RAIL[String(q.class)] ? ['id', 'subtype', 'class', 'subclass', 'rail_flags', '@name'] : null;
+    if (q.subtype === 'road') return ['id', 'subtype', 'class', 'subclass', 'road_flags', 'level_rules', '@name'];
+    return q.subtype === 'rail' && RAIL[String(q.class)] ? ['id', 'subtype', 'class', 'subclass', 'rail_flags', 'level_rules', '@name'] : null;
   }
   if (theme === 'divisions') {
     if (layer === 'division_area') return type === 3 && q.class === 'land' && q['@name'] ? ['id', '@name', 'subtype', 'class'] : null;

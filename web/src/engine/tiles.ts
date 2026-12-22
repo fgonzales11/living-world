@@ -9,7 +9,7 @@ import { dress, streets, type Way } from './futuristic.ts';
 import { lampMaterial, treeDepth, treeGeometry, treeMaterial, treeUniforms } from './trees.ts';
 
 export interface CityMeta {
-  lat0: number; lon0: number; tile: number; cell: number; gx0: number; gn0: number; gw: number; gh: number; built: string; v?: string;
+  lat0: number; lon0: number; tile: number; cell: number; gx0: number; gn0: number; gw: number; gh: number; built: string; v?: string; floor?: boolean;
   /** v: a wide region's 32 km tiles, drawn in place of its far tiles when it is seen from a long way off (the bake's bake.json "region"). */
   tiles: Record<'g' | 'f' | 'b' | 'm' | 'l' | 't', [number, number][]> & { v?: [number, number][] }; hoods: { n: string; x: number; y: number; a: number; r: [number, number][] }[]; styles: string[];
   /** The line and height of each great bridge's deck, as x, z, y every 40 m (bake.json "bridges"). */
@@ -34,7 +34,7 @@ function geom(p: Int16Array, a: Uint8Array, i: Uint16Array | Uint32Array, r: num
 /** Streams and level-of-details the baked city. */
 export class City {
   group = new THREE.Group();
-  heightData!: Float32Array; meta!: CityMeta; version = ''; private decks: { p: number[]; x0: number; x1: number; z0: number; z1: number }[] = [];
+  heightData!: Float32Array; /** the ground is no lower than this either, in a map that has it: a live one, whose heights under water are no surface (field.ts) */ private floorData: Float32Array | null = null; meta!: CityMeta; version = ''; private decks: { p: number[]; x0: number; x1: number; z0: number; z1: number }[] = [];
   private have: Record<string, Set<string>> = {};
   /** The 32 km tiles of a wide region, where the bake made them: with them, far tiles are fetched only near the view and let go again. */
   private regions: { tx: number; ty: number; cx: number; cz: number }[] = [];
@@ -75,8 +75,9 @@ export class City {
     this.decks = (this.meta.decks ?? []).map((p) => { const xs = p.filter((_, i) => i % 3 === 0), zs = p.filter((_, i) => i % 3 === 1); return { p, x0: Math.min(...xs) - 45, x1: Math.max(...xs) + 45, z0: Math.min(...zs) - 45, z1: Math.max(...zs) + 45 }; });
     onProgress('terrain');
     const m = this.meta, h = decodeHeight(await (await fetch('/city/height.bin?v=' + this.version)).arrayBuffer(), m.gw, m.gh);
+    const lo = m.floor ? decodeHeight(await (await fetch('/city/floor.bin?v=' + this.version)).arrayBuffer(), m.gw, m.gh) : null; this.floorData = lo && Float32Array.from(lo, (v) => v / 16);
     this.heightData = new Float32Array(h.length); const tex = new Uint16Array(m.gw * m.gh);
-    for (let r = 0; r < m.gh; r++) for (let c = 0; c < m.gw; c++) { const v = h[r * m.gw + c] / 16; this.heightData[r * m.gw + c] = v; tex[(m.gh - 1 - r) * m.gw + c] = THREE.DataUtils.toHalfFloat(v); }
+    for (let r = 0; r < m.gh; r++) for (let c = 0; c < m.gw; c++) { const v = h[r * m.gw + c] / 16; this.heightData[r * m.gw + c] = v; tex[(m.gh - 1 - r) * m.gw + c] = THREE.DataUtils.toHalfFloat(lo ? Math.max(v, lo[r * m.gw + c] / 16) : v); }
     const t = new THREE.DataTexture(tex, m.gw, m.gh, THREE.RedFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
     U.uHeight.value = t; const z0 = -(m.gn0 + (m.gh - 1) * m.cell); U.uHeightBox.value.set(m.gx0 - m.cell / 2, z0 - m.cell / 2, m.gw * m.cell, m.gh * m.cell);
     try {
@@ -85,7 +86,11 @@ export class City {
       shore.uShore.value = st; shore.uShoreBox.value.set(x, z, w, hh);
       U.uNoSea.value = this.shoreData.some((v) => v > 0) ? 0 : 1;   // the field is the distance to land, so all zeros is a place with no sea: its east edge is land's, not open water
     } catch { /* sea still renders, without depth tint */ }
-    const sg = new THREE.PlaneGeometry(260000, 260000, 1, 1); sg.rotateX(-Math.PI / 2); { const a = sg.getAttribute('position'), q = new Float32Array(a.count * 4); for (let i = 0; i < a.count; i++) q.set([a.getX(i), a.getY(i), a.getZ(i), 0], i * 4); sg.setAttribute('pos4', new THREE.BufferAttribute(q, 4)); }
+    // The sea is a sheet 260 km wide. As two triangles its depth is out by metres near the view, where most of each lies behind the camera, and it
+    // cuts through low shores and piers; so it is laid in cells that are small about the view, which it follows (update), and grow outward.
+    const at: number[] = []; for (let v = 130000; v > 200; v /= 2) at.push(-v); at.push(...at.map((v) => -v).reverse()); const k = at.length, sg = new THREE.BufferGeometry(), sp: number[] = [], si: number[] = [];
+    for (const z of at) for (const x of at) sp.push(x, 0, z, 0); for (let j = 0; j + 1 < k; j++) for (let i = 0; i + 1 < k; i++) { const o = j * k + i; si.push(o, o + k, o + 1, o + 1, o + k, o + k + 1); }
+    sg.setAttribute('pos4', new THREE.BufferAttribute(new Float32Array(sp), 4)); sg.setIndex(si);
     this.sea = new THREE.Mesh(sg, this.mats.sea); this.sea.frustumCulled = false; this.sea.renderOrder = 9; /* after the land, so hidden water costs nothing */ this.group.add(this.sea);
   }
   /** The height a thing on wheels rides at: the ground's, or the deck's where it is on a great bridge. */
@@ -98,8 +103,9 @@ export class City {
     return y;
   }
   height(x: number, z: number): number {
-    const m = this.meta, fx = Math.min(Math.max((x - m.gx0) / m.cell, 0), m.gw - 1.001), fn = Math.min(Math.max((-z - m.gn0) / m.cell, 0), m.gh - 1.001), i = fx | 0, j = fn | 0, a = fx - i, b = fn - j, H = this.heightData, o = j * m.gw + i;
-    return (H[o] * (1 - a) + H[o + 1] * a) * (1 - b) + (H[o + m.gw] * (1 - a) + H[o + m.gw + 1] * a) * b;
+    const m = this.meta, fx = Math.min(Math.max((x - m.gx0) / m.cell, 0), m.gw - 1.001), fn = Math.min(Math.max((-z - m.gn0) / m.cell, 0), m.gh - 1.001), i = fx | 0, j = fn | 0, a = fx - i, b = fn - j, o = j * m.gw + i, L = this.floorData;
+    const at = (H: Float32Array) => (H[o] * (1 - a) + H[o + 1] * a) * (1 - b) + (H[o + m.gw] * (1 - a) + H[o + m.gw + 1] * a) * b, y = at(this.heightData);
+    return L ? Math.max(y, at(L)) : y;
   }
   waterInView = true; private shoreData: Uint8Array | null = null; private shoreBox = [0, 0, 1, 1, 1, 1]; private ray = new THREE.Raycaster();
   /** Is this point on the sea, by the shore raster? */
@@ -247,7 +253,7 @@ export class City {
     this.waterInView = water || this.seaInView(cam);
     this.pending = miss + this.ready.length; if (!this.loadedOnce && miss === 0 && this.frame > 5) this.loadedOnce = true;
     this.pump(); if (this.frame % 120 === 0) this.evict();
-    this.sea.position.set(0, U.uTide.value, 0);
+    this.sea.position.set(Math.round(focus.x / 500) * 500, U.uTide.value, Math.round(focus.z / 500) * 500);
     treeUniforms.uKeep.value = 1;
   }
   private evict() {
