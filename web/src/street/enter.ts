@@ -5,6 +5,7 @@
  *   street.html?at=48.8570,2.3590&name=Paris     where to stand: latitude, longitude
  *   &size=500                                    the side of the square built at a time, in metres (100 to 1000)
  *   &hour=18.5&weather=rain&season=autumn        the light and the weather to start in
+ *   &basemap=matrix                              the streets of the Matrix basemap: a wet night written over in code, and a motorcycle
  *
  * A town is a square, but the walk does not end at its edge: near it, the square around where one is going is fetched and built, and one walks on.
  * Inside the map (ui/enter.ts opens this page in a frame) it tells the map where the walker is, so that going back lands there.
@@ -43,10 +44,19 @@ const mine = new WeakSet<object>();
 class Empty extends Error {}
 async function town(ask: Ask): Promise<Town> { const raw = await fetchTown(ask); if (!raw) throw new Empty('Nothing is mapped here'); mine.add(raw); return raw; }
 
+// ---------------------------------------------------------------- the motorcycle of the Matrix streets: what the keys do, and a button for the same
+if (start.matrix) document.body.classList.add('matrix');
+const HINT = { riding: ['Get off', 'W A S D to ride, Shift for more speed, Space to brake'], walking: ['Get on', 'W A S D to walk, Shift to run, Space to jump'], near: ['Get on', 'Your motorcycle is here'] } as const;
+function rideButton(ride: { on: boolean; toggle(): void; onRide: (s: keyof typeof HINT) => void }) {
+  const show = (s: keyof typeof HINT) => { el('ride').replaceChildren(HINT[s][0], Object.assign(document.createElement('kbd'), { textContent: 'F' })); el('keys').textContent = HINT[s][1]; };
+  el('ride').hidden = el('keys').hidden = false; el('ride').onclick = () => { ride.toggle(); el('view').querySelector('canvas')?.focus(); }; ride.onRide = show; show(ride.on ? 'riding' : 'walking');
+}
+
 let current: { game: any; state: any } | null = null;
 g.HAKONIWA_START = {
   lang: new URLSearchParams(location.search).get('lang') === 'ja' ? 'ja' : 'en',
   ...(start.at ? { lat: start.at.lat, lon: start.at.lon, size: start.size } : {}),
+  style: start.matrix ? 'code' : null,
   look: { time: start.hour, weather: start.weather, season: start.season },
   source: {
     async fetchRaw(ask: Ask) {
@@ -59,7 +69,7 @@ g.HAKONIWA_START = {
       return hits.map((h) => ({ name: [h.name, h.where].filter(Boolean).join(', '), lat: h.lat, lon: h.lon }));
     },
   },
-  onTown(at: { game: any; state: any }) { current = at; unveil(); },
+  onTown(at: { game: any; state: any }) { current = at; unveil(); if (at.game.ride) rideButton(at.game.ride); },
 };
 
 // ---------------------------------------------------------------- walking on, and telling the map where one is
@@ -72,7 +82,7 @@ function where() {
 async function walkOn() {
   const w = where(); if (!w || !mine.has(w.raw) || swapping) return;
   if (ahead && ahead.from !== w.raw) ahead = null;
-  const step = nextTown(w.x, w.z, half(w.raw));
+  const step = nextTown(w.x, w.z, half(w.raw), Boolean(current?.game.ride?.on));
   if (step === 'stay') { ahead = null; return; }
   // the square ahead was fetched around a point that is now out of reach (one turned along the edge): ask again
   if (ahead && Math.hypot(w.x + ahead.shift[0], w.z + ahead.shift[1]) > half(w.raw) * 0.55) ahead = null;
