@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { COMMON_FRAG, COMMON_VERT, U } from '../engine/env.ts';
 
 /** Procedural miniatures. Forward is -Z, origin on the ground at the centre, metres.
- *  Vertex colour alpha = how much the instance livery tints that part; `glow`: 0 none, 1 cabin windows, 2 headlamp, 3 tail, 4/5 red/green nav, 6 strobe, 7 deck lights */
-class B {
+ *  Vertex colour alpha = how much the instance livery tints that part; `glow`: 0 none, 1 cabin windows, 2 headlamp, 3 tail, 4/5 red/green nav, 6 strobe, 7 deck lights; on the futuristic ships (futureships.ts) 8 a line in the instance's colour, 9 rooms, 10 their plain body */
+export class B {
   p: number[] = []; n: number[] = []; c: number[] = []; g: number[] = [];
   private tri(a: number[], b: number[], c: number[], col: number[], tint: number, glow: number) {
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(n[0], n[1], n[2]) || 1;
@@ -68,7 +68,8 @@ function ga() { const b = new B(); b.tube(0, [[-4, 0.25, 1.4], [-3.6, 0.6, 1.5],
 const JETS: Record<string, [number, number, number, number, Parameters<typeof airliner>[4]?]> = { narrow: [39, 35, 1.95, 2], wide: [64, 60, 3, 2], quad: [71, 66, 3.1, 4, { hump: true }], regional: [32, 27, 1.4, 2, { tTail: true }], prop: [22, 27, 1.2, 2, { tProp: true }], bizjet: [20, 19, 1.05, 2, { tTail: true }] };
 const PLANES = Object.fromEntries(Object.entries(JETS).flatMap(([k, [l, w, r, e, o]]) => [[k, [airliner(l, w, r, e, o), l, w]], [k + '+', [airliner(l, w, r, e, { ...o, gear: true }), l, w]]])) as Record<string, [B, number, number]>;
 /** `len` and `wide` are the miniature's own size: length by width of a hull at the deck, by wingspan of a plane, by rotor of a helicopter. */
-export const MODELS: Record<string, { geo: THREE.BufferGeometry; len: number; wide: number }> = Object.fromEntries(Object.entries({
+export interface Miniature { geo: THREE.BufferGeometry; len: number; wide: number }
+export const MODELS: Record<string, Miniature> = Object.fromEntries(Object.entries({
   subway: [railcar(20, 3, 3.7, '#c9cccd', 'stripe'), 20], trolley: [railcar(21, 2.65, 3.6, '#ffffff', 'full', '#dfe0dc'), 21], coach: [railcar(25.5, 3.1, 4.7, '#b4b8ba', 'stripe'), 25.5],
   loco: [(() => { const b = new B(); b.box(0, 0.4, 0, 2.7, 1, 17.5, dark); b.box(0, 1.3, 0.8, 3.05, 3.1, 16, '#b9b6c2', { tint: 0.55 }); b.box(0, 1.3, -8.2, 3.05, 2.4, 2.4, '#80276C', { tint: 0.6, tz: 0.5, dz: 0.5 }); b.box(0, 3, -7.2, 2.8, 0.9, 1.2, glass); b.box(0, 4.4, 2, 1.8, 0.4, 8, '#6f6f73'); for (const s of [-0.9, 0.9]) b.box(s, 1.6, -9.4, 0.4, 0.3, 0.2, '#fff', { glow: 2 }); return b; })(), 18.5],
   bus: [bus(12.2, false, 1), 12.2], artic: [bus(18.3, true, 1), 18.3], shuttle: [bus(8, false, 0.9), 8], ferry: [ferry(), 30, 8.6],
@@ -76,11 +77,14 @@ export const MODELS: Record<string, { geo: THREE.BufferGeometry; len: number; wi
   container: [container(), 100, 15], bulk: [bulk(), 100, 15], ropax: [ropax(), 100, 16], ship: [ship(), 80, 13], tanker: [tanker(), 100, 16], cruise: [cruise(), 100, 13], tug: [tug(), 28, 10], sail: [sail(), 14, 4], boat: [boat(), 20, 6], fishing: [fishing(), 24, 7],
 } as Record<string, [B, number, number?]>).map(([k, [b, l, w]]) => [k, { geo: b.build(), len: l, wide: w ?? 3 }]));
 
-const VS = COMMON_VERT + /* glsl */ `attribute vec4 col; attribute float glow; attribute vec3 iTint; attribute vec2 iState; varying vec3 vW; varying vec3 vN; varying vec4 vC; varying float vG; varying vec3 vT; varying vec2 vS;
-void main(){ vec4 w=modelMatrix*instanceMatrix*vec4(position,1.); vW=w.xyz; vN=normalize(mat3(instanceMatrix)*normal); vC=col; vG=glow; vT=iTint; vS=iState; gl_Position=projectionMatrix*viewMatrix*w; }`;
-const FS = COMMON_FRAG + /* glsl */ `varying vec3 vW; varying vec3 vN; varying vec4 vC; varying float vG; varying vec3 vT; varying vec2 vS; uniform float uGhost;
-void main(){ vec3 N=normalize(vN); vec3 alb=mix(vC.rgb,vC.rgb*vT,vC.a); float g=floor(vG+.5); vec3 c=lit(alb,N,vW,mix(.7,1.,N.y*.5+.5)); vec3 V=normalize(cameraPosition-vW); vec3 R=reflect(-V,N); c+=sky(vec3(R.x,abs(R.y),R.z))*(g==1.?.28:.05)*pow(1.-max(dot(N,V),0.),2.)+uSunCol*pow(max(dot(R,uSunDir),0.),40.)*.12;
+const VS = COMMON_VERT + /* glsl */ `attribute vec4 col; attribute float glow; attribute vec3 iTint; attribute vec2 iState; varying vec3 vW; varying vec3 vN; varying vec4 vC; varying float vG; varying vec3 vT; varying vec2 vS; varying vec3 vL;
+void main(){ vL=position; vec4 w=modelMatrix*instanceMatrix*vec4(position,1.); vW=w.xyz; vN=normalize(mat3(instanceMatrix)*normal); vC=col; vG=glow; vT=iTint; vS=iState; gl_Position=projectionMatrix*viewMatrix*w; }`;
+const FS = COMMON_FRAG + /* glsl */ `varying vec3 vW; varying vec3 vN; varying vec4 vC; varying float vG; varying vec3 vT; varying vec2 vS; varying vec3 vL; uniform float uGhost;
+void main(){ REFLCLIP vec3 N=normalize(vN); vec3 alb=mix(vC.rgb,vC.rgb*vT,vC.a); float g=floor(vG+.5); vec3 c=lit(alb,N,vW,mix(.7,1.,N.y*.5+.5)); vec3 V=normalize(cameraPosition-vW); vec3 R=reflect(-V,N); c+=sky(vec3(R.x,abs(R.y),R.z))*(g==1.?.28:.05)*pow(1.-max(dot(N,V),0.),2.)+uSunCol*pow(max(dot(R,uSunDir),0.),40.)*.12;
   c+=vT*vC.a*.10*(uSkyCol+.05); float L=uLamps; if(g==1.) c+=vec3(1.,.80,.50)*L*1.35; else if(g==7.) c+=vec3(1.,.78,.48)*L*1.5; else if(g==2.) c+=vec3(1.,.95,.82)*(L*7.+.25); else if(g==3.) c+=vec3(1.,.05,.02)*(L*3.+.1); else if(g==4.) c+=vec3(1.,.05,.04)*(L*6.+.3); else if(g==5.) c+=vec3(.1,1.,.3)*(L*5.+.3); else if(g==6.){ float s=smoothstep(.9,1.,sin(uTime*5.+vS.x*40.)); c+=vec3(1.,.9,.85)*s*(L*14.+2.); }
+  else if(g==8.){ float run=fract(vL.z*.011+uTime*.09+vS.x*7.); c=c*.3+vT*(.75+1.5*exp(-pow((run-.5)*9.,2.)))*uFut*1.5; } /* a slow pulse runs aft along the ship's lines */
+  else if(g==9.){ vec2 q=vec2((vL.x+vL.z)*1.05,vL.y*1.4), f=abs(fract(q)-.5); float px=fwidth(q.x)+fwidth(q.y), h=h21(floor(q)+floor(vS.x*90.)); float on=step(.26,h)*smoothstep(.5,.4,f.x)*(.5+.8*fract(h*17.)); c+=(h>.93?vec3(.35,.6,1.):vec3(1.,.60,.24))*mix(on,.55,smoothstep(.35,1.1,px))*uFut*1.5; }
+  else if(g==10.) c+=alb*(vec3(.10,.13,.20)*(.55+.45*N.y)+vT*.07*(1.-abs(N.y))+vec3(.16,.22,.36)*pow(1.-max(dot(N,V),0.),3.))*uFut;
   c+=alb*L*.10*vC.a*vT; c+=(vec3(1.,.90,.62)*.9+c*.25)*vS.y*pow(1.-max(dot(N,V),0.),2.2);
   if(uGhost>.5){ float f=pow(1.-max(dot(N,V),0.),1.4); gl_FragColor=vec4(vT*(.40+.7*f)*(1.+uLamps*.35+uXray*1.4),(.26+.4*f)*(1.+uXray)); return; }
   float up=vW.y-texture(uHeight,(vW.xz-uHeightBox.xy)/uHeightBox.zw).r; gl_FragColor=vec4(fogE(c,vW,cameraPosition,1.-.85*smoothstep(15.,60.,up)),1.); }`;
