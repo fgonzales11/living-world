@@ -6,12 +6,16 @@ import * as T from 'three';
 
 /** Opaque things that must not be written over (the rider, the motorcycle) carry this in alpha; leaves carry 0.2 (life.js). */
 export const KEEP = 0.6;
-export function keepClear(material) {
+export const ROAD = 0.9;                                                 // the carriageway: black, and written on only thinly
+export function markAlpha(material, value) {
   const before = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.onBeforeCompile = function (s, r) { before.call(this, s, r); s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>\n  gl_FragColor.a = ${KEEP.toFixed(2)};`); };
-  material.customProgramCacheKey = () => key + '|keep';
+  material.onBeforeCompile = function (s, r) { before.call(this, s, r); s.fragmentShader = s.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>\n  gl_FragColor.a = ${value.toFixed(2)};`); };
+  material.customProgramCacheKey = () => key + '|alpha' + value;
   return material;
 }
+export const keepClear = material => markAlpha(material, KEEP);
+/** The roads of this style are black asphalt; their markings stay, a little dimmed. */
+export const CODE_GROUND = { asphalt: '#060707', line: '#b9c4bd', lineYellow: '#a8b0aa' };
 
 /** The grade of the last pass in this style (see WEATHER_LOOK in post-pipeline.js). */
 export const CODE_GRADE = { exposure: 1.22, bloom: 0.85, threshold: 0.6, ao: 0.6, saturation: 1.05, contrast: 1.05, tint: [0.97, 1.0, 0.95], vignette: 0.34, air: 0 };
@@ -77,7 +81,7 @@ void main(){
     gl_FragColor=vec4(G*(.004+.020*low)+G*s.x*.13+W*s.y*.16,1.); return;
   }
   float dist=length(v), peak=max(c.r,max(c.g,c.b)), luma=dot(c,vec3(.2126,.7152,.0722));
-  float keep=step(.4,src.a)*step(src.a,.8), leaf=step(src.a,.4);
+  float keep=step(.4,src.a)*step(src.a,.8), leaf=step(src.a,.4), road=step(.84,src.a)*step(src.a,.96);
   float lamp=smoothstep(.22,.95,peak);                                       // what gives light keeps its colour
   vec3 base=mix(vec3(luma)*vec3(.42,.86,.56),c,mix(.30,1.,lamp));
   if(keep>.5){ gl_FragColor=vec4(mix(vec3(luma),c,.92),1.); return; }
@@ -85,7 +89,7 @@ void main(){
   vec3 n=normalize(mat3(camWorld)*cross(abs(r.z)<abs(l.z)?r:l,abs(u.z)<abs(d.z)?u:d));
   vec2 q=vec2(dot(world.xz,grain),dot(world.xz,vec2(-grain.y,grain.x))), nq=vec2(dot(n.xz,grain),dot(n.xz,vec2(-grain.y,grain.x)));
   float apart=length(world.xz-hero.xz), away=smoothstep(5.,30.,apart), facing=max(.12,abs(dot(n,ray))), foot=dist*pixel;
-  base*=mix(.92,.40,away*(1.-.75*lamp));
+  base*=mix(.92,.40,away*(1.-.75*lamp)); base*=1.-.35*road*(1.-lamp);
   vec3 code=vec3(0.);
   float flat_=smoothstep(.62,.80,n.y);
   if(leaf>.5){
@@ -102,7 +106,7 @@ void main(){
       vec2 s=vec2(0.);
       for(int i=0;i<2;i++){ vec2 e=i==0?lane:laneWas; float k=i==0?turned:1.-turned; if(k<.002) continue;
         vec2 at=vec2(dot(world.xz,vec2(-e.y,e.x)),dot(world.xz,e)); s+=streams(at*vec2(1.,.5),.15,foot/mix(1.,facing,.55),.5,11.)*k*(.35+.65*smoothstep(.25,.8,h21(floor(at.xx/2.3)+3.))); }
-      code+=(G*s.x*1.05+W*s.y*1.35)*mix(.16,1.,smoothstep(3.,20.,apart))*flat_;
+      code+=(G*s.x*1.05+W*s.y*1.35)*mix(.16,1.,smoothstep(3.,20.,apart))*flat_*(1.-.72*road);
     }
   }
   code*=(1.-.8*lamp)*smoothstep(.8,3.2,dist);                                // nothing is written right in front of the eye

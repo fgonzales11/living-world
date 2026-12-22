@@ -1,3 +1,4 @@
+import { markAlpha } from './style/code-look.js';
 import { mapSites } from './mapped-sites.js';
 import { dress } from './dress.js';
 import { mappedCrossings } from './mapped-crossings.js';
@@ -908,6 +909,7 @@ export function buildGround(scene, preset, surface, options = {}, paint=groundPa
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(index);
     g.computeVertexNormals();
     const mesh = new THREE.Mesh(g, addGroundDetail(new THREE.MeshStandardMaterial({ map: texture, roughness: preset.mood.wet ? 0.32 : 0.95, metalness: preset.mood.wet ? 0.12 : 0 }), detail, { roadMask, clouds: preset.mood.night || preset.mood.precipitation ? 0 : preset.conditions?.weather === 'cloudy' ? 0.1 : 0.22, puddles: preset.mood.wet ? 1 : 0, reflection, near, night: preset.mood.night ? 1 : 0 }));
+    if (preset.roadAlpha) mesh.material.userData.roadAlpha = preset.roadAlpha;
     mesh.name = `Terrain ${tx}-${ty}`; mesh.receiveShadow = true;
     group.add(mesh);
   }
@@ -1213,8 +1215,9 @@ export function buildBridges(scene, preset, surface) {
   const colors = { line: G.lineYellow, white: G.line, kerb: G.curb || '#b9b6ad', girder: '#a29e94', slab: '#b7b3a8', web: '#85817a', joint: '#34342f', rail: rail.color, pier: '#a39f95' };
   const detail = detailTexture(), wetLook = preset.mood.wet;
   const textured = (kind, base) => { const map = toTexture(groundPattern(kind, base, G.pavingJoint, 5, 256)); return addGroundDetail(new THREE.MeshStandardMaterial({ map, roughness: wetLook ? 0.32 : 0.95, metalness: wetLook ? 0.12 : 0, side: THREE.DoubleSide }), detail); };
+  const road = () => { const m = textured('asphalt', G.asphalt); return preset.roadAlpha ? markAlpha(m, preset.roadAlpha) : m; };
   const group = new THREE.Group(); group.name = 'Bridges';
-  const parts = batch.meshes(key => key === 'asphalt' ? textured('asphalt', G.asphalt) : key === 'paving' ? textured('paving', G.paving) : key === 'sidewalk' ? textured('paving', G.sidewalk)
+  const parts = batch.meshes(key => key === 'asphalt' ? road() : key === 'paving' ? textured('paving', G.paving) : key === 'sidewalk' ? textured('paving', G.sidewalk)
     : new THREE.MeshStandardMaterial({ color: key.startsWith('c|') ? key.slice(2) : colors[key], roughness: 0.9, side: THREE.DoubleSide }));
   if (parts.length) group.add(...parts);                              // a town with no bridges adds nothing
   { const details = fine.meshes(); if (details.length) group.add(...details); }

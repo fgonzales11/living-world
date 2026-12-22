@@ -11,6 +11,7 @@ import { WALK_POLICIES } from './surface.js';
 import { applyConditions, TIMES, WEATHERS, SEASONS } from './atmosphere.js';
 import { t, getLanguage, setLanguage, LANGUAGES } from './i18n.js';
 import { makeZip } from './zip.js';
+import { CODE_GROUND, ROAD } from './style/code-look.js';
 import { registerLandmarks, registerBuilder, listLandmarks } from './landmarks.js';
 
 // Landmark packs are plain JSON files: { "format": "hakoniwa-landmarks-v1", "landmarks": [ ... ] } (see docs/LANDMARKS.md).
@@ -172,6 +173,7 @@ export async function boot() {
     look.mood = { ...look.mood, clouds: Math.round((look.mood.clouds || 0) * Number(byId('clouds').value)), fogDensity: look.mood.fogDensity * Number(byId('fog').value) };
     look.props = { ...look.props, railway: rail };
     look.trees = { ...look.trees, street: { ...look.trees.street, amount: Number(byId('street-trees').value) } };
+    if (start.style === 'code') { look.ground = { ...look.ground, ...CODE_GROUND }; look.roadAlpha = ROAD; }
     if (previous) disposeWorld(previous);   // free the old town's buffers and textures before the new one is built, so the two are never both held by the graphics card
     if (preset.dress !== 'local' || (scene.region?.words ?? 'ja') === 'ja') await (await import('./fonts.js')).fontsReady;   // the faces of Japanese signs (fonts.js, two megabytes) must be there before the first sign is painted
     look.showShopNames = byId('shop-names').checked;
