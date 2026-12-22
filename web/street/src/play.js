@@ -79,7 +79,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
 
   // The motorcycle of the 'code' style. It is a thing of its own in the scene: ridden, it carries the character; left, it stands where it was left.
   const moth = code ? makeMoth() : null, ride = makeRide(), headlight = code ? new THREE.SpotLight('#ffeccb', 90, 46, 0.5, 0.7, 1.5) : null;
-  let riding = code, seat = code ? 1 : 0, alight = false, parkedAt = null, dragged = 0, clock = 0, grain = null, lane = null, laneTimer = 0, onRide = () => {};
+  let riding = code, seat = code ? 1 : 0, alight = false, parkedAt = null, dragged = 0, clock = 0, grain = null, lane = null, laneTimer = 0, slowTo = Infinity, onRide = () => {};
   if (code) { fill.install(moth.group); moth.parked(false); walker.helmetOn(true); moth.group.rotation.order = 'YXZ'; scene3.add(moth.group, headlight, headlight.target); }
 
   let world = null, policy = 'free', spawn = null, following = true;
@@ -178,16 +178,16 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     }
     controls.update();
   }
-  function dressWorld() {
+  function dressWorld(quiet = false) {
     world.urbanNight?.(finishMode === 'real');
     fill.update(world);
     surfaceFinish(world.city, finishMode === 'real');                                              // swap the sky and ambient light to match the current finish
-    if (skyDome) { scene3.remove(skyDome.mesh); skyDome.dispose(); skyDome = null; }
+    if (skyDome && !(quiet && finishMode !== 'plain')) { scene3.remove(skyDome.mesh); skyDome.dispose(); skyDome = null; }
     const on = finishMode !== 'plain';
     world.paintedSky.visible = !on;
     if (on) {
       const L = { ...(FINISH_LIGHT[finishMode]?.[world.look] || {}), ...(globalThis.hakoniwaLook?.light || {}) };      // (hakoniwaLook: tuning from the console; call game.setFinish again to apply)
-      skyDome = createSkyDome(renderer, world.look, world.sunDirection, { ...world.skyTint, ...(L.sky || {}) });
+      skyDome ??= createSkyDome(renderer, world.look, world.sunDirection, { ...world.skyTint, ...(L.sky || {}) });
       scene3.add(skyDome.mesh);
       scene3.environment = skyDome.environment; scene3.environmentIntensity = skyDome.intensity * 0.7 * (L.env ?? 1);   // less light from all round, so that shadows read as shadows
       const fill = 0.82 * (L.fill ?? 1), key = L.sun ?? 1;
@@ -199,7 +199,8 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     } else { scene3.environment = null; world.hemi.intensity /= (world.hemi.userData.scale ?? 1); world.hemi.userData.scale = 1; world.sun.intensity /= (world.sun.userData.scale ?? 1); world.sun.userData.scale = 1; world.hemi.userData.bounce = null; world.hemi.userData.skyMix = null; if (world.hemi.userData.baseSky) world.hemi.color.copy(world.hemi.userData.baseSky); }
   }
   let backdropOn = null;                                              // The backdrop is off by default (the page's checkbox turns it on). While null, the preset decides
-  function setWorld(next, { keep = false, shift = null } = {}) {                // shift [x, z]: the new town is the same ground seen from another middle, so the character carries on where they were
+  function setWorld(next, { keep = false, shift = null, quiet = false } = {}) {   // quiet: the new town was made ready beforehand (see ready), and the ride goes straight on into it
+    if (quiet && world && spawn && next.look === world.look && next.surface.canWalk(player.position.x + shift[0], player.position.z + shift[1], null, policy)) return moveInto(next, shift);                // shift [x, z]: the new town is the same ground seen from another middle, so the character carries on where they were
     const stay = keep && world && spawn ? { x: player.position.x, z: player.position.z, offset: camera.position.clone().sub(controls.target), target: controls.target.clone(), facing: heading } : null;
     if (stay && shift) { stay.x += shift[0]; stay.z += shift[1]; stay.target.x += shift[0]; stay.target.z += shift[1]; }
     if (world) { scene3.remove(world.city, world.environment); }
@@ -210,7 +211,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     if (!next.water?.userData.reflection) mirror.target.dispose();
     auto.frames = 0; auto.time = 0; auto.skip = true; if (!lightOn) { auto.step = 0; auto.good = 0; }   // a new town is measured afresh
     world = next; if (backdropOn != null) world.setBackdrop?.(backdropOn); world.setLight?.(lightOn);
-    if (code) { world.environment.add(buildCodeSigns(world.lots || [], world.scene.buildings)); grain = streetGrain(world.scene.roads); parkedAt = null; }
+    if (code) { if (!world.signed) world.environment.add(buildCodeSigns(world.lots || [], world.scene.buildings)); grain = streetGrain(world.scene.roads); parkedAt = null; }
     scene3.add(world.city, world.environment);
     scene3.fog = world.fog;
     renderer.toneMappingExposure = world.exposure;
@@ -230,6 +231,58 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     }
     resetPosition();
     setCamera(following ? 'follow' : 'orbit');
+  }
+  /** The same moment, in the next square: everything that has a place is moved by the difference between the two, and nothing else changes. */
+  function moveInto(next, [sx, sz]) {
+    const { x, y, z } = player.position, before = surface().groundAt(x, z, y), old = world; world = next;
+    const rise = surface().groundAt(x + sx, z + sz, null) - before, by = new THREE.Vector3(sx, rise, sz);
+    scene3.remove(old.city, old.environment); wetView.u = lastGlass.uniforms = null; auto.last = 0;
+    scene3.add(world.city, world.environment); scene3.fog = world.fog; renderer.toneMappingExposure = world.exposure;
+    if (backdropOn != null) world.setBackdrop?.(backdropOn); world.setLight?.(lightOn, auto.step === 0.5 ? 3072 : undefined); dressWorld(true);
+    lantern.intensity = world.look === 'night' ? (world.lightField ? .65 : 7) : 0;
+    for (const p of [player.position, was, camera.position, controls.target]) p.add(by);
+    if (moth) { const b = moth.group.position; b.add(by); if (!riding) { parkedAt = null; if (Math.max(Math.abs(b.x), Math.abs(b.z)) < surface().half - 1 && surface().canWalk(b.x, b.z, null, policy)) park(b.x, b.z, moth.group.rotation.y); else b.y = -500; } pipeline.shiftCode?.(by); }   // out of the new square: F brings it
+    if (rig.state) { rig.state.x += sx; rig.state.z += sz; rig.state.y += rise; rig.state.cameraY += rise; }
+    spawn = [player.position.x, player.position.z]; world.fog.density = world.fogDensity * (following ? 1 : 0.3); controls.update();
+  }
+  // Work that can wait goes between the frames: a job (see steps.js) gets a few milliseconds of each, more when it is wanted soon.
+  const chores = [], WAIT = 'wait'; let hurry = false;                  // (a job that says WAIT has nothing to do until the next frame)
+  /** Runs a job a little in every frame. Resolves with what it returns; stop() abandons it. */
+  function background(job) { const chore = { job, stopped: false, longest: 0, spent: 0 }, done = new Promise((ok, no) => { chore.ok = ok; chore.no = no; }); chores.push(chore); return Object.assign(done, { stop() { chore.stopped = true; }, chore }); }
+  function work(until) {
+    while (chores.length) { const c = chores[0]; if (c.stopped) { chores.shift(); c.job.return(); c.ok(null); continue; }
+      do { const t = performance.now(); let r; try { r = c.job.next(); } catch (error) { chores.shift(); c.no(error); return; }
+        if (r.value === WAIT) return; const ms = performance.now() - t; c.spent += ms; c.longest = Math.max(c.longest, ms); globalThis.hakoniwaTrace?.push([r.done ? 'end' : r.value, ms]);
+        if (r.done) { chores.shift(); c.ok(r.value); return; } } while (performance.now() < until);
+      return; }
+  }
+  /** Makes a town ready to be drawn while another is on screen: its shaders, textures and shapes go to the graphics card one by one, and the ground is painted finely where one will arrive. */
+  function* ready(next, shift) {
+    if (code) { next.environment.add(buildCodeSigns(next.lots || [], next.scene.buildings)); next.signed = true; yield 'signs'; }
+    surfaceFinish(next.city, finishMode === 'real'); next.urbanNight?.(finishMode === 'real'); next.setLight?.(lightOn); yield 'finish';
+    const stage = new THREE.Scene(), target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), eye = new THREE.PerspectiveCamera(50, 1, 0.2, 6000), lights = [], solids = [], seen = new Set();
+    next.city.updateMatrixWorld(); next.environment.updateMatrixWorld(); yield 'matrices';
+    for (const root of [next.city, next.environment]) root.traverse(o => { if (o.isLight) lights.push(o); else if (o.isMesh || o.isPoints || o.isLine || o.isSprite) solids.push(o); });
+    scene3.traverse(o => { if (o.isLight && o !== world.sun && o !== world.hemi && !world.environment.getObjectById(o.id)) lights.push(o); });
+    stage.fog = next.fog; stage.matrixWorldAutoUpdate = false;
+    try {
+      // the shaders first, and time for the graphics card to make them on its own
+      const met = new Set(), waits = []; let left = 0;
+      for (const o of solids) for (const m of [o.material].flat()) if (m && !met.has(m)) { met.add(m); const into = renderer.getRenderTarget(); left++; stage.environment = scene3.environment; stage.children = lights;
+        try { renderer.setRenderTarget(target); waits.push(renderer.compileAsync(o, eye, stage).catch(() => {}).then(() => { left--; })); } finally { renderer.setRenderTarget(into); stage.children = []; } yield 'shader'; }
+      for (const until = performance.now() + 6000; left > 0 && performance.now() < until;) yield WAIT;
+      for (const o of solids) {
+        for (const m of [o.material].flat()) for (const v of [m?.map, m?.emissiveMap, m?.normalMap, m?.roughnessMap, m?.aoMap]) if (v?.isTexture && v.image && !seen.has(v)) { seen.add(v); renderer.initTexture(v); yield 'texture'; }
+        // drawn once, alone, into a picture of four by four that nobody sees
+        const was = [o.visible, o.frustumCulled, o.castShadow], shadows = renderer.shadowMap.autoUpdate, into = renderer.getRenderTarget();
+        stage.environment = scene3.environment; stage.children = [...lights, o]; o.visible = true; o.frustumCulled = false; renderer.shadowMap.autoUpdate = false;
+        try { renderer.setRenderTarget(target); renderer.render(stage, eye); }
+        finally { stage.children = []; [o.visible, o.frustumCulled, o.castShadow] = was; renderer.shadowMap.autoUpdate = shadows; renderer.setRenderTarget(into); }
+        yield 'upload';
+      }
+    } finally { target.dispose(); }
+    const p = player.position, prime = next.ground?.userData.update?.prime; if (prime) { yield* prime({ x: p.x + shift[0], z: p.z + shift[1] }); for (const l of next.ground.userData.levels) { renderer.initTexture(l.texture); yield 'near texture'; } }
+    next.update(0, p.clone().add(new THREE.Vector3(shift[0], 0, shift[1])), camera.position.clone().add(new THREE.Vector3(shift[0], 0, shift[1]))); yield 'first update';
   }
   function setFinish(mode) { finishMode = mode; applyFinish(); pipeline.setToon(mode === 'anime' ? 1 : 0); if (world) dressWorld(); }
 
@@ -671,6 +724,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
   let previous = performance.now();
   const forward = new THREE.Vector3(), right = new THREE.Vector3(), direction = new THREE.Vector3(), shift = new THREE.Vector3();
   function frame(now) {
+    const began = performance.now();
     const dt = Math.min(Math.max((now - previous) / 1000, 0), 0.05);
     previous = now;
     if (world) {
@@ -683,7 +737,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
         if (alight && Math.abs(ride.v) < 0.6) dismount();
         else {
           const from = { x: player.position.x, z: player.position.z };
-          const to = stepRide(ride, { throttle: alight ? 0 : Math.sign(mz), steer: Math.sign(mx), boost: run, stop: alight || keys.has('Space') }, dt, from, bikeFree);
+          const to = stepRide(ride, { throttle: alight ? 0 : Math.sign(mz), steer: Math.sign(mx), boost: run, stop: alight || keys.has('Space'), limit: slowTo }, dt, from, bikeFree);
           player.position.x = to.x; player.position.z = to.z; heading = ride.heading;
           const s = surface(), sin = Math.sin(heading), cos = Math.cos(heading), y = player.position.y, fore = s.groundAt(to.x + sin * 0.72, to.z + cos * 0.72, y), aft = s.groundAt(to.x - sin * 0.72, to.z - cos * 0.72, y);
           player.position.y += ((fore + aft) / 2 - y) * Math.min(1, dt * 18); grounded = wasGrounded = true;
@@ -778,7 +832,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     // Sample live frames only. Ignore scene warmup, tab switches, fixed-step
     // capture and recording. The player can still lock full quality explicitly.
     if (world && filmClock == null && !qualityLock && !recording && auto.step < 2 &&
-        !globalThis.hakoniwaNoAutoLight && document.visibilityState === 'visible') {
+        !globalThis.hakoniwaNoAutoLight && !chores.length && document.visibilityState === 'visible') {
       const elapsed = now - auto.last;
       auto.last = now;
       if (elapsed > 0 && elapsed <= 1000) {
@@ -814,6 +868,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
       }
       track.requestFrame(); recording.last = now;
     }
+    if (chores.length) work(performance.now() + (hurry ? 20 : Math.max(5, 13 - (performance.now() - began))));
   }
   renderer.setAnimationLoop(frame);
   // Advance exactly `ms` and draw one frame, with the normal loop stopped. For filming frame by frame (smooth video however slow the machine is).
@@ -829,9 +884,11 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
   // face(dx, dz): turn the character to look that way (dx to the east, dz to the south). The camera is left where it is.
   function face(dx, dz) { if (!Number.isFinite(dx) || !Number.isFinite(dz) || !(dx || dz)) return false; heading = Math.atan2(dx, dz); player.rotation.y = heading;
     rig.reset({ x: player.position.x, y: player.position.y, z: player.position.z, heading }); return true; }
-  const api = { renderer, camera, controls, pipeline, player, canvas, setWorld, goTo, face,
+  const api = { renderer, camera, controls, pipeline, player, canvas, setWorld, goTo, face, background, ready, set hurry(on) { hurry = on; },
+    /** The way one is going, as [x, z] in metres a second. */
+    get going() { return riding ? [Math.sin(ride.heading) * ride.v, Math.cos(ride.heading) * ride.v] : keys.size && spawn ? [Math.sin(heading) * 4.6, Math.cos(heading) * 4.6] : [0, 0]; },
     /** The motorcycle of the 'code' style: null in the others. onRide is told 'riding', 'walking' or 'near' (it was brought). */
-    ride: code ? { get on() { return riding; }, get speed() { return ride.v; }, bike: moth.group, toggle: toggleRide, set onRide(f) { onRide = f; } } : null,
+    ride: code ? { get on() { return riding; }, get speed() { return ride.v; }, /** no faster than this under power, for a stretch that is not built yet */ set limit(v) { slowTo = v; }, bike: moth.group, toggle: toggleRide, set onRide(f) { onRide = f; } } : null,
     setQualityLock(on) {
       qualityLock = !!on;
       Object.assign(auto, { step: 0, frames: 0, time: 0, good: 0, skip: true, last: performance.now() });

@@ -41,7 +41,7 @@ function finishMaterial(mat,profile) {
     `).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+wear*.13,.12,1.);');
   };
 }
-export function architecturalBatches(factory, merge=meshes=>meshes) {
+export function architecturalBatches(factory, merge=function*(meshes){return meshes;}) {
   const batches=new Map();
   const get=name=>{
     if(!batches.has(name)) { const b=new Batch(); b.architecturalDetail=true; batches.set(name,b); }
@@ -50,10 +50,10 @@ export function architecturalBatches(factory, merge=meshes=>meshes) {
   return { get, forLandmark(m){
     const name=finishOf(m);
     return name ? {batch:get(name),detailed:true} : {};
-  }, meshes(){
+  }, *meshSteps(){
     const out=[];
     for (const [profile,batch] of batches) {
-      const meshes=merge(batch.meshes(factory()));
+      const meshes=yield* merge(yield* batch.meshSteps(factory()));
       for(const mesh of meshes) {
         finishMaterial(mesh.material,profile);
         mesh.userData.architecture=profile;

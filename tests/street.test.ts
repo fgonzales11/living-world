@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { oneway, pieces, spanOf } from '../web/src/street/raw.ts';
 import { regionOf } from '../web/src/street/region.ts';
-import { nextTown, readStart, seasonAt, streetWeather } from '../web/src/street/walk.ts';
+import { easeOff, fits, nextTown, readStart, runway, seasonAt, streetWeather } from '../web/src/street/walk.ts';
 import { dress, hand, setDress, trades, words } from '../web/street/src/dress.js';
 
 type Pt = [number, number];
@@ -13,7 +13,13 @@ describe('the address of a street', () => {
 });
 
 describe('walking on', () => {
-  it('fetches the next square before its edge and crosses at it', () => { expect(nextTown(0, 0, 250)).toBe('stay'); expect(nextTown(190, 0, 250)).toBe('fetch'); expect(nextTown(0, -240, 250)).toBe('cross'); });
+  it('asks for the next square in good time, ahead of where one is going', () => {
+    expect(nextTown(0, 0, [0, 0], 250)).toBeNull(); expect(nextTown(190, 0, [0, 0], 250)).toEqual([190, 0]);
+    expect(nextTown(190, 0, [-1.4, 0], 250)).toBeNull();                                   // walking back in
+    const [x, z] = nextTown(190, 10, [1.4, 0], 250)!; expect(x).toBeGreaterThan(200); expect(z).toBe(10);
+  });
+  it('measures the way left in the direction one goes', () => { expect(runway(100, 0, [1, 0], 250)).toBe(150); expect(runway(100, 0, [-1, 0], 250)).toBe(350); expect(runway(100, 200, [0, 0], 250)).toBe(50); });
+  it('goes into a square only when it reaches past one', () => { expect(fits(200, 0, -10, 0, 250)).toBe(true); expect(fits(200, 0, -245, 0, 250)).toBe(false); expect(fits(249, 0, -245, 0, 250)).toBe(true); expect(fits(0, 0, 300, 0, 250)).toBe(false); });
   it('takes the map\'s weather and season', () => {
     expect(streetWeather({ wx: 'thunder' })).toBe('rain'); expect(streetWeather({ cloud: 0.9 })).toBe('cloudy'); expect(streetWeather(null)).toBe('clear');
     const july = Date.UTC(2026, 6, 1); expect(seasonAt(july, 48)).toBe('summer'); expect(seasonAt(july, -34)).toBe('winter'); expect(seasonAt(july, 10)).toBe('summer');

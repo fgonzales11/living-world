@@ -1,5 +1,6 @@
 import {windowLayers} from './window-layers.js';
 import { indexCorners } from './style/quad-index.js';
+import { finish, flatNormals } from './steps.js';
 // Helpers for building meshes grouped by material.
 // One Mesh per building would be slow to draw, so faces that share a material are collected into one geometry.
 import * as THREE from 'three';
@@ -67,7 +68,8 @@ export class Batch {
     }
   }
   // Makes one Mesh per material key. material(key) returns a THREE.Material.
-  meshes(material, { castShadow = true, receiveShadow = true } = {}) {
+  meshes(material, options) { return finish(this.meshSteps(material, options)); }
+  *meshSteps(material, { castShadow = true, receiveShadow = true } = {}) {
     const out = [];
     // Every plain-colour part ('c|#hex') goes into one mesh, with the colour kept per vertex. They used to be one mesh per colour: a dense town had over
     // eight hundred of them among its buildings alone, each a separate order to the graphics card every frame (and again for the shadows).
@@ -78,11 +80,11 @@ export class Batch {
       for (const [key, p] of plain) {
         pos.set(p.pos.a.subarray(0, p.pos.n), at); uv.set(p.uv.a.subarray(0, p.uv.n), at / 3 * 2); c.set(key.slice(2));
         for (let i = 0; i < p.pos.n; i += 3) { const t = p.col ? p.col.a[i] : 1; col[at + i] = c.r * t; col[at + i + 1] = c.g * t; col[at + i + 2] = c.b * t; }
-        at += p.pos.n;
+        at += p.pos.n; yield 'colours';
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      g.computeVertexNormals();
+      g.setAttribute('normal', new THREE.BufferAttribute(yield* flatNormals(pos), 3));
       const mat = material('c|#ffffff').clone(); mat.color.set('#ffffff'); mat.vertexColors = true;
       const m = new THREE.Mesh(g, mat); m.name = 'c|colours'; m.castShadow = castShadow; m.receiveShadow = receiveShadow; out.push(m);
     }
@@ -92,11 +94,11 @@ export class Batch {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(p.pos.done(), 3));
       g.setAttribute('uv', new THREE.BufferAttribute(p.uv.done(), 2));
-      g.computeVertexNormals();
+      g.setAttribute('normal', new THREE.BufferAttribute(yield* flatNormals(g.attributes.position.array), 3));
       const m = new THREE.Mesh(g, material(key));
       if (p.col) { g.setAttribute('color', new THREE.BufferAttribute(p.col.done(), 3)); m.material.vertexColors = true; m.material.needsUpdate = true; }
       m.name = key; m.castShadow = castShadow; m.receiveShadow = receiveShadow;
-      out.push(m);
+      out.push(m); yield 'batch';
     }
     return out;
   }
@@ -116,12 +118,12 @@ class ColourBatch extends Batch {
     pa[n++] = a[0]; pa[n++] = a[1]; pa[n++] = a[2]; pa[n++] = b[0]; pa[n++] = b[1]; pa[n++] = b[2]; pa[n++] = c[0]; pa[n++] = c[1]; pa[n++] = c[2]; P.n = n;
     const r = this.rgb8[0], g = this.rgb8[1], bl = this.rgb8[2]; ca[m++] = r; ca[m++] = g; ca[m++] = bl; ca[m++] = r; ca[m++] = g; ca[m++] = bl; ca[m++] = r; ca[m++] = g; ca[m++] = bl; C.n = m;
   }
-  meshes(material, { castShadow = true, receiveShadow = true } = {}) {
+  *meshSteps(material, { castShadow = true, receiveShadow = true } = {}) {
     if (!this.pos.n) return [];
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos.done(), 3)); g.setAttribute('color', new THREE.BufferAttribute(this.col.done(), 3, true));
-    g.computeVertexNormals();
-    { const nf = g.getAttribute('normal').array, n8 = new Int8Array(nf.length); for (let i = 0; i < nf.length; i++) n8[i] = Math.round(nf[i] * 127); g.setAttribute('normal', new THREE.BufferAttribute(n8, 3, true)); }   // normals as bytes
+    { const nf = yield* flatNormals(g.attributes.position.array), n8 = new Int8Array(nf.length); for (let i = 0; i < nf.length; i++) n8[i] = Math.round(nf[i] * 127); g.setAttribute('normal', new THREE.BufferAttribute(n8, 3, true)); }   // normals as bytes
+    yield 'fine';
     const attrs=g.attributes;
     const {ids,count}=indexCorners(attrs.position.array,attrs.normal.array,attrs.color.array);
     g.setIndex(new THREE.BufferAttribute(ids,1));
@@ -153,9 +155,10 @@ export class FineBatch {
     if (!key.startsWith('c|') || radius > 0.3 || y1 - y0 > 1.4) return this.main.prism(key, x, y0, y1, z, radius, sides, topRadius);
     this.target(key, x, z).prism('fine', x, y0, y1, z, radius, sides, topRadius);
   }
-  meshes() {
+  meshes() { return finish(this.meshSteps()); }
+  *meshSteps() {
     const material = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide, vertexColors: true }), out = [];
-    for (const b of this.cells.values()) for (const m of b.meshes(() => material)) { m.name = 'Fine detail'; m.castShadow = false; m.userData.cull = { x: b.centre[0], z: b.centre[1], range: this.range + this.cell * 0.71 }; out.push(m); }
+    for (const b of this.cells.values()) { for (const m of yield* b.meshSteps(() => material)) { m.name = 'Fine detail'; m.castShadow = false; m.userData.cull = { x: b.centre[0], z: b.centre[1], range: this.range + this.cell * 0.71 }; out.push(m); } yield 'fine cell'; }
     return out;
   }
 }
@@ -170,12 +173,13 @@ export class CellQuads {
     for (let k = 0; k < 6; k++) { t.rect.push(u0, v0, u1, v1); t.tan.push((b[0] - a[0]) / w, (b[1] - a[1]) / w, (b[2] - a[2]) / w); t.size.push(w, h); }
     for (const [p, u, v] of [[a, u0, v0], [b, u1, v0], [c, u1, v1], [a, u0, v0], [c, u1, v1], [d, u0, v1]]) { t.pos.push(p[0], p[1], p[2]); t.nor.push(normal[0], normal[1], normal[2]); t.uv.push(u, v); }
   }
-  meshes(material, name) {
+  meshes(material, name) { return finish(this.meshSteps(material, name)); }
+  *meshSteps(material, name) {
     const out = [];
     for (const t of this.cells.values()) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(t.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(t.nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(t.uv, 2));
       g.setAttribute('roomRect', new THREE.Float32BufferAttribute(t.rect, 4)); g.setAttribute('roomTan', new THREE.Float32BufferAttribute(t.tan, 3)); g.setAttribute('roomSize', new THREE.Float32BufferAttribute(t.size, 2));
-      const m = new THREE.Mesh(g, material); m.name = name; m.castShadow = false; m.receiveShadow = true; m.userData.cull = { x: t.centre[0], z: t.centre[1], range: this.range + this.cell * 0.71 }; out.push(m);
+      const m = new THREE.Mesh(g, material); m.name = name; m.castShadow = false; m.receiveShadow = true; m.userData.cull = { x: t.centre[0], z: t.centre[1], range: this.range + this.cell * 0.71 }; out.push(m); yield 'panes';
     }
     return out;
   }
@@ -325,7 +329,8 @@ export function addRoomDepth(material, { depth = 2.6, shop = false, reveals = fa
 // Partition only the large, static, non-indexed meshes produced by Batch.
 // Triangle centres choose a bin, but bounds use all actual vertices, so even
 // long beams crossing a bin boundary cannot disappear at a frustum edge.
-export function cityBlocks(mesh) {
+export const cityBlocks = mesh => finish(cityBlockSteps(mesh));
+export function* cityBlockSteps(mesh) {
   const g=mesh.geometry, p=g.attributes.position;
   if(p.count<(mesh.name.startsWith('w|')?54000:150000) || g.index || g.groups.length || mesh.material.transparent ||
      !(mesh.name==='c|colours'||mesh.name.startsWith('w|')))return [mesh];
@@ -339,6 +344,7 @@ export function cityBlocks(mesh) {
     if(id===undefined){id=counts.length;bins.set(key,id);counts.push(0);}
     ids[j]=id;
     counts[id]++;
+    if(j%60000===59999)yield 'blocks';
   }
   if(counts.length<2)return [mesh];
   const blocks=counts.map(()=>new THREE.BufferGeometry());
@@ -351,9 +357,10 @@ export function cityBlocks(mesh) {
       let pos=offsets[id];
       for(let k=0;k<stride;k++)dest[pos++]=a.array[src++];
       offsets[id]=pos;
+      if(i%60000===59999)yield 'blocks';
     }
     blocks.forEach((b,i)=>b.setAttribute(name,new THREE.BufferAttribute(buffers[i],a.itemSize,a.normalized)));
-    g.deleteAttribute(name);
+    g.deleteAttribute(name); yield 'blocks';
   }
   g.dispose();
   return blocks.map(block=>{

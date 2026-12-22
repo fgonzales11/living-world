@@ -18,7 +18,7 @@ import { registerLandmarks } from '../../street/src/landmarks.js';
 import { search } from '../stream/goto.ts';
 import { makeFrame, toLat, toLon, toN, toX } from '../stream/frame.ts';
 import { fetchTown, type Ask, type Town } from './raw.ts';
-import { readStart, nextTown, type Start } from './walk.ts';
+import { readStart, nextTown, runway, leftIn, fits, easeOff, type Start } from './walk.ts';
 
 const el = (id: string) => document.getElementById(id) as HTMLElement;
 const framed = window.parent !== window, start: Start = readStart(location.search), g = globalThis as Record<string, any>;
@@ -74,30 +74,43 @@ g.HAKONIWA_START = {
 
 // ---------------------------------------------------------------- walking on, and telling the map where one is
 const half = (raw: { size: number }) => raw.size / 2;
-let ahead: { from: object; raw: Town; shift: [number, number] } | null = null, asking = false, waitUntil = 0, swapping = false;
+type Ahead = { from: object; at: [number, number]; raw?: Town; shift?: [number, number]; built?: boolean };
+/** The next square, from the moment it is asked for. While `built` is unknown it is on its way; false: it could not be made in the background, and is built when one gets to the edge. */
+let ahead: Ahead | null = null, waitUntil = 0, swapping = false, takes = 9;
+const roomy = ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) >= 4;            // two towns are held at once while one is built
 function where() {
   const raw = current?.state.raw, p = current?.game.player?.position; if (!raw?.center || !p) return null;
   const f = makeFrame(raw.center[0], raw.center[1], 1); return { raw, f, x: p.x as number, z: p.z as number, lat: toLat(f, -p.z), lon: toLon(f, p.x) };
 }
+async function bring(mine: Ahead, name: string, size: number, f: ReturnType<typeof makeFrame>, center: [number, number]) {
+  const began = performance.now();
+  try {
+    const lat = toLat(f, -mine.at[1]), lon = toLon(f, mine.at[0]), raw = await town({ lat, lon, size, name }), to = makeFrame(lat, lon, 1);
+    if (ahead !== mine) return;
+    mine.raw = raw; mine.shift = [toX(to, center[1]), -toN(to, center[0])];
+    mine.built = roomy && (await g.hakoniwa.prepare(raw, mine.shift));
+    if (mine.built) takes = Math.min(30, Math.max(3, takes * 0.4 + ((performance.now() - began) / 1000) * 0.6));
+  } catch (e) { console.warn('the next streets could not be reached', e); waitUntil = performance.now() + 15000; if (ahead === mine) ahead = null; }
+}
 async function walkOn() {
   const w = where(); if (!w || !mine.has(w.raw) || swapping) return;
+  const game = current!.game, h = half(w.raw), riding = Boolean(game.ride?.on), going = game.going as [number, number], left = runway(w.x, w.z, going, h);
   if (ahead && ahead.from !== w.raw) ahead = null;
-  const step = nextTown(w.x, w.z, half(w.raw), Boolean(current?.game.ride?.on));
-  if (step === 'stay') { ahead = null; return; }
-  // the square ahead was fetched around a point that is now out of reach (one turned along the edge): ask again
-  if (ahead && Math.hypot(w.x + ahead.shift[0], w.z + ahead.shift[1]) > half(w.raw) * 0.55) ahead = null;
-  if (!ahead && !asking && performance.now() > waitUntil) {
-    asking = true;
-    try {
-      const raw = await town({ lat: w.lat, lon: w.lon, size: w.raw.size, name: w.raw.name });
-      const f = makeFrame(w.lat, w.lon, 1); ahead = { from: w.raw, raw, shift: [toX(f, w.raw.center[1]), -toN(f, w.raw.center[0])] };
-    } catch (e) { console.warn('the next streets could not be reached', e); waitUntil = performance.now() + 15000; }
-    finally { asking = false; }
-    return;
+  // it was asked for where one was going then: turned round since, one would be out of it
+  if (ahead && leftIn(w.x - ahead.at[0], w.z - ahead.at[1], h) < Math.min(25, h * 0.15)) ahead = null;
+  if (!ahead && performance.now() > waitUntil) {
+    const at = nextTown(w.x, w.z, going, h, takes, riding);
+    if (at) { ahead = { from: w.raw, at }; void bring(ahead, w.raw.name, w.raw.size, w.f, w.raw.center); }
   }
-  if (ahead && step === 'cross') { const next = ahead; ahead = null; swapping = true; try { await g.hakoniwa.enter(next.raw, next.shift); } finally { swapping = false; } }
+  const pending = ahead !== null && ahead.built === undefined; game.hurry = pending && left < 90;
+  if (game.ride) game.ride.limit = pending ? easeOff(left) : Infinity;
+  if (!ahead?.raw || !ahead.shift || pending) return;
+  if (ahead.built ? fits(w.x, w.z, w.x + ahead.shift[0], w.z + ahead.shift[1], h) : leftIn(w.x, w.z, h) < Math.min(18, h * 0.12)) {
+    const next = ahead; ahead = null; swapping = true; try { await g.hakoniwa.enter(next.raw, next.shift); } finally { swapping = false; }
+  }
 }
-setInterval(() => { void walkOn(); if (framed) { const w = where(); if (w) parent.postMessage({ street: 'at', lat: w.lat, lon: w.lon }, location.origin); } }, 400);
+setInterval(() => void walkOn(), 100);
+setInterval(() => { if (framed) { const w = where(); if (w) parent.postMessage({ street: 'at', lat: w.lat, lon: w.lon }, location.origin); } }, 400);
 
 el('back').onclick = () => {
   if (framed) { parent.postMessage({ street: 'close' }, location.origin); return; }

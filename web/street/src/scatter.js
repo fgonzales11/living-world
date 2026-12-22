@@ -163,7 +163,7 @@ function treeGeometry(spec, layered=false) {
     leaf(l1, 0.02, 0.59, 0.19, 0.17, 0.15, 0.17, 4), leaf(l2, -0.02, 0.6, -0.19, 0.17, 0.15, 0.17, 5), leaf(l0, 0.03, 0.86, 0.01, 0.17, 0.13, 0.17, 6)]);
 }
 
-export function buildTrees(scene, preset, surface, planters = [], lots = []) {
+export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
   const spec = { ...preset.trees, species: { ...preset.trees.species } }, grid = surface.grid, half = scene.size / 2, random = rng(scene.buildings.length * 31 + 5);
   const potKinds = ['potted'];
   if (spec.species.potted) { const p0 = spec.species.potted, mk = (name, shape, trunk, flower, height) => { spec.species[name] = { ...p0, shape, trunk, flower, height }; potKinds.push(name); };   // (the kinds of pot: made here from the preset's one, so a preset need not list them)
@@ -197,8 +197,8 @@ export function buildTrees(scene, preset, surface, planters = [], lots = []) {
   const areaName = { [C.GRASS]: 'grass', [C.WOOD]: 'wood', [C.CEMETERY]: 'cemetery', [C.LOT]: 'lot', [C.PLAY]: 'play' };
   const roomy = (x, z, r) => [[r, 0], [-r, 0], [0, r], [0, -r]].every(([dx, dz]) => { const v = grid.at(x + dx, z + dz); return v !== C.BUILDING && v !== C.WATER && !isRoad(v); });
   // 1) scattered over green areas, woods and empty lots
-  const cell = 3;
-  for (let z = -half + cell / 2; z < half; z += cell) for (let x = -half + cell / 2; x < half; x += cell) {
+  yield 'buildTrees'; const cell = 3;
+  for (let z = -half + cell / 2, row = 0; z < half; z += cell) { if (row++ % 16 === 0) yield 'buildTrees'; for (let x = -half + cell / 2; x < half; x += cell) {
     const px = x + (random() - 0.5) * cell, pz = z + (random() - 0.5) * cell, name = areaName[grid.at(px, pz)];
     if (!name || random() > (spec.density[name] || 0) * cell * cell) continue;
     if (name==='lot' && surface.hardAt?.(px,pz)) continue;
@@ -207,7 +207,7 @@ export function buildTrees(scene, preset, surface, planters = [], lots = []) {
     // sprinkled evenly over it, which turned harbour yards and the bare land around fields into parkland).
     if (name === 'lot' && ![4, 8].some(r => [0, 1, 2, 3, 4, 5, 6, 7].some(k => grid.at(px + Math.cos(k * Math.PI / 4) * r, pz + Math.sin(k * Math.PI / 4) * r) === C.BUILDING))) continue;
     add(spec.mix[name][Math.floor(random() * spec.mix[name].length)], px, pz);
-  }
+  } }
   // 2) street trees (on the sidewalk)
   for (const road of scene.roads) {
     // A street tree stands in the strip along the kerb, in line with the poles and lamps (0.5 m in), so that the rest of the pavement is left clear to
@@ -247,7 +247,7 @@ export function buildTrees(scene, preset, surface, planters = [], lots = []) {
     if(areaName[grid.at(x,z)]==='lot' && roomy(x,z,1.6) && !surface.deck.at(x,z)) add('broadleaf',x,z,.82);
   }
   for (const [x, z, species, height] of scene.trees || []) { const s = spec.species[species]; add(s ? species : 'broadleaf', x, z, s && height ? Math.min(1.7, Math.max(0.5, height * 2 / (s.height[0] + s.height[1]))) : 1); }   // (a street tree of the Overture map comes with its kind and height)
-  for (const p of scene.extras?.props || []) if (p.type === 'tree') add(p.species || 'broadleaf', p.x, p.z, p.scale || 1);
+  yield 'buildTrees'; for (const p of scene.extras?.props || []) if (p.type === 'tree') add(p.species || 'broadleaf', p.x, p.z, p.scale || 1);
   const potted = spec.species.potted ? 'potted' : 'shrub';
   for (const [x, z, size = 1] of planters) { const v = grid.at(x, z); if (v >= C.ALLEY && v <= C.ARTERIAL) continue; if (potted !== 'potted') { add(potted, x, z, 0.55 * size); continue; } const hk = hash2(Math.round(x * 7) + 11, Math.round(z * 7) - 5) % 20, kind = hk < 5 ? 'potted' : hk < 14 ? potKinds[1 + (hk - 5) % 6] : hk < 17 ? potKinds[4 + hk % 3] : 'potted tree'; add(kind, x, z, (kind === 'potted' ? 0.62 + (hk % 3) * 0.1 : 1) * size); }   // (the terracotta tub was drawn nearly a metre across at every door; it is now one pot among several, and smaller)   // (size: the pots at a shop front are of all sizes)   // no pots on the carriageway
 
@@ -323,7 +323,7 @@ export function buildTrees(scene, preset, surface, planters = [], lots = []) {
   }
   const group = new THREE.Group(); group.name = 'Trees';
   const material = addSway(new THREE.MeshStandardMaterial({ vertexColors: true, map: foliageTexture(), roughness: 1 }), { strength: 0.034, flutter: 0.007 });
-  const barkMaterial = addSway(new THREE.MeshStandardMaterial({ vertexColors: true, map: barkTexture(), roughness: 1 }), { strength: 0.034, flutter: 0.007 });
+  yield 'buildTrees'; const barkMaterial = addSway(new THREE.MeshStandardMaterial({ vertexColors: true, map: barkTexture(), roughness: 1 }), { strength: 0.034, flutter: 0.007 });
   const cardMaterial = addSway(new THREE.MeshStandardMaterial({ vertexColors: true, map: preset.architecturalDetail ? sprigAtlas() : leafCardTexture(), alphaTest: preset.architecturalDetail ? .36 : .45, side: THREE.DoubleSide, roughness: 1 }), { strength: 0.034, flutter: 0.022 });
   let count = 0;
   { const under = []; for (const [species, items] of Object.entries(bySpecies)) { const sp = spec.species[species], small = sp.shape.startsWith('pot') || sp.shape === 'bush';
@@ -361,7 +361,7 @@ export function buildTrees(scene, preset, surface, planters = [], lots = []) {
           #include <opaque_fragment>`);
     };
   }
-  for (const [species, items] of Object.entries(bySpecies)) if (items.length) {
+  for (const [species, items] of Object.entries(bySpecies)) if (items.length) { yield 'species';
     const { core, trunk, fringe } = treeGeometry(spec.species[species],preset.architecturalDetail && spec.species[species].height[1]>2.5);
     // pots and shrubs are small: split by area and drawn only within 110 m. Trees are always drawn.
     const small = spec.species[species].shape.startsWith('pot') || spec.species[species].shape === 'bush', place = (g, m, name) => small ? group.add(...instancedByArea(g, m, items, name, 110)) :
@@ -678,7 +678,7 @@ function guardrail() {                                                          
 // ---------------------------------------------------------------------------
 // Lot edges: in front of houses set back from the road, a block wall, hedge or low fence (left open at the entrance).
 // Where one is placed it is written into surface.block and cannot be walked through (low enough to jump).
-export function buildLotEdges(scene, preset, surface, lots = []) {
+export function* buildLotEdges(scene, preset, surface, lots = []) {
   const snowy = preset.conditions?.weather === 'snow';
   const spec = preset.props.lotEdge, group = new THREE.Group(); group.name = 'Lot edges';
   if (!spec || (!lots.length&&!surface.sites?.hedges.length)) return group;
@@ -689,7 +689,7 @@ export function buildLotEdges(scene, preset, surface, lots = []) {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const lot of hash.get(keyOf(x + i * cellSize, z + j * cellSize)) || []) { const d = Math.hypot(lot.x - x, lot.z - z); if (d < bestD) { bestD = d; best = lot; } }
     return best;
   };
-  const junctions = findJunctions(scene), grid = surface.grid, half = scene.size / 2 - 2, batch = new Batch(), fine = new FineBatch(batch, { range: 80 });
+  yield 'buildLotEdges'; const junctions = findJunctions(scene), grid = surface.grid, half = scene.size / 2 - 2, batch = new Batch(), fine = new FineBatch(batch, { range: 80 });
   const styles = { block: { h: 1.15, t: 0.07, color: '#b7b4ab', cap: '#9c998f' }, hedge: { h: 1.0, t: 0.24, color: '#4f8a46' }, fence: { h: 0.85, t: 0.03, color: '#ebe9e2' }, wood: { h: 1.3, t: 0.03, color: '#6b5443' } };
   const bump = (x, z) => ((hash2(Math.round(x * 2), Math.round(z * 2)) % 100) / 100 - 0.5) * 0.2;                       // a clipped hedge is never dead level
   const names = spec.styles || ['block', 'hedge', 'fence'];
@@ -835,7 +835,7 @@ export function buildLotEdges(scene, preset, surface, lots = []) {
     }
     { const o = st.t * 0.35; batch.quad('hedge', [ax + dz * o, ya + ha + 0.02, az - dx * o], [bx + dz * o, yb + hb + 0.02, bz - dx * o], [bx - dz * o, yb + hb + 0.02, bz + dx * o], [ax - dz * o, ya + ha + 0.02, az + dx * o], [0, 0, u, 0.2], [1, 1, 1, 1]); }
   }
-  let mappedHedge=0;
+  yield 'buildLotEdges'; let mappedHedge=0;
   for(const site of surface.sites?.hedges||[]){
     const height=Math.max(.55,Math.min(2.4,site.height||1.07));
     let previous=null;
@@ -862,7 +862,7 @@ export function buildLotEdges(scene, preset, surface, lots = []) {
   const hedgeCards = new THREE.MeshStandardMaterial({ map: leafCardTexture(), color: snowy ? '#b9c9bd' : '#7fa56a', alphaTest: 0.45, roughness: 1, side: THREE.DoubleSide });
   { const details = fine.meshes(); if (details.length) group.add(...details); }
   const blockWall = new THREE.MeshStandardMaterial({ map: blockWallTexture(), roughness: 0.95, side: THREE.DoubleSide }), planks = new THREE.MeshStandardMaterial({ map: plankTexture(), color: styles.wood.color, roughness: 0.9, side: THREE.DoubleSide });
-  const gardenLeaves=hedgeCards.clone();
+  yield 'buildLotEdges'; const gardenLeaves=hedgeCards.clone();
   gardenLeaves.color.set(snowy?'#c0ccc2':'#59763b');
   let concrete;
   addAll(group, batch.meshes(key => key==='cast' ? (concrete ||= new THREE.MeshStandardMaterial({map:castConcreteTexture('#a8a59f'),side:THREE.DoubleSide,roughness:.86})) : key==='garden' ? gardenLeaves : key === 'hedge' ? hedge : key === 'hedgesnow' ? hedgeSnow : key === 'hedgecard' ? hedgeCards : key === 'block' ? blockWall : key === 'wood' ? planks : new THREE.MeshStandardMaterial({ color: key.slice(2), roughness: 0.92, side: THREE.DoubleSide })));
@@ -970,7 +970,7 @@ export function buildShore(scene, preset, surface) {
   return group;
 }
 
-export function buildProps(scene, preset, surface, buildings = {}) {
+export function* buildProps(scene, preset, surface, buildings = {}) {
   let { vending = [], torii = [], bikes = [] } = buildings;
   const P = preset.props, grid = surface.grid, half = scene.size / 2, random = rng(scene.roads.length * 17 + 3);
   const group = new THREE.Group(); group.name = 'Props';
@@ -985,7 +985,7 @@ export function buildProps(scene, preset, surface, buildings = {}) {
       if (color.r > 0.97 && color.g > 0.97 && color.b > 0.97) vColor.xyz *= instanceColor.xyz;
     #endif`); };
   paint.customProgramCacheKey = () => 'paint-white-only';
-  const inside = (x, z, m = 1) => Math.abs(x) < half - m && Math.abs(z) < half - m;
+  yield 'buildProps'; const inside = (x, z, m = 1) => Math.abs(x) < half - m && Math.abs(z) < half - m;
   const ok = (x, z) => inside(x, z) && grid.at(x, z) !== C.BUILDING && grid.at(x, z) !== C.WATER && !surface.deck.at(x, z) && !surface.railAt(x, z) && !surface.parkAt?.(x, z);   // nothing stands in a parking lot but its cars
   const ground = (x, z) => surface.heightAt(x, z);
   const driven = (x, z) => { const v = grid.at(x, z); return v >= C.ALLEY && v <= C.ARTERIAL; };                // where cars drive
@@ -1004,7 +1004,7 @@ export function buildProps(scene, preset, surface, buildings = {}) {
     return v !== C.BUILDING ? out : null;                                 // none where a house comes right up to the road (it must not stick out into it)
   };
   const junctions = findJunctions(scene);
-  const counts = {};
+  yield 'buildProps'; const counts = {};
   // Small things are split by area and hidden beyond the distance given here (metres); the rest are always drawn
   const NEAR = { 'Gutter lids': 75, Bicycles: 70, 'Cycle docks': 70, 'Wheel stands': 70, 'Cycle signs': 70, 'Cycle posts': 70, 'Rubbish points': 90, 'Park benches': 110, Swings: 150, Slides: 150, Sandpits: 110, 'Speed signs': 160, 'Crossing signs': 160, 'Hydrant signs': 160, 'Bus stops': 160, 'Bus poles': 160, 'Garden cabbages': 75, 'Garden leeks': 60, 'Garden tomatoes': 90, 'Garden greens': 65, 'Garden buckets': 70, 'Bus shelters': 160, 'Vending details': 60, 'Recycling bins': 70, Guardrails: 120, 'Stop signs': 150, 'Curve mirrors': 150 };
   const put = (name, geometry, items, material = flat) => {
@@ -1133,7 +1133,7 @@ export function buildProps(scene, preset, surface, buildings = {}) {
   }
   put('Utility poles', utilityPole(), poles);
 
-  for (const p of poles) solids.as('pole').circle(p.x, p.z, 0.17);
+  yield 'buildProps'; for (const p of poles) solids.as('pole').circle(p.x, p.z, 0.17);
   if (wire.length) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3));
     const lines = new THREE.LineSegments(g, thinLine('#30302f')); lines.name = 'Wires';
@@ -1197,7 +1197,7 @@ export function buildProps(scene, preset, surface, buildings = {}) {
     ]),fixtures);
   }
   // traffic lights, stop signs, curve mirrors
-  const signals = [], stops = [], mirrors = [];
+  yield 'buildProps'; const signals = [], stops = [], mirrors = [];
   const byRail = (x, z) => { for (let k = 0; k < 12; k++) for (const r of [8, 16, 24]) if (surface.railAt(x + Math.cos(k * Math.PI / 6) * r, z + Math.sin(k * Math.PI / 6) * r)) return true; return false; };   // a junction beside a level crossing has the crossing's own warning lights, not traffic signals
   for (const node of junctions.list) {
     const major = node.kinds.has('arterial') || node.kinds.has('street');
@@ -1339,7 +1339,7 @@ export function buildProps(scene, preset, surface, buildings = {}) {
   // walking the same way as its cars (they cross the other road): green with the cars, flashing before the cars' green ends, then red.
   // The timetable is fixed (no random numbers), so a town always runs the same; `props.signalTiming` in the preset changes it:
   // { green, yellow, allRed, walkBlink, walkClear, offsets: [seconds for each junction] }. world.signals() reads the state at any moment.
-  if (signals.length) {
+  yield 'buildProps'; if (signals.length) {
     const T = { green: 20, yellow: 3, allRed: 2, walkBlink: 4, walkClear: 3, ...(P.signalTiming || {}) }, half = T.green + T.yellow + T.allRed, cycle = half * 2;
     const nodes = [...new Set(signals.map(q => q.node))]; signals.forEach(q => { q.junction = nodes.indexOf(q.node); });
     const offsetOf = j => T.offsets?.[j] ?? (j * 11) % cycle;
@@ -1402,7 +1402,7 @@ export function buildProps(scene, preset, surface, buildings = {}) {
   put('Guardrails', guardrail(), rails);
   // The gutters. Along a Japanese back street the rain runs in a concrete channel at the road's edge, covered by a row of concrete lids with a hand slot
   // at each end, and every few metres a steel grating. They are laid as real slabs, two metres at a time, following the slope of the road.
-  { const lids = [], kinds = new Set(dress().japanese ? ['lane', 'alley', 'street'] : []);
+  yield 'buildProps'; { const lids = [], kinds = new Set(dress().japanese ? ['lane', 'alley', 'street'] : []);
     for (const road of scene.roads) { if (!kinds.has(road.kind) || road.bridge || (road.kind === 'street' && road.sidewalk)) continue;
       for (const [x, z, dx, dz] of walkPolyline(road.points, 2, 1)) for (const side of [-1, 1]) {
         const o = (road.width / 2 - 0.03) * side, px = x - dz * o, pz = z + dx * o, v = grid.at(x - dz * (road.width / 2 - 0.45) * side, z + dx * (road.width / 2 - 0.45) * side);
@@ -1518,7 +1518,7 @@ export function buildProps(scene, preset, surface, buildings = {}) {
     surface.cycleAt=(x,z)=>sites.some(site=>Math.abs(x-site.x)<5&&Math.abs(z-site.z)<5&&
       site.slots.some(t=>Math.abs(x-t.x)<1.22&&Math.abs(z-t.z)<1.22));
   }
-  put('Bicycles', bicycle(), bikeItems, paint);
+  yield 'buildProps'; put('Bicycles', bicycle(), bikeItems, paint);
   for (const p of bikeItems) solids.as('bicycle').segment(p.x - sin(p.rot) * 0.8, p.z - cos(p.rot) * 0.8, p.x + sin(p.rot) * 0.8, p.z + cos(p.rot) * 0.8, 0.2, 1.05);
   // vending machines
   for (const p of scene.extras?.props || []) if (p.type === 'vending') vending.push({ x: p.x, y: ground(p.x, p.z), z: p.z, rot: (p.rot || 0) * Math.PI / 180, variant: 0 });
@@ -1621,7 +1621,7 @@ export function buildProps(scene, preset, surface, buildings = {}) {
   // torii gate
   for (const v of vending) solids.as('vending').circle(v.x + cos(v.rot) * 0.78 - sin(v.rot) * 0.12, v.z - sin(v.rot) * 0.78 - cos(v.rot) * 0.12, 0.24, 0.85);   // the recycling bin beside it
   for (const v of vending) solids.as('vending').segment(v.x - cos(v.rot) * 0.25, v.z + sin(v.rot) * 0.25, v.x + cos(v.rot) * 0.25, v.z - sin(v.rot) * 0.25, 0.36);
-  for (const p of scene.extras?.props || []) if (p.type === 'torii') torii.push({ x: p.x, y: ground(p.x, p.z), z: p.z, rot: (p.rot || 0) * Math.PI / 180 });
+  yield 'buildProps'; for (const p of scene.extras?.props || []) if (p.type === 'torii') torii.push({ x: p.x, y: ground(p.x, p.z), z: p.z, rot: (p.rot || 0) * Math.PI / 180 });
   for (const p of torii) for (const side of [-1, 1]) solids.as('torii').circle(p.x + cos(p.rot) * 1.6 * side, p.z - sin(p.rot) * 1.6 * side, 0.27);
   // --- More of the things a Japanese street has ---------------------------------------------------------
   const busStops = [], speedSigns = [], crossSigns = [], rubbish = [], hydrants = [];
@@ -1668,7 +1668,7 @@ export function buildProps(scene, preset, surface, buildings = {}) {
     { geometry: box(0.36, 0.14, 0.01), color: '#f4f4f2', matrix: M(0, 1.92, 0.035) }, { geometry: box(0.26, 0.02, 0.012), color: '#22262a', matrix: M(0, 1.94, 0.036) }, { geometry: box(0.18, 0.02, 0.012), color: '#22262a', matrix: M(0, 1.9, 0.036) }]), speedSigns);
   // the blue sign for a pedestrian crossing (a figure walking on stripes)
   // (in North America a yellow diamond with the figure in black; elsewhere a blue square)
-  { const local = !dress().japanese, amber = dress().mast, board = amber ? '#e9b820' : '#1d5fb8', figure = amber ? '#1c1e20' : '#1d5fb8';
+  yield 'buildProps'; { const local = !dress().japanese, amber = dress().mast, board = amber ? '#e9b820' : '#1d5fb8', figure = amber ? '#1c1e20' : '#1d5fb8';
     const tri = new THREE.Shape([new THREE.Vector2(0, 0.34), new THREE.Vector2(0.34, -0.2), new THREE.Vector2(-0.34, -0.2)]), g = new THREE.ShapeGeometry(tri); g.translate(0, 2.5, 0.044);
     const sq = new THREE.Shape([new THREE.Vector2(0, 0.45), new THREE.Vector2(0.45, 0), new THREE.Vector2(0, -0.45), new THREE.Vector2(-0.45, 0)]), g2 = new THREE.ShapeGeometry(sq); g2.translate(0, 2.5, 0.036); if (local && !amber) { g2.copy(new THREE.PlaneGeometry(0.66, 0.66).toNonIndexed()); g2.translate(0, 2.5, 0.036); } const g3 = g2.clone(); g3.rotateY(Math.PI); g3.translate(0, 0, 0.066);
     put('Crossing signs', mergeColored([...post(3.0), { geometry: g2, color: board }, { geometry: g3, color: '#a9adaf' }, ...(amber ? [] : [{ geometry: g, color: '#f4f4f2' }]),
@@ -1832,7 +1832,7 @@ export function buildProps(scene, preset, surface, buildings = {}) {
   // Everything that stands on the ground gets a soft dark patch under it
   // Parks. A park on the map is only an outline of grass; what makes it a park is what stands in it: benches round the edge looking in, and in the
   // bigger ones a swing, a slide and a sandpit. Each piece is put only where the ground is the park's own grass and nothing else stands.
-  const parkBenches = [], swings = [], slides = [], sandpits = [];
+  yield 'buildProps'; const parkBenches = [], swings = [], slides = [], sandpits = [];
   // Keep seats back from the kerb and clear of paths, stop poles and queues.
   for(const stop of surface.forecourtStops||[]){
     let best=null;

@@ -40,7 +40,7 @@ uniform sampler2D tColor, tDepth;
 uniform mat4 invProj, camWorld;
 uniform vec2 texel, grain, lane, laneWas;
 uniform float turned;
-uniform vec3 hero;
+uniform vec3 hero, moved;
 uniform float time, pixel;
 varying vec2 vUv;
 float h11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
@@ -87,8 +87,9 @@ void main(){
   if(keep>.5){ gl_FragColor=vec4(mix(vec3(luma),c,.92),1.); return; }
   vec3 r=viewAt(vUv+vec2(texel.x,0.))-v, l=v-viewAt(vUv-vec2(texel.x,0.)), u=viewAt(vUv+vec2(0.,texel.y))-v, d=v-viewAt(vUv-vec2(0.,texel.y));
   vec3 n=normalize(mat3(camWorld)*cross(abs(r.z)<abs(l.z)?r:l,abs(u.z)<abs(d.z)?u:d));
+  float apart=length(world.xz-hero.xz); world-=moved;                       // from square to square the writing stays where it is
   vec2 q=vec2(dot(world.xz,grain),dot(world.xz,vec2(-grain.y,grain.x))), nq=vec2(dot(n.xz,grain),dot(n.xz,vec2(-grain.y,grain.x)));
-  float apart=length(world.xz-hero.xz), away=smoothstep(5.,30.,apart), facing=max(.12,abs(dot(n,ray))), foot=dist*pixel;
+  float away=smoothstep(5.,30.,apart), facing=max(.12,abs(dot(n,ray))), foot=dist*pixel;
   base*=mix(.92,.40,away*(1.-.75*lamp)); base*=1.-.35*road*(1.-lamp);
   vec3 code=vec3(0.);
   float flat_=smoothstep(.62,.80,n.y);
@@ -117,9 +118,10 @@ void main(){
 
 export function createCodePass(vertexShader) {
   const material = new T.ShaderMaterial({ vertexShader, fragmentShader: FRAG, depthTest: false, depthWrite: false, toneMapped: false, uniforms: {
-    tColor: { value: null }, tDepth: { value: null }, invProj: { value: new T.Matrix4() }, camWorld: { value: new T.Matrix4() }, texel: { value: new T.Vector2() }, grain: { value: new T.Vector2(1, 0) }, lane: { value: new T.Vector2(1, 0) }, laneWas: { value: new T.Vector2(1, 0) }, turned: { value: 1 }, hero: { value: new T.Vector3() }, time: { value: 0 }, pixel: { value: 0.001 } } });
+    tColor: { value: null }, tDepth: { value: null }, invProj: { value: new T.Matrix4() }, camWorld: { value: new T.Matrix4() }, texel: { value: new T.Vector2() }, grain: { value: new T.Vector2(1, 0) }, lane: { value: new T.Vector2(1, 0) }, laneWas: { value: new T.Vector2(1, 0) }, turned: { value: 1 }, hero: { value: new T.Vector3() }, moved: { value: new T.Vector3() }, time: { value: 0 }, pixel: { value: 0.001 } } });
   const u = material.uniforms;
   return { material,
+    shift(by) { u.moved.value.add(by); },
     place(hero, time, grain, lane) {
       const passed = Math.max(0, Math.min(0.1, time - u.time.value)); u.hero.value.copy(hero); u.time.value = time; if (grain) u.grain.value.fromArray(grain);
       u.turned.value = Math.min(1, u.turned.value + passed / 0.9);           // round a corner, the writing on the ground fades over to the new street

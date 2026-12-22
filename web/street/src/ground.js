@@ -1,3 +1,4 @@
+import { finish } from './steps.js';
 import { markAlpha } from './style/code-look.js';
 import { mapSites } from './mapped-sites.js';
 import { dress } from './dress.js';
@@ -274,10 +275,9 @@ export function groundPainter(scene, preset, surface) {
     // Land the map says nothing about. One flat colour with a few weeds read as desert, and in the real towns people try first most of the ground is
     // this. It is now rough open ground: broad drifts of low weeds over earth, smaller thick patches, bare worn soil, and fine specks close by.
     // (lotWeeds() below answers "how weedy is it here" for the same drifts, so the blades that grow near the player stand on the green.)
-    { const weed = mixHex(G.weed || G.grass, '#5d6f38', 0.6), soil = G.soil || mixHex(G.lot, '#6f5f45', 0.5), blot = (cx, cz, rx, ry, turn, hex, alpha) => {
-        const n = parseInt(hex.slice(1), 16), rgb = `${n >> 16},${(n >> 8) & 255},${n & 255}`, g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-        g.addColorStop(0, `rgba(${rgb},${alpha})`); g.addColorStop(0.6, `rgba(${rgb},${alpha * 0.8})`); g.addColorStop(1, `rgba(${rgb},0)`);
-        ctx.save(); ctx.translate(cx, cz); ctx.rotate(turn); ctx.scale(rx, ry); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 1, 0, 6.2832); ctx.fill(); ctx.restore(); };
+    { const weed = mixHex(G.weed || G.grass, '#5d6f38', 0.6), soil = G.soil || mixHex(G.lot, '#6f5f45', 0.5), soft = new Map(), blot = (cx, cz, rx, ry, turn, hex, alpha) => {      // (a town has a hundred thousand of these: one gradient for each colour, and no state saved and restored)
+        let g = soft.get(hex); if (!g) { const n = parseInt(hex.slice(1), 16), rgb = `${n >> 16},${(n >> 8) & 255},${n & 255}`; soft.set(hex, g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)); g.addColorStop(0, `rgba(${rgb},1)`); g.addColorStop(0.6, `rgba(${rgb},0.8)`); g.addColorStop(1, `rgba(${rgb},0)`); }
+        const c = Math.cos(turn) * scale, q = Math.sin(turn) * scale; ctx.setTransform(c * rx, q * rx, -q * ry, c * ry, (cx - x0) * scale, (cz - z0) * scale); ctx.globalAlpha = alpha; ctx.fillStyle = g; ctx.fillRect(-1, -1, 2, 2); };
       const each = (cell, pad, fn) => { for (let j = Math.floor((z0 - pad) / cell); j <= Math.floor((z0 + span + pad) / cell); j++) for (let i = Math.floor((x0 - pad) / cell); i <= Math.floor((x0 + span + pad) / cell); i++) fn(i, j); };
       // (each drift is laid in three rings of the blade-flecked grass picture, thinning outwards, so that close by it is turf and not a green wash)
       const turf = pattern(ctx, 'grass', weed, 5), earth = pattern(ctx, 'lot', soil, 4);
@@ -293,14 +293,15 @@ export function groundPainter(scene, preset, surface) {
           const al = Math.min(1, (sl - 0.16) / 0.14) * (1 - town * 0.8), r = cellS * (0.8 + lotRnd(i, j, 71) * 0.35), ox = (lotRnd(i, j, 72) - 0.5) * 2, oz = (lotRnd(i, j, 73) - 0.5) * 2;
           for (const [f, k] of [[1, 0.4], [0.75, 0.6], [0.5, 0.85]]) { ctx.globalAlpha = al * k; ctx.beginPath(); ctx.ellipse(x + ox, z + oz, r * f, r * f * (0.7 + lotRnd(i, j, 74) * 0.3), lotRnd(i, j, 75) * 3.14, 0, 6.2832); ctx.fill(); } });
         ctx.globalAlpha = 1; }
-      yield;
+      yield 'paint 1';
       if (scale > 9) for(let j=Math.floor((z0-1)/1.5);j<=Math.floor((z0+span+1)/1.5);j++){
-        if(j%8===0)yield;
+        if(j%8===0)yield 'paint 2';
         for(let i=Math.floor((x0-1)/1.5);i<=Math.floor((x0+span+1)/1.5);i++){
           for (let k = 0; k < 2; k++) { if (lotRnd(i, j, 40 + k) > 0.55) continue;       // close by only: tufts of darker green and scuffed earth, a hand's breadth across
         const r = 0.12 + lotRnd(i, j, 44 + k) * 0.3; blot((i + lotRnd(i, j, 48 + k)) * 1.5, (j + lotRnd(i, j, 52 + k)) * 1.5, r, r * 0.7, lotRnd(i, j, 56 + k) * 3.14, k ? soil : mixHex(weed, '#2f4a1f', 0.4), 0.35 + lotRnd(i, j, 60 + k) * 0.3); }
         }
       }
+      ctx.setTransform(scale, 0, 0, scale, -x0 * scale, -z0 * scale); ctx.globalAlpha = 1;
     }
     if(strips.length){
       ctx.fillStyle=pattern(ctx,'paving',G.plaza||G.sidewalk,2.4);
@@ -370,7 +371,7 @@ export function groundPainter(scene, preset, surface) {
       }
     }
     for (const st of scene.streams) stroke(ctx, st.points, st.width + 1.6, stone);
-    yield;
+    yield 'paint 3';
     // Lots: lawn around houses, paving around shops and offices, gravel at shrines and temples. Houses also get a path from the door to the road
     const yard = { house: 'rgba(104,150,78,0.42)', townhouse: 'rgba(120,112,96,0.30)', temple: 'rgba(214,208,192,0.8)', shrine: 'rgba(214,208,192,0.8)' };
     const paved = pattern(ctx, 'paving', G.sidewalk, 1.6);
@@ -418,7 +419,7 @@ export function groundPainter(scene, preset, surface) {
       if (first&&q)strokeLine(hard,[[cx,cz],q],2,1);
       if (q) { stroke(ctx, [[cx, cz], q], 1.5, 'rgba(90,86,78,0.35)'); stroke(ctx, [[cx, cz], q], 1.2, kind === 'house' ? '#cfcabd' : paved); }
     }
-    yield;
+    yield 'paint 4';
     if(surface.approaches){
       let painted=0;
       for(const b of nearby){
@@ -427,7 +428,7 @@ export function groundPainter(scene, preset, surface) {
         const r=a.halfWidth+a.depth;
         if(a.x+r<x0||a.x-r>x0+span||a.z+r<z0||a.z-r>z0+span)continue;
         drawApproach(ctx,a,pattern,scale);
-        if(++painted%12===0)yield;
+        if(++painted%12===0)yield 'paint 5';
       }
     }
     for (const q of gardens) {                                                                // fields: turned soil, a ridge every 90 cm with a faint line of green along it
@@ -449,7 +450,7 @@ export function groundPainter(scene, preset, surface) {
       if (q.gravel) for (let u = -h; u <= h + 0.01; u += 2.5) stroke(ctx, [P2(u, 0.6), P2(u, 5.3)], 0.07, 'rgba(240,238,228,0.75)', [0.5, 0.35]);            // rope lines
       ctx.setLineDash([]); ctx.lineCap = 'round';
     }
-    yield;
+    yield 'paint 6';
     // sidewalks (with kerbs)
     for (const r of roads) if (r.sidewalk) stroke(ctx, r.points, r.width + r.sidewalk * 2 + 0.35, G.curb);
     for (const r of roads) if (r.sidewalk) stroke(ctx, r.points, r.width + r.sidewalk * 2, pattern(ctx, 'paving', G.sidewalk, 1.6));
@@ -501,13 +502,13 @@ export function groundPainter(scene, preset, surface) {
       if (!marked.length || [...node.kinds].every(k => preset.roads[k].surface !== 'asphalt')) continue;
       ctx.beginPath(); ctx.arc(node.x, node.z, node.carriage / 2 - 0.25, 0, Math.PI * 2); ctx.fillStyle = asphalt; ctx.fill();
     }
-    yield;
+    yield 'paint 7';
     // Road surface detail: patches, cracks, manholes, gutters and drain grates, tactile paving on sidewalks
     let paintedRoads=0;
     for(const r of roads){
       const record=roadSamples.get(r);
       if(!record)continue;
-      if(++paintedRoads%6===0)yield;
+      if(++paintedRoads%6===0)yield 'paint 8';
       const {samples,index:roadIndex}=record;
       const random = rng(roadIndex * 97 + 13), w = r.width;
       // Roads are not all the same age: some are freshly laid and dark, some have faded pale, and a road is often resurfaced only part of the way
@@ -569,7 +570,7 @@ export function groundPainter(scene, preset, surface) {
     }
     ctx.setLineDash([]); ctx.lineCap = 'round';
     ctx.lineCap = 'butt';
-    yield;
+    yield 'paint 9';
     if(surface.stationSquare?.ready)paintStation(ctx,surface.stationSquare,x0,z0,span);
     // Lane arrows are inferred only where the source gives a direction.
     for(const r of roads){
@@ -606,7 +607,7 @@ export function groundPainter(scene, preset, surface) {
         if (end.width >= 5.5) { const side = [-end.dir[1] * w * 0.5, end.dir[0] * w * 0.5], mx2 = node.x + end.dir[0] * at + side[0], mz2 = node.z + end.dir[1] * at + side[1], lw = Math.min(0.75, w * 0.36);
           ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(mx2 + end.dir[0] * 2.5, mz2 + end.dir[1] * 2.5); ctx.lineTo(mx2 - end.dir[1] * lw, mz2 + end.dir[0] * lw); ctx.lineTo(mx2 - end.dir[0] * 2.5, mz2 - end.dir[1] * 2.5); ctx.lineTo(mx2 + end.dir[1] * lw, mz2 - end.dir[0] * lw); ctx.closePath(); ctx.lineWidth = 0.15; ctx.strokeStyle = G.line; ctx.stroke(); ctx.setLineDash([0.5, 0.5]); }
     }
-    yield;
+    yield 'paint 10';
     ctx.setLineDash([]); ctx.lineCap = 'round';
     // No road is painted under a bridge (so no road picture is left on the bank slope when seen from the side). The bridge deck covers this
     ctx.lineCap = 'butt';
@@ -649,7 +650,7 @@ export function groundPainter(scene, preset, surface) {
         }
       }
     }
-    yield;
+    yield 'paint 11';
     // under water goes back to the riverbed colour (so no road is painted under a bridge)
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(wetCanvas, -half, -half, scene.size, scene.size);
@@ -788,7 +789,8 @@ function addGroundDetail(material, detail, { roadMask, clouds = 0, puddles = 0, 
   return material;
 }
 
-export function buildGround(scene, preset, surface, options = {}, paint=groundPainter(scene,preset,surface)) {
+export const buildGround = (...town) => finish(groundSteps(...town));
+export function* groundSteps(scene, preset, surface, options = {}, paint=groundPainter(scene,preset,surface)) {
   let { tiles, tilePixels = 2048 } = options;
   const group = new THREE.Group(); group.name = 'Ground';
   // Keep GPU targets out of userData: only the physical town is exported to GLB.
@@ -889,13 +891,12 @@ export function buildGround(scene, preset, surface, options = {}, paint=groundPa
   const levels = [makeLevel(36), makeLevel(130)];                       // underfoot (under 2 cm per pixel) and beyond (about 6 cm)
   const near = { map: { value: levels[0].texture }, rect: { value: levels[0].rect }, midMap: { value: levels[1].texture }, midRect: { value: levels[1].rect } };
   group.userData.levels = levels;
-  const finishPaint=job=>{while(!job.next().done){ /* initial texture or teleport */ }};
   group.userData.update = options.near===false ? ()=>{} : groundUpdates(levels,paint);
   for (let ty = 0; ty < tiles; ty++) for (let tx = 0; tx < tiles; tx++) {
     const c0 = Math.round(tx * cells / tiles), c1 = Math.round((tx + 1) * cells / tiles), r0 = Math.round(ty * cells / tiles), r1 = Math.round((ty + 1) * cells / tiles);
     const x0 = c0 * step - half, z0 = r0 * step - half, spanX = (c1 - c0) * step, spanZ = (r1 - r0) * step, span = Math.max(spanX, spanZ);
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = tilePixels;
-    finishPaint(paint(canvas.getContext('2d'), x0, z0, span, tilePixels));
+    yield* paint(canvas.getContext('2d'), x0, z0, span, tilePixels); yield 'tile';
     const texture = toTexture(canvas, { repeat: false });
     if(surface.stationSquare)stationTiles.push({texture,x0,z0,span});
     const w = c1 - c0 + 1, h = r1 - r0 + 1, pos = new Float32Array(w * h * 3), uv = new Float32Array(w * h * 2), index = [];
@@ -924,7 +925,7 @@ export function buildGround(scene, preset, surface, options = {}, paint=groundPa
   return group;
 }
 
-export function buildWater(scene, preset, surface) {
+export function* buildWater(scene, preset, surface) {
   const { n, step, sheet, wetV } = surface.terrain, half = scene.size / 2, pos = [], uv = [], flow = [];
   // Flow direction: water flows the way its surface (a smoothed sheet from the elevations) falls. A pond or moat that is nearly level does not flow.
   const fx = new Float32Array(n * n), fz = new Float32Array(n * n), ok = k => !Number.isNaN(sheet[k]);
@@ -935,7 +936,7 @@ export function buildWater(scene, preset, surface) {
     const dx = ok(i - 1) && ok(i + 1) ? (sheet[i + 1] - sheet[i - 1]) / (2 * step) : 0, dz = ok(i - n) && ok(i + n) ? (sheet[i + n] - sheet[i - n]) / (2 * step) : 0;
     fx[i] = -dx; fz[i] = -dz; gx -= dx; gz -= dz; count++;
   }
-  for (let pass = 0; pass < 6; pass++) {                                 // smooth the flow (so bumps in the bank do not disturb the direction)
+  for (let pass = 0; pass < 6; pass++) { yield 'flow';                                // smooth the flow (so bumps in the bank do not disturb the direction)
     const px = fx.slice(), pz = fz.slice();
     for (let r = 1; r < n - 1; r++) for (let c = 1; c < n - 1; c++) { const i = r * n + c; if (!ok(i)) continue; let sx = px[i] * 2, sz = pz[i] * 2, w = 2; for (const k of [i - 1, i + 1, i - n, i + n]) if (ok(k)) { sx += px[k]; sz += pz[k]; w++; } fx[i] = sx / w; fz[i] = sz / w; }
   }
@@ -948,7 +949,7 @@ export function buildWater(scene, preset, surface) {
     fx[i] = slope ? x / slope * speed : 0; fz[i] = slope ? z / slope * speed : 0;
   }
   const flowAt = (x, z) => { const c = Math.max(0, Math.min(n - 1, Math.round((x + half) / step))), r = Math.max(0, Math.min(n - 1, Math.round((z + half) / step))), i = r * n + c; return [fx[i], fz[i], ok(i) && wetV[i] ? sheet[i] : NaN]; };
-  for (let r = 0; r < n - 1; r++) for (let c = 0; c < n - 1; c++) {
+  yield 'buildWater'; for (let r = 0; r < n - 1; r++) for (let c = 0; c < n - 1; c++) {
     const i = r * n + c, ids = [i, i + n, i + 1, i + 1, i + n, i + n + 1];
     if (!(wetV[i] || wetV[i + 1] || wetV[i + n] || wetV[i + n + 1])) continue;
     if (ids.some(k => Number.isNaN(sheet[k]))) continue;
@@ -960,18 +961,18 @@ export function buildWater(scene, preset, surface) {
   g.computeVertexNormals();
   const map = waterTexture(scene.water.some(w => w.kind === 'ocean') ? (preset.water.seaColor || '#4f8dab') : preset.water.color);   // the sea is bluer than a river, but not ink: seen from the air it is a soft grey-blue
   const ripple = rippleNormal(); ripple.repeat.set(2.3, 2.3);
-  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, normalMap: ripple, normalScale: new THREE.Vector2(0.55, 0.55), transparent: true, opacity: Math.min(1, preset.water.opacity + 0.06), roughness: 0.07, metalness: 0.1, envMapIntensity: 1.6, depthWrite: false }));
+  yield 'buildWater'; const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, normalMap: ripple, normalScale: new THREE.Vector2(0.55, 0.55), transparent: true, opacity: Math.min(1, preset.water.opacity + 0.06), roughness: 0.07, metalness: 0.1, envMapIntensity: 1.6, depthWrite: false }));
   if (preset.mood?.night) mesh.material.color.set('#3b4963');      // by night water is dark, with only the lights and the sky in it (it kept its daytime turquoise)
   mesh.name = 'Water'; mesh.receiveShadow = true; mesh.renderOrder = 1;
   mesh.userData.flow = map; mesh.userData.ripple = ripple;
   let sumY = 0; for (let i = 1; i < pos.length; i += 3) sumY += pos[i];
-  mesh.userData.level = sumY / (pos.length / 3);
+  yield 'buildWater'; mesh.userData.level = sumY / (pos.length / 3);
   // reflection (each frame play.js hands in the picture from a camera mirrored in the water surface)
   // The water is shown only where the map has water. The ground is a 2 m mesh, so beside a narrow canal it dips below the water level for a metre or two
   // past the real bank, and a plain flat sheet would flood that strip (and the feet of the houses along it). A mask made from the water cells cuts it off there.
   const wetGrid = surface.wet, wn = wetGrid.n, wide = new Uint8Array(wn * wn), soft = new Uint8Array(wn * wn);
   wide.set(wetGrid.data.map(v => (v ? 1 : 0)));
-  for (let r = 0; r < wn; r++) for (let c = 0; c < wn; c++) { let sum = 0, count = 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const rr = Math.min(wn - 1, Math.max(0, r + dr)), cc = Math.min(wn - 1, Math.max(0, c + dc)); sum += wide[rr * wn + cc]; count++; } soft[r * wn + c] = Math.round(255 * sum / count); }
+  for (let r = 0; r < wn; r++) { if (r % 64 === 0) yield 'water mask'; for (let c = 0; c < wn; c++) { let sum = 0, count = 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const rr = Math.min(wn - 1, Math.max(0, r + dr)), cc = Math.min(wn - 1, Math.max(0, c + dc)); sum += wide[rr * wn + cc]; count++; } soft[r * wn + c] = Math.round(255 * sum / count); } }
   // Reuse the shore mask sampler. G stores metres from surveyed sand,
   // including the wet side of the beach. Inland rivers pay no extra cost.
   const surf=preset.architecturalDetail && scene.water.some(w=>w.kind==='ocean') &&
@@ -986,7 +987,7 @@ export function buildWater(scene, preset, surface) {
     mesh.material.defines={...mesh.material.defines,BEACH_SURF:1};
   }
   const wetMask = new THREE.DataTexture(mask, wn, wn, surf?THREE.RGFormat:THREE.RedFormat); wetMask.magFilter = wetMask.minFilter = THREE.LinearFilter; wetMask.needsUpdate = true;
-  const reflection = mesh.userData.reflection = { uRefl: { value: null }, uReflMatrix: { value: new THREE.Matrix4() }, uReflStrength: { value: 0 }, uWetMask: { value: wetMask }, uWetSize: { value: wetGrid.size } };
+  yield 'buildWater'; const reflection = mesh.userData.reflection = { uRefl: { value: null }, uReflMatrix: { value: new THREE.Matrix4() }, uReflStrength: { value: 0 }, uWetMask: { value: wetMask }, uWetSize: { value: wetGrid.size } };
   mesh.material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, reflection, { uLifeTime: lifeTime });
     shader.vertexShader = 'uniform mat4 uReflMatrix;\nattribute vec2 aFlow;\nvarying vec4 vReflCoord;\nvarying vec2 vFlow;\nvarying vec2 vWetUv;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vReflCoord = uReflMatrix * modelMatrix * vec4(transformed, 1.0); vFlow = aFlow; vWetUv = (modelMatrix * vec4(transformed, 1.0)).xz;');
@@ -1053,7 +1054,7 @@ export function buildWater(scene, preset, surface) {
 }
 
 // Kerbs. A low row of stones between sidewalk and carriageway on roads that have sidewalks (the ground is one surface, so this alone is 3D to show the step).
-export function buildKerbs(scene, preset, surface) {
+export function* buildKerbs(scene, preset, surface) {
   const batch = new Batch(), junctions = findJunctions(scene), half = scene.size / 2 - 1, SIDEWALK = 12;
   for (const road of scene.roads) {
     if (!road.sidewalk || road.bridge) continue;
@@ -1073,11 +1074,11 @@ export function buildKerbs(scene, preset, surface) {
     }
   }
   const group = new THREE.Group(); group.name = 'Kerbs';
-  addAll(group, batch.meshes(() => new THREE.MeshStandardMaterial({ color: preset.ground.curb || '#b9b6ad', roughness: 0.9 }), { castShadow: false }));
+  yield 'buildKerbs'; addAll(group, batch.meshes(() => new THREE.MeshStandardMaterial({ color: preset.ground.curb || '#b9b6ad', roughness: 0.9 }), { castShadow: false }));
   return group;
 }
 
-export function buildBridges(scene, preset, surface) {
+export function* buildBridges(scene, preset, surface) {
   const batch = new Batch(), fine = new FineBatch(batch), G = preset.ground, rail = preset.props.bridgeRail;
   const tiles = { asphalt: 5, paving: 2.2, sidewalk: 1.6 };
   const railKey = `c|${rail.color}`, railDark = `c|${new THREE.Color(rail.color).multiplyScalar(0.78).getHexString().replace(/^/, '#')}`;
@@ -1215,7 +1216,7 @@ export function buildBridges(scene, preset, surface) {
   const colors = { line: G.lineYellow, white: G.line, kerb: G.curb || '#b9b6ad', girder: '#a29e94', slab: '#b7b3a8', web: '#85817a', joint: '#34342f', rail: rail.color, pier: '#a39f95' };
   const detail = detailTexture(), wetLook = preset.mood.wet;
   const textured = (kind, base) => { const map = toTexture(groundPattern(kind, base, G.pavingJoint, 5, 256)); return addGroundDetail(new THREE.MeshStandardMaterial({ map, roughness: wetLook ? 0.32 : 0.95, metalness: wetLook ? 0.12 : 0, side: THREE.DoubleSide }), detail); };
-  const road = () => { const m = textured('asphalt', G.asphalt); return preset.roadAlpha ? markAlpha(m, preset.roadAlpha) : m; };
+  yield 'buildBridges'; const road = () => { const m = textured('asphalt', G.asphalt); return preset.roadAlpha ? markAlpha(m, preset.roadAlpha) : m; };
   const group = new THREE.Group(); group.name = 'Bridges';
   const parts = batch.meshes(key => key === 'asphalt' ? road() : key === 'paving' ? textured('paving', G.paving) : key === 'sidewalk' ? textured('paving', G.sidewalk)
     : new THREE.MeshStandardMaterial({ color: key.startsWith('c|') ? key.slice(2) : colors[key], roughness: 0.9, side: THREE.DoubleSide }));

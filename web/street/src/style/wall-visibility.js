@@ -1,3 +1,4 @@
+import {finish} from '../steps.js';
 // An opaque vertical rectangle casts a convex visibility cone. Test both
 // heights at each footprint corner, never just the centre of a detail cell.
 export function covered(box,eye,w,plane) {
@@ -31,27 +32,29 @@ export function wallIndex(walls){
   return eye=>bins.get(Math.floor(eye.x/span)+','+Math.floor(eye.z/span))||[];
 }
 
-export function wallVisibility(city,THREE){
+export const wallVisibility=(city,THREE)=>finish(wallSteps(city,THREE));
+export function* wallSteps(city,THREE){
   const walls=[], cells=[], hidden=[], nearby=[], mirrors=[];
-  city.traverse(m=>{
-    if(!m.isMesh || m.isInstancedMesh)return;
+  const meshes=[];city.traverse(m=>{if(m.isMesh && !m.isInstancedMesh)meshes.push(m);});
+  for(const m of meshes){
     // During street reflections the shadow map is frozen. The opaque
     // static shells can be clipped too, without removing their shadows.
     if(m.castShadow && m.parent.name==='Buildings' &&
        (m.name==='c|colours'||m.name.startsWith('w|')||m.material.name?.startsWith('f|'))){
-      m.geometry.computeBoundingBox();
+      m.geometry.computeBoundingBox();yield 'walls';
       mirrors.push(m);
     }
     if(!m.castShadow && m.userData.cull && (m.name==='Fine detail' ||
        (m.parent.name==='Buildings' && /^(Shop rooms|Window rooms|Window glass)/.test(m.name)))){
-      m.geometry.computeBoundingBox();
+      m.geometry.computeBoundingBox();if(cells.length%12===0)yield 'walls';
       cells.push(m);
     }
     if(!m.material.name?.startsWith('f|') || m.material.transparent ||
-       m.material.alphaTest || m.geometry.index)return;
+       m.material.alphaTest || m.geometry.index)continue;
     const p=m.geometry.attributes.position.array;
     // Only accept intact a,b,c / a,c,d rectangles from Batch.quad.
-    for(let i=0;i+17<p.length;i+=9){
+    for(let i=0,k=0;i+17<p.length;i+=9){
+      if(++k%20000===0)yield 'walls';
       if(p[i]!==p[i+9] || p[i+1]!==p[i+10] || p[i+2]!==p[i+11] ||
          p[i+6]!==p[i+12] || p[i+7]!==p[i+13] || p[i+8]!==p[i+14] ||
          p[i+1]!==p[i+4] || p[i+7]!==p[i+16] ||
@@ -63,7 +66,8 @@ export function wallVisibility(city,THREE){
         walls.push({m,x,z,u:dx/width,v:dz/width,width,bottom,top});
       i+=9;
     }
-  });
+  }
+  yield 'walls';
   // These cells are baked directly in town coordinates and cast no
   // shadows. A thin street-front block often has a very loose sphere.
   const farthest=new THREE.Vector3(), frustum=new THREE.Frustum(), matrix=new THREE.Matrix4();

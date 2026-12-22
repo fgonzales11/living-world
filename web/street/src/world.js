@@ -3,7 +3,7 @@ import {edgePavement} from './style/edge-pavement.js';
 import {edgeWalk} from './edge-walk.js';
 import {fringePlan} from './style/fringe.js';
 import {buildingInfo,findCourts,layCourts} from './tower-court.js';
-import { wallVisibility } from './style/wall-visibility.js';
+import { wallSteps } from './style/wall-visibility.js';
 import {skyAccess} from './style/sky-access.js';
 import {attachSkyAccess,attachStreetBounce} from './style/surfaces.js';
 import {neighbourhood,distantDistrict,fringeGround} from './style/district.js';
@@ -14,26 +14,29 @@ import { exportSim as exportSimData } from './sim-export.js';
 import { buildRoadGraph } from './road-graph.js';
 import { setDress } from './dress.js';
 import { buildInterventions } from './interventions.js';
-import { buildSurface, C } from './surface.js';
-import { groundPainter, buildGround, buildWater, buildBridges, buildKerbs, buildDeckGuards } from './ground.js';
+import { finish } from './steps.js';
+import { surfaceSteps, C } from './surface.js';
+import { groundPainter, groundSteps, buildWater, buildBridges, buildKerbs, buildDeckGuards } from './ground.js';
 import { buildRails } from './rails.js';
 import { backdropTexture } from './textures.js';
 import { claimBridges } from './landmarks.js';
-import { buildBuildings } from './buildings.js';
+import { buildingSteps } from './buildings.js';
 import { buildTrees, buildProps, buildLotEdges, buildShore } from './scatter.js';
 import { skyTexture } from './textures.js';
 import { streetLight, groundContact } from './style/street-light.js';
 import { buildPrecipitation, buildGlows, buildSpills, timeAt } from './atmosphere.js';
 import { lifeTime, buildNearGrass, buildBirds, buildAir, buildMist, buildRainbow, buildSkyShow } from './life.js';
 
-export function buildWorld(scene, preset, options = {}) {
+/** Builds the town. (townSteps is the same work, stopping often: see steps.js.) */
+export const buildWorld = (...town) => finish(townSteps(...town));
+export function* townSteps(scene, preset, options = {}) {
   const t0 = performance.now();
   setDress(preset, scene.region);
   const info=buildingInfo(scene),plan=findCourts(scene,info);
   // The fan of steel members is overhead. Only the hall and actual pads
   // flatten terrain and block pedestrians at street level.
   const site=plan.overhead.size?{...scene,buildings:scene.buildings.filter(b=>!plan.overhead.has(b))}:scene;
-  const surface = buildSurface(site, preset);
+  yield 'plan'; const surface = yield* surfaceSteps(site, preset); yield 'surface';
   layCourts(scene,surface,plan);
   const city = new THREE.Group();
   city.name = 'City';
@@ -41,27 +44,30 @@ export function buildWorld(scene, preset, options = {}) {
     attribution: (scene.credits || []).map(c => `${c.text} ${c.link || ''}`.trim()).join(' / '), generator: 'HakoniwaCity', proceduralDetails: true };
   // Reserve parking and station space before choosing entrances. Paint
   // the terrain once the exact door positions and occupancies are known.
-  const paint=groundPainter(scene,preset,surface);
-  const water = buildWater(scene, preset, surface);
+  yield 'courts'; const paint=groundPainter(scene,preset,surface); yield 'painter';
+  const water = yield* buildWater(scene, preset, surface);
   claimBridges(scene, surface);                                          // bridges that a landmark builds itself
-  const bridges = buildBridges(scene, preset, surface);
-  const buildings = buildBuildings(scene, preset, surface, info);
+  const bridges = yield* buildBridges(scene, preset, surface); yield 'bridges';
+  const buildings = yield* buildingSteps(scene, preset, surface, info); yield 'buildings';
   if(preset.architecturalDetail && surface.transit?.bays.length>=3)surface.stationSquare=stationSquare(scene,surface);
-  const ground=buildGround(scene,preset,surface,options,paint);
-  const trees = buildTrees(scene, preset, surface, buildings.planters, buildings.lots);
-  const props = buildProps(scene, preset, surface, buildings);
-  const lotEdges = buildLotEdges(scene, preset, surface, buildings.lots);
-  const railway = buildRails(scene, preset, surface);
+  const ground=yield* groundSteps(scene,preset,surface,options,paint); yield 'ground';
+  const trees = yield* buildTrees(scene, preset, surface, buildings.planters, buildings.lots); yield 'trees';
+  const props = yield* buildProps(scene, preset, surface, buildings); yield 'props';
+  const lotEdges = yield* buildLotEdges(scene, preset, surface, buildings.lots); yield 'lot edges';
+  const railway = buildRails(scene, preset, surface); yield 'rails';
   const deckGuards = buildDeckGuards(preset, surface);                  // (after the railway: its platforms and stairs are decks too)
-  city.add(...[ground, bridges, railway, deckGuards, buildKerbs(scene, preset, surface), buildings.group, trees, props, lotEdges, buildShore(scene, preset, surface)].filter(Boolean));   // a town with no water has no shore, one with no railway no trains
+  const kerbs = yield* buildKerbs(scene, preset, surface); yield 'kerbs';
+  city.add(...[ground, bridges, railway, deckGuards, kerbs, buildings.group, trees, props, lotEdges, buildShore(scene, preset, surface)].filter(Boolean));   // a town with no water has no shore, one with no railway no trains
   if (water) city.add(water);
 
+  yield 'kerbs';
   // sky and light (not part of the GLB export)
   let walkSurface=null,paintEdge=null;
   const mood = preset.mood, environment = new THREE.Group();
   environment.name = 'Environment';
   const sky = new THREE.Mesh(new THREE.SphereGeometry(scene.size * 4, 32, 16), new THREE.MeshBasicMaterial({ map: skyTexture(mood.skyTop, mood.skyHorizon, mood.clouds, { cloudColor: mood.cloudColor, stars: mood.night && !mood.precipitation }), side: THREE.BackSide, fog: false, depthWrite: false }));
   sky.name = 'Sky';
+  yield 'sky';
   // Backdrop: a ring of hazy hills and rooftops outside the town, so a street does not end in bare sky and the view gains depth.
   // From high above the diorama look matters more, so it fades out (see update below, by eye height).
   // Off by default. Shown by the page's checkbox (setBackdrop) or by mood.backdrop: true in a preset.
@@ -94,6 +100,7 @@ export function buildWorld(scene, preset, options = {}) {
     const m = rim.length, seaIdx = [], wetAt = i => !Number.isNaN(wl[i % m]); for (let r = 0; r + 1 < rings.length; r++) for (let i = 0; i < m; i++) { const a = r * m + i, b = r * m + (i + 1) % m, c = a + m, e = b + m; (wetAt(i) && wetAt(i + 1) ? seaIdx : idx).push(a, b, c, b, e, c); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(idx); g.computeVertexNormals();
     const apron = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide })); apron.name = 'Land beyond'; apron.frustumCulled = false; apron.renderOrder = -4; environment.add(apron);
+    yield 'apron';
     // The town beyond. Seen from the air (a camera coming down from a height) the square of the map used to lie on bare ground. Where the map's own edge is
     // built up, roofs carry on past it: plain houses in blocks with streets between, thinning out and paling into the haze by 600 m. A stand-in, not map
     // data (it says only "the town goes on"): nothing stands where the edge is water, wood or field. Only mapped road extensions are walkable. Excluded from simulation exports. mood.beyond: false leaves it out.
@@ -134,7 +141,8 @@ export function buildWorld(scene, preset, options = {}) {
         environment.userData.fringeCount=edge.blocks.length;
         fringeGround(apron,edge,scene.size);
       }
-      for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
+      yield 'fringe'; for (let i = -N; i < N; i++) for (let j = -N; j < N; j++) {
+        if (j === -N && i % 12 === 0) yield 'blocks beyond';
         if (((i % 9) + 9) % 9 === 0 || ((j % 6) + 6) % 6 === 0) continue;                                   // the streets between the blocks
         const x = (i + 0.5 + (rnd(i, j, 2) - 0.5) * 0.25) * cellSize, z = (j + 0.5 + (rnd(i, j, 3) - 0.5) * 0.25) * cellSize, m = Math.max(Math.abs(x), Math.abs(z)), d = m - half;
         if(d<4 || d>reach || edge?.covers(x,z))continue;
@@ -192,12 +200,12 @@ export function buildWorld(scene, preset, options = {}) {
         environment.add(trees);
       }
       if (items.length) {
-        const v = [[-0.5, 0, -0.5], [0.5, 0, -0.5], [0.5, 0, 0.5], [-0.5, 0, 0.5], [0, 1, -0.5], [0, 1, 0.5]], tri = [[0, 3, 5], [0, 5, 4], [1, 4, 5], [1, 5, 2], [0, 4, 1], [3, 2, 5]];
+        yield 'beyond items'; const v = [[-0.5, 0, -0.5], [0.5, 0, -0.5], [0.5, 0, 0.5], [-0.5, 0, 0.5], [0, 1, -0.5], [0, 1, 0.5]], tri = [[0, 3, 5], [0, 5, 4], [1, 4, 5], [1, 5, 2], [0, 4, 1], [3, 2, 5]];
         const roof = new THREE.BufferGeometry(); roof.setAttribute('position', new THREE.Float32BufferAttribute(tri.flat().flatMap(n => v[n]), 3)); roof.computeVertexNormals();
         if(district) {
           distantDistrict(environment,items,roof,haze,wallTones,roofTones,mood.night);
-          walkSurface=edgeWalk(surface,edge,pos,idx,wetAt,m,items);
-          if(walkSurface)paintEdge=edgePavement(environment,apron,edge,scene.size);
+          yield 'district'; walkSurface=edgeWalk(surface,edge,pos,idx,wetAt,m,items);
+          yield 'edge walk'; if(walkSurface)paintEdge=edgePavement(environment,apron,edge,scene.size);
         }
         else {
         const body = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
@@ -218,6 +226,7 @@ export function buildWorld(scene, preset, options = {}) {
       const gs = new THREE.BufferGeometry(); gs.setAttribute('position', new THREE.Float32BufferAttribute(top, 3)); gs.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gs.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 2)); gs.setIndex(seaIdx); gs.computeVertexNormals();
       const seaMesh = new THREE.Mesh(gs, water.material); seaMesh.name = 'Sea beyond'; seaMesh.frustumCulled = false; seaMesh.renderOrder = 1; seaMesh.receiveShadow = false; environment.add(seaMesh); water.userData.seaBeyond=seaMesh.uuid; }
   }
+  yield 'beyond';
   // The real skyline. Where the map carries one (raw.horizon: the angle of the land above the horizon in each direction, from elevation data),
   // the mountains round the town stand where they really are, as hazy silhouettes far off. This is map data, not decoration, so it is shown by
   // default; the invented ring of hills above stays an option and is left off when the real skyline is there.
@@ -255,6 +264,7 @@ export function buildWorld(scene, preset, options = {}) {
   }
   const fog = new THREE.FogExp2(mood.fog, mood.fogDensity);
 
+  yield 'lights';
   // at night, light the windows and signs and let street lamps glow
   const dusk = !mood.night && (preset.conditions?.time === 'evening' || Boolean(mood.precipitation));   // at dusk and in rain or snow, lights come on more modestly
   let lightField=null;
@@ -277,13 +287,14 @@ export function buildWorld(scene, preset, options = {}) {
       else if (m.name?.startsWith('s|') || o.name === 'Vending machines') { m.emissive.set('#ffffff'); m.emissiveMap = m.map; m.emissiveIntensity = 0.75 * k; }
     } });
     const heads=props.userData.lampHeads || [];
-    if(preset.architecturalDetail) lightField=streetLight(ground,buildings.lots,heads,scene.size,mood.night,surface);
+    if(preset.architecturalDetail) lightField=yield* streetLight(ground,buildings.lots,heads,scene.size,mood.night,surface);
     if(lightField)attachStreetBounce(city,lightField,surface);
     const glows = mood.night || lightField ? buildGlows(heads,!!lightField) : null;
     if (glows) environment.add(glows);
     const spills = !lightField && buildSpills(buildings.lots, surface, mood.night ? 1 : 0.45);
     if (spills) environment.add(spills);
   }
+  yield 'glows';
   const nearLife = options.life === false ? null : buildNearGrass(surface, preset, { scene });
   const birds = options.life === false || mood.night || mood.precipitation ? null : buildBirds(scene.size);
   if (nearLife) environment.add(nearLife);
@@ -299,6 +310,7 @@ export function buildWorld(scene, preset, options = {}) {
   const precipitation = buildPrecipitation(mood.precipitation);
   if (precipitation) environment.add(precipitation);
 
+  yield 'life';
   const flow = water?.userData.flow;
   // Small details are only drawn near the viewer (see FineBatch in mesh.js)
   let detailReach = 1;                                                           // 'run lighter' draws small details over a shorter distance
@@ -342,11 +354,12 @@ export function buildWorld(scene, preset, options = {}) {
       sky.position.set(focus.x, 0, focus.z);
     }
   };
-  update(0, new THREE.Vector3());
+  yield 'air'; if (!options.ahead) update(0, new THREE.Vector3());
   let triangles = 0, meshes = 0;
   city.traverse(o => { if (o.isMesh) { meshes++; const g = o.geometry, n = (g.index ? g.index.count : g.getAttribute('position').count) / 3; triangles += n * (o.isInstancedMesh ? o.count : 1); } });
   const stats = { buildMs: Math.round(performance.now() - t0), meshes, triangles: Math.round(triangles), trees: trees.userData.count, props: props.userData.count, bridges: surface.bridges.length,
     railway: { tracks: scene.roads.filter(r => r.kind === 'rail').length, viaducts: railway.userData.viaducts || 0, crossings: railway.userData.crossings || 0, stations: railway.userData.stations || 0, platforms: railway.userData.platforms || 0, trains: railway.userData.trains || 0 } };
+  yield 'count';
   const c = preset.conditions || {};
   const look = mood.night ? 'night' : c.weather === 'rain' ? 'rain' : c.weather === 'snow' ? 'snow' : 'sunny';
   // (clear means clear: at the field's usual 0.56 half the sky has some cloud and a patch drifting over could fill two thirds of the view — it read as overcast. At 0.49 a quarter has some, and the worst patch leaves most of the blue.)
@@ -413,11 +426,14 @@ export function buildWorld(scene, preset, options = {}) {
     ground.finishStation();
   }
   if(preset.architecturalDetail)groundContact(ground);
-  const visibility=preset.architecturalDetail?wallVisibility(city,THREE):null;
+  yield 'contact';
+  const visibility=preset.architecturalDetail?yield* wallSteps(city,THREE):null;
   return { walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setLight, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, fogDensity: mood.fogDensity, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
 }
 
-export function disposeWorld(world) {
+/** Frees what a town holds on the graphics card. after: the town that has taken its place, if it was built before this one went; what the two share is left alone. */
+export const disposeWorld = (world, after) => finish(disposeSteps(world, after));
+export function* disposeSteps(world, after = null) {
   // These belong to the outgoing town but aren't material texture slots.
   // Reflection targets, in contrast, belong to the player and are reused.
   world.sun?.shadow?.dispose();
@@ -426,10 +442,8 @@ export function disposeWorld(world) {
   world.skyAccess?.map.dispose();
   world.skyAccess?.survey.dispose();
   world.lightField?.dispose();
-  for (const root of [world.city, world.environment]) root.traverse(o => {
-    if (o.isInstancedMesh) o.dispose();
-    o.geometry?.dispose();
-    o.customDepthMaterial?.dispose();
-    for (const m of [o.material].flat()) if (m) { m.map?.userData?.lit?.dispose(); m.userData?.detail?.dispose(); for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose(); }
-  });
+  const shared = new Set(), each = (o, f) => { if (o.geometry) f(o.geometry); if (o.customDepthMaterial) f(o.customDepthMaterial); for (const m of [o.material].flat()) if (m) { if (m.map?.userData?.lit) f(m.map.userData.lit); if (m.userData?.detail) f(m.userData.detail); for (const v of Object.values(m)) if (v?.isTexture) f(v); f(m); } };
+  if (after) for (const root of [after.city, after.environment]) root.traverse(o => each(o, x => shared.add(x)));
+  const gone = []; for (const root of [world.city, world.environment]) root.traverse(o => gone.push(o));
+  let n = 0; for (const o of gone) { if (o.isInstancedMesh) o.dispose(); each(o, x => { if (!shared.has(x)) x.dispose(); }); if (++n % 40 === 0) yield 'dispose'; }
 }

@@ -10,10 +10,28 @@ export function readStart(query: string): Start {
     hour: matrix ? 22 : q.get('hour') && Number.isFinite(hour) ? Math.round((((hour % 24) + 24) % 24) * 4) / 4 : null, weather: matrix ? 'after' : pick(q.get('weather'), WEATHER), season: pick(q.get('season'), SEASON),
   };
 }
-/** Within 80 m of the edge the next square is fetched (130 m on the motorcycle, which gets there sooner); within 18 m one crosses into it. */
-export function nextTown(x: number, z: number, half: number, riding = false): 'stay' | 'fetch' | 'cross' {
-  const left = half - Math.max(Math.abs(x), Math.abs(z)); return left < Math.min(18, half * 0.12) ? 'cross' : left < (riding ? Math.min(130, half * 0.52) : Math.min(80, half * 0.4)) ? 'fetch' : 'stay';
+/** Metres left to the edge of a square of the given half side. */
+export const leftIn = (x: number, z: number, half: number) => half - Math.max(Math.abs(x), Math.abs(z));
+/** Metres to the edge in the direction one is going; standing still, to the nearest one. */
+export function runway(x: number, z: number, [vx, vz]: readonly number[], half: number): number {
+  const v = Math.hypot(vx, vz); if (v < 0.5) return leftIn(x, z, half);
+  const to = (p: number, d: number) => (d > 1e-6 ? (half - p) / d : d < -1e-6 ? (-half - p) / d : Infinity); return Math.max(0, Math.min(to(x, vx / v), to(z, vz / v)));
 }
+/**
+ * Where the middle of the next square should be, or null while there is time. `takes` is how many seconds a square needs to be fetched and built: it is
+ * begun early enough to be ready well before the edge, even at the motorcycle's top speed, and lies ahead, in the direction one is going.
+ */
+export function nextTown(x: number, z: number, going: readonly number[], half: number, takes = 9, riding = false): [number, number] | null {
+  const v = Math.hypot(going[0], going[1]), far = Math.min(half * 1.15, Math.max(Math.min(80, half * 0.4), takes * (riding ? 20 : 10) * 1.25 + 25));
+  if (runway(x, z, going, half) > (v < 0.5 ? Math.min(80, half * 0.4) : far)) return null;
+  const lead = v < 0.5 ? 0 : half * (riding ? 0.45 : 0.25); return [x + (lead && (going[0] / v) * lead), z + (lead && (going[1] / v) * lead)];
+}
+/** Whether a square that is ready is worth going into from here: it must reach well past one, or at least be there when this one ends. */
+export function fits(x: number, z: number, nextX: number, nextZ: number, half: number): boolean {
+  const next = leftIn(nextX, nextZ, half); return next >= Math.min(40, half * 0.2) || (next > leftIn(x, z, half) && next > 2);
+}
+/** How fast the motorcycle may go while the streets ahead are still being built: it eases off towards the edge rather than stopping at it. */
+export const easeOff = (runway: number) => (runway > 100 ? Infinity : 7 + Math.max(0, runway - 35) * 0.22);
 /** The map's weather in the words the street knows. */
 export function streetWeather(w: { wx?: string; cloud?: number; precipMmH?: number } | null | undefined): string {
   if (!w) return 'clear'; if (w.wx === 'snow' || w.wx === 'sleet') return 'snow'; if (w.wx === 'rain' || w.wx === 'thunder' || (w.precipMmH ?? 0) > 0.2) return 'rain';
