@@ -10,6 +10,8 @@ import { signPlaces } from '../web/street/src/code-signs.js';
 import { easeJunctions } from '../web/street/src/surface.js';
 // @ts-expect-error plain JavaScript
 import { finish, flatNormals } from '../web/street/src/steps.js';
+// @ts-expect-error plain JavaScript
+import { chances, walkEven } from '../web/street/src/geo.js';
 import { easeOff, nextTown, readStart } from '../web/src/street/walk.ts';
 
 const go = (ride: any, input: object, seconds: number, at = { x: 0, z: 0 }, free: (x: number, z: number) => boolean = () => true) => { let hit = false; for (let t = 0; t < seconds; t += 1 / 60) { const r = stepRide(ride, input, 1 / 60, at, free); at = { x: r.x, z: r.z }; hit ||= r.struck; } return { ...at, hit }; };
@@ -81,5 +83,16 @@ describe('building in steps', () => {
   it('gives the same town as building it at once', () => {
     function* job() { let sum = 0; for (let i = 1; i < 5; i++) { sum += i; yield; } return sum; } expect(finish(job())).toBe(10);
     expect([...finish(flatNormals([0, 0, 0, 0, 0, 1, 1, 0, 0]))]).toEqual([0, 1, 0, 0, 1, 0, 0, 1, 0]);
+  });
+});
+
+describe('streets shared by two squares', () => {
+  it('have their lamps and trees in the same places in both', () => {
+    const line = [[-150, 20], [150, 60]], move = [-90, 12], len = Math.hypot(300, 40), d = [300 / len, 40 / len];
+    // the same street from the next square: another middle, and cut off elsewhere
+    const other = [[-150 + d[0] * 37, 20 + d[1] * 37], [150 + d[0] * 60, 60 + d[1] * 60]].map(([x, z]) => [x + move[0], z + move[1]]);
+    const a = walkEven(line, 25, [0, 0]).map(([x, z, , , , n]: number[]) => [x, z, n]), b = walkEven(other, 25, [-move[0], -move[1]]).map(([x, z, , , , n]: number[]) => [x - move[0], z - move[1], n]);
+    let shared = 0; for (const p of b) { const q = a.find((o: number[]) => o[2] === p[2]); if (q) { shared++; expect(Math.hypot(p[0] - q[0], p[1] - q[1])).toBeLessThan(0.01); } } expect(shared).toBeGreaterThan(8);
+    expect(chances([0, 0])(30, 40)()).toBe(chances([-90, 12])(120, 28)());
   });
 });

@@ -289,7 +289,7 @@ function buildBuildings(raw, preset, roads, zones) {
       if (!context && urban(cx, cz)) context = 'urban-block';
       if (context) kind = f.area > 160 && preset.kinds.office ? 'office' : 'shop';
     }
-    const spec = preset.kinds[kind], seed = hash2(cx, cz);
+    const spec = preset.kinds[kind], seed = b.seed || hash2(cx, cz);
     const floor = spec.floor, ground = spec.ground ?? floor;
     let levels, height;
     if (b.height != null) {
@@ -438,7 +438,7 @@ export function* sceneSteps(raw, preset, options={}) {
     if (m.kind === 'temple-hall') areas.push({ kind: 'plaza', rings: rect(-3.6, 3.6, D + 3, D + apron[2] + 40) }); else if (m.kind === 'temple-gate') areas.push({ kind: 'plaza', rings: rect(-2.8, 2.8, -D - apron[1], D + apron[2]) }); }
   yield 'scene areas'; const trackHalls = [], buildings = clearTracks(buildBuildings(raw, preset, roads, zones), roads, viaducts, trackHalls);
   yield 'scene buildings'; fitRoads(roads, buildings, raw.size); yield 'scene fit';
-  return { passages, osm: raw.osm || null, ...(raw.region ? { region: raw.region } : {}),
+  return { passages, ...(raw.origin ? { origin: raw.origin } : {}), osm: raw.osm || null, ...(raw.region ? { region: raw.region } : {}),
     format: SCENE_FORMAT,
     name: raw.name, center: raw.center, size: raw.size, credits: raw.credits, preset: preset.name,
     ...(raw.fringe?{fringe:raw.fringe}:{}),

@@ -256,6 +256,11 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
         if (r.done) { chores.shift(); c.ok(r.value); return; } } while (performance.now() < until);
       return; }
   }
+  /** The sphere round a shape's box, read straight from its numbers (three.js takes ten times as long, inside a frame). */
+  function ball(p) { const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; let far = 0;
+    for (let i = 0; i < p.length; i += 3) for (let k = 0; k < 3; k++) { const v = p[i + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
+    const [a, b, c] = lo.map((v, k) => (v + hi[k]) / 2); for (let i = 0; i < p.length; i += 3) { const x = p[i] - a, y = p[i + 1] - b, z = p[i + 2] - c, d = x * x + y * y + z * z; if (d > far) far = d; }
+    return new THREE.Sphere(new THREE.Vector3(a, b, c), Math.sqrt(far)); }
   /** Makes a town ready to be drawn while another is on screen: its shaders, textures and shapes go to the graphics card one by one, and the ground is painted finely where one will arrive. */
   function* ready(next, shift) {
     if (code) { next.environment.add(buildCodeSigns(next.lots || [], next.scene.buildings)); next.signed = true; yield 'signs'; }
@@ -273,6 +278,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
       for (const until = performance.now() + 6000; left > 0 && performance.now() < until;) yield WAIT;
       for (const o of solids) {
         for (const m of [o.material].flat()) for (const v of [m?.map, m?.emissiveMap, m?.normalMap, m?.roughnessMap, m?.aoMap]) if (v?.isTexture && v.image && !seen.has(v)) { seen.add(v); renderer.initTexture(v); yield 'texture'; }
+        if (o.isMesh && !o.isInstancedMesh && !o.geometry.boundingSphere) { o.geometry.boundingSphere = ball(o.geometry.attributes.position.array); yield 'ball'; }
         // drawn once, alone, into a picture of four by four that nobody sees
         const was = [o.visible, o.frustumCulled, o.castShadow], shadows = renderer.shadowMap.autoUpdate, into = renderer.getRenderTarget();
         stage.environment = scene3.environment; stage.children = [...lights, o]; o.visible = true; o.frustumCulled = false; renderer.shadowMap.autoUpdate = false;
@@ -723,8 +729,9 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
   let wasGrounded = true, puffTimer = 0;
   let previous = performance.now();
   const forward = new THREE.Vector3(), right = new THREE.Vector3(), direction = new THREE.Vector3(), shift = new THREE.Vector3();
+  let lastBegan = previous;
   function frame(now) {
-    const began = performance.now();
+    const began = performance.now(), whole = Math.min(400, began - lastBegan); lastBegan = began;        // (a slow machine gives the work ahead a share of its long frames, or it would never be done)
     const dt = Math.min(Math.max((now - previous) / 1000, 0), 0.05);
     previous = now;
     if (world) {
@@ -868,7 +875,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
       }
       track.requestFrame(); recording.last = now;
     }
-    if (chores.length) work(performance.now() + (hurry ? 20 : Math.max(5, 13 - (performance.now() - began))));
+    if (chores.length) work(performance.now() + (hurry ? Math.max(20, whole * 0.5) : Math.max(6, 13 - (performance.now() - began), whole * 0.15)));
   }
   renderer.setAnimationLoop(frame);
   // Advance exactly `ms` and draw one frame, with the normal loop stopped. For filming frame by frame (smooth video however slow the machine is).

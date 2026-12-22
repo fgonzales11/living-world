@@ -63,6 +63,19 @@ export function walkPolyline(points, step, start = 0) {
   return out;
 }
 
+// Neighbouring squares share the streets along their seam, but each has them cut off at its own edge. What stands at even distances along a street is
+// therefore counted from a point common to both (`origin`: where the square's middle lies from the first one's), on the street's longest straight stretch,
+// so that a lamp or a tree is in the same place whichever square it is seen in. As walkPolyline, with the number of the step after the distance.
+export function walkEven(points, step, origin, start = 0) {
+  let first = 0;
+  if (origin) { let best = 0, at = 0;
+    for (let i = 1; i < points.length; i++) { const [ax, az] = points[i - 1], ex = points[i][0] - ax, ez = points[i][1] - az, len = Math.hypot(ex, ez);
+      if (len > best) { best = len; const u = ((ax + origin[0]) * ex + (az + origin[1]) * ez) / len - at; first = Math.ceil(u / step); start = first * step - u; } at += len; } }
+  return walkPolyline(points, step, start).map((p, i) => [...p, first + i]);
+}
+/** Chances for what stands at a place: the same in every square that has the place in it. */
+export const chances = (origin, salt = 0) => (x, z) => rng(hash2(Math.round(x + origin[0]) / 10, Math.round(z + origin[1]) / 10) + salt);
+
 // --- Clipping ---------------------------------------------------------------
 
 export function clipRingRect(ring, x0, z0, x1, z1) {

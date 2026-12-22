@@ -32,6 +32,12 @@ export function wallIndex(walls){
   return eye=>bins.get(Math.floor(eye.x/span)+','+Math.floor(eye.z/span))||[];
 }
 
+// (computeBoundingBox reads the corners one by one through a vector: ten times slower, and a town has millions)
+function boxOf(p,THREE){
+  let a=Infinity,b=Infinity,c=Infinity,x=-Infinity,y=-Infinity,z=-Infinity;
+  for(let i=0;i<p.length;i+=3){const u=p[i],v=p[i+1],w=p[i+2];if(u<a)a=u;if(u>x)x=u;if(v<b)b=v;if(v>y)y=v;if(w<c)c=w;if(w>z)z=w;}
+  return new THREE.Box3(new THREE.Vector3(a,b,c),new THREE.Vector3(x,y,z));
+}
 export const wallVisibility=(city,THREE)=>finish(wallSteps(city,THREE));
 export function* wallSteps(city,THREE){
   const walls=[], cells=[], hidden=[], nearby=[], mirrors=[];
@@ -41,12 +47,12 @@ export function* wallSteps(city,THREE){
     // static shells can be clipped too, without removing their shadows.
     if(m.castShadow && m.parent.name==='Buildings' &&
        (m.name==='c|colours'||m.name.startsWith('w|')||m.material.name?.startsWith('f|'))){
-      m.geometry.computeBoundingBox();yield 'walls';
+      m.geometry.boundingBox=boxOf(m.geometry.attributes.position.array,THREE);yield 'walls';
       mirrors.push(m);
     }
     if(!m.castShadow && m.userData.cull && (m.name==='Fine detail' ||
        (m.parent.name==='Buildings' && /^(Shop rooms|Window rooms|Window glass)/.test(m.name)))){
-      m.geometry.computeBoundingBox();if(cells.length%12===0)yield 'walls';
+      m.geometry.boundingBox=boxOf(m.geometry.attributes.position.array,THREE);if(cells.length%12===0)yield 'walls';
       cells.push(m);
     }
     if(!m.material.name?.startsWith('f|') || m.material.transparent ||

@@ -17,7 +17,8 @@ import { boot } from '../../street/src/app.js';
 import { registerLandmarks } from '../../street/src/landmarks.js';
 import { search } from '../stream/goto.ts';
 import { makeFrame, toLat, toLon, toN, toX } from '../stream/frame.ts';
-import { fetchTown, type Ask, type Town } from './raw.ts';
+import type { Ask, Town } from './raw.ts';
+import { readTown } from './reader.ts';
 import { readStart, nextTown, runway, leftIn, fits, easeOff, type Start } from './walk.ts';
 
 const el = (id: string) => document.getElementById(id) as HTMLElement;
@@ -42,7 +43,7 @@ const fail = (e: unknown) => { say(e instanceof Empty ? 'Nothing is mapped here 
 /** The map a town is built from; raws made here are remembered, so that a town opened from a file is never walked out of into another place. */
 const mine = new WeakSet<object>();
 class Empty extends Error {}
-async function town(ask: Ask): Promise<Town> { const raw = await fetchTown(ask); if (!raw) throw new Empty('Nothing is mapped here'); mine.add(raw); return raw; }
+async function town(ask: Ask): Promise<Town> { const raw = await readTown(ask); if (!raw) throw new Empty('Nothing is mapped here'); mine.add(raw); (raw as { origin?: [number, number] }).origin = [0, 0]; return raw; }
 
 // ---------------------------------------------------------------- the motorcycle of the Matrix streets: what the keys do, and a button for the same
 if (start.matrix) document.body.classList.add('matrix');
@@ -87,7 +88,9 @@ async function bring(mine: Ahead, name: string, size: number, f: ReturnType<type
   try {
     const lat = toLat(f, -mine.at[1]), lon = toLon(f, mine.at[0]), raw = await town({ lat, lon, size, name }), to = makeFrame(lat, lon, 1);
     if (ahead !== mine) return;
-    mine.raw = raw; mine.shift = [toX(to, center[1]), -toN(to, center[0])];
+    mine.shift = [toX(to, center[1]), -toN(to, center[0])];
+    // what stands along the streets is counted from the middle of the first square, so that it does not move when one crosses into this one
+    const o = (mine.from as { origin?: [number, number] }).origin ?? [0, 0]; (raw as { origin?: [number, number] }).origin = [o[0] - mine.shift[0], o[1] - mine.shift[1]]; mine.raw = raw;
     mine.built = roomy && (await g.hakoniwa.prepare(raw, mine.shift));
     if (mine.built) takes = Math.min(30, Math.max(3, takes * 0.4 + ((performance.now() - began) / 1000) * 0.6));
   } catch (e) { console.warn('the next streets could not be reached', e); waitUntil = performance.now() + 15000; if (ahead === mine) ahead = null; }
@@ -102,7 +105,7 @@ async function walkOn() {
     const at = nextTown(w.x, w.z, going, h, takes, riding);
     if (at) { ahead = { from: w.raw, at }; void bring(ahead, w.raw.name, w.raw.size, w.f, w.raw.center); }
   }
-  const pending = ahead !== null && ahead.built === undefined; game.hurry = pending && left < 90;
+  const pending = ahead !== null && ahead.built === undefined; game.hurry = pending && left < Math.max(90, Math.hypot(going[0], going[1]) * 7);
   if (game.ride) game.ride.limit = pending ? easeOff(left) : Infinity;
   if (!ahead?.raw || !ahead.shift || pending) return;
   if (ahead.built ? fits(w.x, w.z, w.x + ahead.shift[0], w.z + ahead.shift[1], h) : leftIn(w.x, w.z, h) < Math.min(18, h * 0.12)) {
