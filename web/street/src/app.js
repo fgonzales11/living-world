@@ -13,6 +13,7 @@ import { t, getLanguage, setLanguage, LANGUAGES } from './i18n.js';
 import { makeZip } from './zip.js';
 import { slimSteps } from './style/slim.js';
 import { finish } from './steps.js';
+import { LEVELS, QUALITY } from './style/quality.js';
 import { CODE_GROUND, ROAD } from './style/code-look.js';
 import { registerLandmarks, registerBuilder, listLandmarks } from './landmarks.js';
 
@@ -108,16 +109,15 @@ export async function boot() {
   if (location.protocol.startsWith('http') && !start.source) await loadLandmarkPacks();
   // HAKONIWA_START.lite: a phone or a tablet, which closes a page that holds too much. Its town is made of smaller pictures (style/slim.js) and starts in 'run lighter'.
   const lite = Boolean(start.lite), make = lite ? { shadowSize: 1536, nearPixels: 1024, tilePixels: 1024 } : {};
-  const game = createGame(byId('view'), { finish: 'real', style: start.style, lite, onStatus: status, onAutoLight: (step, fps) => { byId('light').checked = true;
-    if (step === 1) byId('reflect').checked = false;
-    if (step === 2) { byId('finish').value = 'plain'; byId('outline-row').hidden = true; }
-    status(step === 1 ? 'status.autoLight' : 'status.autoPlain', { fps }); } });
+  const game = createGame(byId('view'), { finish: 'real', style: start.style, lite, onStatus: status, onQuality: (level, fps) => {
+    if (level === 'plain') { byId('finish').value = 'plain'; byId('outline-row').hidden = true; } else showQuality();
+    status(level === 'plain' ? 'status.autoPlain' : 'status.autoLevel', { fps, level: t('quality.' + level) }); } });
   const source = { geocode, fetchRaw, ...start.source };              // where places and maps come from: an embedding page can bring its own (web/src/street/enter.ts)
   const state = { raw: null, scene: null, world: null, candidates: [], chosen: false };
   globalThis.hakoniwa = { game, state, registerLandmarks, registerBuilder, listLandmarks };                            // so the console and automated tests can reach it
 
   // Choices and labels. Call this again when the language changes.
-  const selects = [['preset', PRESETS, 'preset', 'japan-city'], ['policy', Object.keys(WALK_POLICIES), 'policy', 'free'], 
+  const selects = [['quality', [...LEVELS].reverse(), 'quality', 'ultra'], ['preset', PRESETS, 'preset', 'japan-city'], ['policy', Object.keys(WALK_POLICIES), 'policy', 'free'], 
     ['weather', Object.keys(WEATHERS), 'weather', 'clear'], ['season', Object.keys(SEASONS), 'season', 'spring'], ['finish', ['real', 'crisp', 'takabounce', 'anime', 'plain'], 'finish', 'real']];
   function showFacts() {
     if (!state.world) return;
@@ -177,7 +177,7 @@ export async function boot() {
   }
   // The next town, built between the frames of this one (play.js, background): { raw, settings, done, town }. Changing a setting or the place drops it.
   let ahead = null;
-  const SETTINGS = ['time', 'weather', 'season', 'clouds', 'fog', 'street-trees', 'trains', 'viaduct', 'shop-names', 'realism', 'commercial', 'finish', 'light'];
+  const SETTINGS = ['time', 'weather', 'season', 'clouds', 'fog', 'street-trees', 'trains', 'viaduct', 'shop-names', 'realism', 'commercial', 'finish'];
   const settings = name => [name, ...SETTINGS.map(id => { const el = byId(id); return el?.type === 'checkbox' ? el.checked : el?.value; })].join('|');
   const presetFor = raw => raw.region?.preset && !state.chosen ? raw.region.preset : byId('preset').value;
   function drop() { const a = ahead; ahead = null; if (!a) return; a.job?.stop(); if (a.world) disposeWorld(a.world, state.world); }
@@ -343,17 +343,17 @@ export async function boot() {
   byId('sample').onclick = guard(async () => { status('status.sample'); state.raw = await loadJSON('examples/demo-town/raw.json'); state.scene = null; await rebuild(); });
   byId('policy').onchange = () => { game.setPolicy(byId('policy').value); game.canvas.focus(); };
   byId('reflect').onchange = () => { game.setReflections(byId('reflect').checked); game.canvas.focus(); };
-  if (game.gpu.software || lite) { byId('light').checked = true; game.setLight(true); game.setReflections(false); }   // no graphics chip at all, or a phone's: start light
-  const lock = byId('quality-lock');
-  lock.onchange = () => {
-    byId('light').disabled = lock.checked;
-    byId('light').checked = false;
-    game.setQualityLock(lock.checked);
-    game.setFinish(byId('finish').value);
-    game.setReflections(byId('reflect').checked);
-    game.canvas.focus();
-  };
-  byId('light').onchange = () => { game.setLight(byId('light').checked); game.canvas.focus(); };
+  // How finely it is drawn (style/quality.js). It starts at 'ultra' and steps down by itself when it is slow; what the person chooses is kept for the next visit.
+  const KEPT = 'street.quality', kept = (() => { try { return JSON.parse(localStorage.getItem(KEPT)) || {}; } catch { return {}; } })();
+  const keep = next => { Object.assign(kept, next); try { localStorage.setItem(KEPT, JSON.stringify(kept)); } catch { /* private window: not kept */ } };
+  function showQuality() { const q = game.quality; byId('quality').value = q.level; byId('vegetation').value = q.trees; byId('vegetation-label').textContent = q.trees + ' m' + (q.vegetation == null ? ' · ' + t('panel.auto') : ''); }
+  byId('quality').onchange = () => { game.setQuality(byId('quality').value); keep({ level: byId('quality').value }); showQuality(); game.canvas.focus(); };
+  byId('quality-auto').onchange = () => { game.setAuto(byId('quality-auto').checked); keep({ auto: byId('quality-auto').checked }); game.canvas.focus(); };
+  byId('vegetation').oninput = () => { game.setVegetation(Number(byId('vegetation').value)); keep({ vegetation: Number(byId('vegetation').value) }); showQuality(); };
+  byId('vegetation-reset').onclick = () => { game.setVegetation(null); keep({ vegetation: null }); showQuality(); game.canvas.focus(); };
+  if (kept.vegetation) game.setVegetation(kept.vegetation);
+  byId('quality-auto').checked = kept.auto !== false; if (kept.auto === false) game.setAuto(false);
+  game.setQuality(QUALITY[kept.level] ? kept.level : start.quality || (game.gpu.software || lite ? 'low' : 'ultra')); showQuality();   // no graphics chip at all, or a phone's: start light
   function advancedLabels() {
     byId('clouds-label').textContent = '×' + Number(byId('clouds').value).toFixed(1); byId('fog-label').textContent = '×' + Number(byId('fog').value).toFixed(1); byId('street-trees-label').textContent = '×' + Number(byId('street-trees').value).toFixed(1);
     byId('trains-label').textContent = Number(byId('trains').value) < 0 ? t('panel.auto') : byId('trains').value; byId('viaduct-label').textContent = Number(byId('viaduct').value).toFixed(1) + ' m';

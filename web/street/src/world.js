@@ -26,6 +26,7 @@ import { buildTrees, buildProps, buildLotEdges, buildShore } from './scatter.js'
 import { skyTexture } from './textures.js';
 import { streetLight, groundContact } from './style/street-light.js';
 import { buildPrecipitation, buildGlows, buildSpills, timeAt } from './atmosphere.js';
+import { quality } from './style/quality.js';
 import { lifeTime, buildNearGrass, buildBirds, buildAir, buildMist, buildRainbow, buildSkyShow } from './life.js';
 
 /** Builds the town. (townSteps is the same work, stopping often: see steps.js.) */
@@ -315,11 +316,11 @@ export function* townSteps(scene, preset, options = {}) {
   yield 'life';
   const flow = water?.userData.flow;
   // Small details are only drawn near the viewer (see FineBatch in mesh.js)
-  let detailReach = 1;                                                           // 'run lighter' draws small details over a shorter distance
+  let detailReach = 1;                                                           // how far small details are drawn (style/quality.js)
   const culled = []; city.traverse(o => { if (o.userData.cull) culled.push(o); });
   const cull = at => { if (!at) return; for (const o of culled) { const c = o.userData.cull, dx = c.x - at.x, dz = c.z - at.z; const r = c.range * detailReach; o.visible = dx * dx + dz * dz < r * r; } };
   const update = (dt, focus, eye) => {
-    if(panes)panes.uSurveyWeight.value=access?.enabled&&detailReach===1 ? access.strength.value*(dusk?.35:1) : 0;
+    if(panes)panes.uSurveyWeight.value=access?.enabled&&detailReach>=1 ? access.strength.value*(dusk?.35:1) : 0;
     paintEdge?.(focus);
     cull(eye || focus);
     lifeTime.value += dt;
@@ -382,8 +383,8 @@ export function* townSteps(scene, preset, options = {}) {
     fog.color.set(T.fog); backdrop?.material.color.set(T.skyHorizon);
     return T.exposure;
   };
-  // Run lighter, for slower computers: small details are drawn only close by, and the shadow map is a quarter of the size.
-  const setLight = (on, budget = Infinity) => { detailReach = on ? 0.6 : 1; const size = Math.min(options.shadowSize || 4096, on ? 2048 : budget); if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; } };
+  // Takes up what style/quality.js says now: the reach of small details and the size of the shadow map. (Trees, water and the rest read it as they are drawn.)
+  const setQuality = () => { detailReach = quality.detail; const size = Math.min(options.shadowSize || 4096, quality.shadow); if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; } };
   // For programs that use the town from outside (a simulation of people, a game): where the pedestrian crossings are, and what every level crossing
   // is doing now. pedestrianCrossings: [{ a: [x, z], b: [x, z] }] — the two ends of each crossing's centre line, kerb to kerb.
   // levelCrossings(): [{ id, x, z, down, closed, warning, decks: [{ ax, az, bx, bz, half, top }] }] — call it whenever the state is wanted.
@@ -430,7 +431,7 @@ export function* townSteps(scene, preset, options = {}) {
   if(preset.architecturalDetail)groundContact(ground);
   yield 'contact';
   const visibility=preset.architecturalDetail?yield* wallSteps(city,THREE):null;
-  return { roadGraph: graphNow, walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setLight, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, fogDensity: mood.fogDensity, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
+  return { roadGraph: graphNow, walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setQuality, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, fogDensity: mood.fogDensity, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
 }
 
 /** Frees what a town holds on the graphics card. after: the town that has taken its place, if it was built before this one went; what the two share is left alone. */
