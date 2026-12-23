@@ -232,14 +232,14 @@ function greenCarpet(plan, preset, half, ground, U) {
       vec2 landAt = (vLand.xz + uSpan) / (2.0 * uSpan); vec4 land = texture2D(map, landAt);
       float mow = sin(vLand.x * 0.021 + sin(vLand.z * 0.013) * 2.0) * sin(vLand.z * 0.017 + 1.3), way = smoothstep(0.3, 0.6, texture2D(alphaMap, landAt).r), wet = smoothstep(0.4, 0.6, land.b);   // broad lighter and darker reaches, so it is not one green
       vec3 lawn = mix(uGrass, uWood, land.g) * (0.9 + 0.1 * mow); float grey = dot(lawn, vec3(0.3, 0.6, 0.1));
-      lawn = mix(lawn, vec3(grey), 0.45) * mix(vec3(1.88, 2.07, 2.6), vec3(1.36, 1.34, 1.24), clamp(grey * 1.4, 0.0, 1.0));                                 // (measured against the square's own lawn from 250 m up: that is paler and greyer than its colour, for the texture laid on it)
+      lawn = mix(lawn, vec3(grey), 0.45) * mix(vec3(1.88, 2.07, 2.6), vec3(1.52, 0.9, 0.75), clamp(grey * 1.4, 0.0, 1.0));                                 // (measured against the square's own lawn from 250 m up: that is paler and greyer than its colour, for the texture laid on it)
       diffuseColor.rgb = mix(lawn, uSea, wet);
       // soft where the park ends and where what is known ends; open over the roads and paths, which the land beneath shows
       float rim = 1.0 - smoothstep(0.84, 0.99, max(abs(vLand.x), abs(vLand.z)) / uSpan);
       diffuseColor.a = max(wet, smoothstep(0.15, 0.85, land.r) * (1.0 - way)) * rim * (1.0 - smoothstep(uLodReach.z * 0.9, uLodReach.z * 1.15 + 60.0, distance(vLand.xz, uLodEye.xz)));`).replace('#include <opaque_fragment>', `
       #if NUM_DIR_LIGHTS > 0
         // with the sun low the square's lawn is lit by its lamps and the sky more than by the sun; measured at dusk, as the tone above was by day
-        { float low = 1.0 - smoothstep(0.12, 0.45, dot(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), directionalLights[0].direction)); outgoingLight *= mix(vec3(1.0), vec3(1.06, 1.59, 2.92), low * (1.0 - wet)); }
+        { float low = 1.0 - smoothstep(0.12, 0.45, dot(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), directionalLights[0].direction)); outgoingLight *= mix(vec3(1.0), vec3(0.71, 1.27, 1.93), low * (1.0 - wet)); }
       #endif
       #include <opaque_fragment>`); };
   const mesh = new THREE.Mesh(g, material); mesh.name = 'Green beyond'; mesh.frustumCulled = false; mesh.renderOrder = -3; mesh.receiveShadow = false;
