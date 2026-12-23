@@ -17,6 +17,8 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { C } from './surface.js';
 import { t } from './i18n.js';
 import { createPostPipeline, stabiliseSunShadow } from './style/post-pipeline.js';
+import { turnDepth } from './style/depth.js';
+import { holdWall } from './style/street-glass.js';
 import { createSkyDome, advanceWind } from './style/sky.js';
 import { createPuffs, leafMark } from './life.js';
 import { createFollowRig } from './style/follow-rig.mjs';
@@ -39,7 +41,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   const code = style === 'code';                                       // the night written over in characters, with a rider who starts on a motorcycle (code-look.js, rider.js)
   // 'high-performance': on a laptop with two graphics chips (most Windows laptops with a GeForce or Radeon) the browser otherwise gives a page the
   // weak one built into the processor. This was written and tuned on one fast Mac; nothing in it is Mac-only, but it never asked for the fast chip.
-  const renderer = new THREE.WebGLRenderer({ antialias: !lite, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ antialias: !lite, preserveDrawingBuffer: true, powerPreference: 'high-performance', reversedDepthBuffer: true });   // (depth: style/depth.js)
   const sharpness = () => Math.min(window.devicePixelRatio, lite ? Math.min(1.5, quality.pixels) : quality.pixels);
   setLevel(lite ? 'low' : 'ultra', { lite });
   let reflections = true, lightOn = lite, qualityLock = false;                              // lightOn: the lowest level (style/quality.js); qualityLock: the highest, and it stays (setAuto)
@@ -57,7 +59,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   canvas.setAttribute('aria-label', t('canvas.label'));
   view.prepend(canvas);
   const scene3 = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.2, 6000);
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.2, 6000); turnDepth(renderer, camera);
   let baseFov = 50, heading = 0, stuckTime = 0;
   const rig = createFollowRig();                                         // Follows as TakaBounce Campus 3D does (height follows with a lag, the view widens a little when running, the body leans)
   const controls = new OrbitControls(camera, canvas);
@@ -68,7 +70,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     const on = finishMode !== 'plain';
     const post = on || code;                                                                // (the 'code' style is itself a pass: it stays when the rest is switched off)
     renderer.toneMapping = post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;       // with post-processing on, tone mapping happens inside it
-    pipeline.configure({ post, ao: on, bloom: on, msaa: on ? quality.msaa : 0 });
+    pipeline.configure({ post, ao: on, bloom: on, msaa: on ? quality.msaa : 0, edges: on && quality.edges });
     leafMark.value = post ? 0.2 : 1;
   };
   const resize = () => { const w = view.clientWidth || 1, h = view.clientHeight || 1; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false); pipeline.resize(); };
@@ -479,7 +481,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   const mirror = { on: true, target: new THREE.WebGLRenderTarget(2, 2), camera: new THREE.PerspectiveCamera(), plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
     clipOn: [], clipOff: [new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e6)],       // keep exactly one clipping plane at all times (adding and removing one each frame switches materials, which causes flicker and load)
     bias: new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1), look: new THREE.Vector3(), up: new THREE.Vector3() };
-  mirror.clipOn.push(mirror.plane); renderer.clippingPlanes = mirror.clipOff;
+  turnDepth(renderer, mirror.camera); mirror.clipOn.push(mirror.plane); renderer.clippingPlanes = mirror.clipOff;
   const pavementTarget = new THREE.WebGLRenderTarget(2,2, {
     type: renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType
   });
@@ -502,7 +504,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     if (target.width !== tw || target.height !== th) target.setSize(tw, th);
     if(pavement){
       const reuse=wetView.u===u && u.uReflStrength.value>0 && finishMode==='real' &&
-        filmClock==null && !qualityLock && !recording &&
+        filmClock==null && quality.level==='medium' && !recording &&
         previous-wetView.time<65 && previous>wetView.time &&
         wetView.width===tw && wetView.height===th && camera.fov===wetView.fov &&
         Math.abs(level-wetView.level)<.032 &&
@@ -511,7 +513,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
         Math.abs(camera.quaternion.dot(wetView.q))>.99994;
       wetView.u=null;
       if(reuse){ u.uWetLevel.value=wetView.level; return; }
-      if(filmClock==null && !qualityLock && !recording && finishMode==='real'){
+      if(filmClock==null && quality.level==='medium' && !recording && finishMode==='real'){
         wetView.position.copy(camera.position); wetView.person.copy(player.position);
         wetView.q.copy(camera.quaternion);
         wetView.time=previous; wetView.level=level; wetView.u=u;
@@ -549,7 +551,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   // street elevation near the centre of the view. Distant glass uses the sky.
   const streetTarget=new THREE.WebGLRenderTarget(2,2);
   const paneCentre=new THREE.Vector3(), paneNormal=new THREE.Vector3(), toPane=new THREE.Vector3();
-  const facadePlane=new THREE.Plane();
+  const facadePlane=new THREE.Plane(), heldWall={plane:new THREE.Plane(),on:0,has:false,at:null};
   // Glazing quads are static in city coordinates. Reduce them to one record
   // per pane once, keeping the cache lifetime tied to the geometry.
   const paneCache = new WeakMap();
@@ -689,7 +691,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     if(!sheet)return;
     const u=sheet.uniforms;
     u.uStreetOn.value=0;
-    if(!qualityLock||lightOn||!mirror.on)return;
+    if(!qualityLock||lightOn||!mirror.on){heldWall.has=false;return;}
     const look=camera.getWorldDirection(mirror.look);
     let best=.035;
     for(const mesh of sheet.meshes){
@@ -711,11 +713,13 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
         if(aim<.75||face<.35)continue;
         const previous=u.uStreetPlane.value;
         const stable=Math.abs(previous.x*paneCentre.x+previous.y*paneCentre.y+previous.z*paneCentre.z+previous.w)<.1;
-        const score=face*(aim-.75)*extent/distance*(stable?1.08:1);
+        const score=face*(aim-.75)*extent/distance*(stable?1.4:1);
         if(score>best){best=score;facadePlane.setFromNormalAndCoplanarPoint(paneNormal,paneCentre);}
       }
     }
-    if(best===.035)return;
+    const strength=holdWall(heldWall,best===.035?null:facadePlane,camera.position,previous);
+    if(!strength)return;
+    facadePlane.copy(heldWall.plane);
     const n=facadePlane.normal,v=mirror.camera;
     const w=Math.min(1024,Math.ceil(canvas.width/2)),h=Math.ceil(w/camera.aspect);
     const plane=u.uStreetPlane.value;
@@ -730,7 +734,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       Math.abs(plane.w-facadePlane.constant)<.003 && n.dot(plane)>.999999 &&
       Math.abs(facadePlane.distanceToPoint(camera.position))>3 &&
       (stick.x||stick.y||Array.from(keys).some(code=>MOVE_KEYS[code]));
-    if(canReuse){lastGlass.reused++;u.uStreetOn.value=1;return;}
+    if(canReuse){lastGlass.reused++;u.uStreetOn.value=strength;return;}
     lastGlass.uniforms=null;lastGlass.reused=0;
     if(streetTarget.width!==w||streetTarget.height!==h)streetTarget.setSize(w,h);
     v.position.copy(camera.position).addScaledVector(n,-2*facadePlane.distanceToPoint(camera.position));
@@ -750,7 +754,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       mirror.plane.copy(facadePlane);mirror.plane.constant-=.14;
       renderer.clippingPlanes=mirror.clipOn;renderer.shadowMap.autoUpdate=false;
       renderer.setRenderTarget(streetTarget);renderer.clear();renderer.render(scene3,v);
-      u.uStreet.value=streetTarget.texture;u.uStreetOn.value=1;
+      u.uStreet.value=streetTarget.texture;u.uStreetOn.value=strength;
       lastGlass.uniforms=u;lastGlass.time=previous;
       lastGlass.position.copy(player.position);lastGlass.eye.copy(camera.position);
       lastGlass.rotation.copy(camera.quaternion);lastGlass.projection.copy(camera.projectionMatrix);
@@ -871,8 +875,8 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       // Light shafts: when the sun is low and in or near the frame
       const dir = world.sunDirection, low = Math.min(1, Math.max(0, (0.55 - dir.y) / 0.35)), c = world.preset.conditions || {};
       sunPoint.copy(camera.position).addScaledVector(dir, 2000).project(camera);
-      const ahead = sunPoint.z < 1 && Math.abs(sunPoint.x) < 1.6 && Math.abs(sunPoint.y) < 1.6;
-      pipeline.setShafts(sunPoint.x * 0.5 + 0.5, sunPoint.y * 0.5 + 0.5, ahead && world.look === 'sunny' && c.weather !== 'cloudy' ? low * 0.85 : 0, world.sun.color);
+      const ahead = camera.getWorldDirection(direction).dot(dir) > 0 && Math.abs(sunPoint.x) < 1.6 && Math.abs(sunPoint.y) < 1.6;
+      pipeline.setShafts(sunPoint.x * 0.5 + 0.5, sunPoint.y * 0.5 + 0.5, ahead && world.look === 'sunny' && c.weather !== 'cloudy' ? low * 0.85 * Math.min(1, (1.6 - Math.max(Math.abs(sunPoint.x), Math.abs(sunPoint.y))) / 0.5) : 0, world.sun.color);
     }
     if (world) { reflectStreet(); renderMirror(); if(world.ground?.wetReflection) renderMirror(true); }
     pipeline.render(scene3, camera);

@@ -84,7 +84,7 @@ export function createStreetLife({ lite = false, code = false } = {}) {
     enter(world, shift = null) { if (!world.life) this.prepare(world); sim.enter(town = world.life, shift, world.lifeRoutes); town.fresh = !shift;
       night = world.look === 'night' ? 1 : world.look === 'rain' || world.look === 'snow' ? 0.35 : 0; front.emissiveIntensity = 5 * night; back.emissiveIntensity = 2.6; pool.opacity = 0.16; if (night < 1) night = 0; },
     /** me: see step in traffic.js; lamps: whether one rides something that lights the road, pitch: how it tilts. */
-    update(dt, me, camera) { if (!town) return; camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); eye.x = camera.position.x; eye.z = camera.position.z; const first = town.fresh; town.fresh = false; if (first) sim.step(1 / 60, me, eye, true); else sim.step(dt, me, eye); drawCars(me); drawPeople(dt); },
+    update(dt, me, camera) { if (!town) return; camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), undefined, camera.reversedDepth); eye.x = camera.position.x; eye.z = camera.position.z; const first = town.fresh; town.fresh = false; if (first) sim.step(1 / 60, me, eye, true); else sim.step(dt, me, eye); drawCars(me); drawPeople(dt); },
     blocks: (x, z, y, from, body) => sim.blocks(x, z, y, from, body) };
 }
 /** The light of a pair of headlamps on the road before a car: brightest near it, fading ahead and to the sides. */

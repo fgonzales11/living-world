@@ -1,4 +1,6 @@
 import { finish } from './steps.js';
+import { OVER } from './style/depth.js';
+import { farFade } from './style/far-fade.js';
 import {facesStreet,serviceTrim} from './street-front.js';
 import {chilledCase} from './chilled-case.js';
 import {paneLight} from './style/pane-light.js';
@@ -191,7 +193,7 @@ export function materialFactory() {
     else if (type === 'p') m = new THREE.MeshStandardMaterial({ ...base, roughness: 0.95, map: plasterTexture(a) });                                              // plaster
     else if (type === 'l') m = new THREE.MeshStandardMaterial({ ...base, color: a, roughness: 0.95 });   // paper with a lamp behind it: glows after dark (world.js)
     else if (type === 'x') m = new THREE.MeshStandardMaterial({ ...base, color: a, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide });   // a sheet of glass you can see through
-    else if (type === 'd') m = new THREE.MeshStandardMaterial({ ...base, roughness: 1, map: grimeTexture(a), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });   // dirt laid over a wall
+    else if (type === 'd') m = new THREE.MeshStandardMaterial({ ...base, roughness: 1, map: grimeTexture(a), transparent: true, depthWrite: false, ...OVER, polygonOffsetUnits: -2 });   // dirt laid over a wall
     else if (type === 'k') { const map = castleStoneTexture(a); m = new THREE.MeshStandardMaterial({ ...base, roughness: 0.95, map, normalMap: map.userData.normal, normalScale: new THREE.Vector2(1.4, 1.4) }); }   // castle stone wall
     else if (type === 'displayWall') m = displayWall(a, Number(b));
     else if (type === 'shopPrint') m=shopPrints();
@@ -516,7 +518,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
         const eaveShade = shape !== 'flat' ? 0.8 : 0.93, toneY = y => { const u = (y - base) / Math.max(0.1, top - base); return (u < 0 ? 0.78 : u < 0.16 ? 0.8 + u / 0.16 * 0.13 : 0.93 + Math.min(1, (u - 0.16) / 0.84) * 0.07) * (y > top - 0.75 && y <= top + 0.01 ? eaveShade + (1 - eaveShade) * Math.min(1, (top - y) / 0.75) : 1); };
         const toneT = t => aged * (0.86 + 0.14 * Math.min(1, Math.min(t, e.len - t) / 0.55));
         const band = (matKey, t0, t1, y0, y1, u0, u1, v1, v0 = 0) => {
-          const ts = [t0, ...[0.55, e.len - 0.55].filter(t => t > t0 + 0.05 && t < t1 - 0.05), t1], ys = [y0, ...[base + (top - base) * 0.16, top - 0.75].filter(y => y > y0 + 0.05 && y < y1 - 0.05), y1];
+          const ts = [t0, ...[0.55, e.len - 0.55].filter(t => t > t0 + 0.05 && t < t1 - 0.05).sort((p, q) => p - q), t1], ys = [y0, ...[base + (top - base) * 0.16, top - 0.75].filter(y => y > y0 + 0.05 && y < y1 - 0.05).sort((p, q) => p - q), y1];   // (in order: on a wall shorter than 1.1 m, or a very low one, the two marks change places, and its pieces lay over one another)
           for (let i = 0; i + 1 < ts.length; i++) for (let j = 0; j + 1 < ys.length; j++) {
             const ta = ts[i], tb = ts[i + 1], ya = ys[j], yb = ys[j + 1], ua = u0 + (u1 - u0) * (ta - t0) / (t1 - t0), ub = u0 + (u1 - u0) * (tb - t0) / (t1 - t0), va = v0 + (v1 - v0) * (y1 - yb) / (y1 - y0), vb = v0 + (v1 - v0) * (y1 - ya) / (y1 - y0);
             batch.quad(matKey, P(ta, yb), P(tb, yb), P(tb, ya), P(ta, ya), [ua, va, ub, vb], [toneY(yb) * toneT(ta), toneY(yb) * toneT(tb), toneY(ya) * toneT(tb), toneY(ya) * toneT(ta)]);
@@ -573,11 +575,11 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
         band(podium ? 'c|#b1aca0' : plain, 0, e.len, low - 0.5, base, 0, 1, 1);                                      // plinth
         // Where a wall meets the ground it is never clean: rain splashes earth up it and damp darkens the foot. Every wall gets that band of grime
         // (the landmarks had it; ordinary houses stood on the ground like boxes set down on a table).
-        if (e.len > 1.2) { const G2 = (t, y) => [e.a[0] + e.dx * t + e.nx * 0.012, y, e.a[1] + e.dz * t + e.nz * 0.012], hG = 0.85 + ((b.seed >>> 5) % 5) * 0.12;
+        if (e.len > 1.2) { const G2 = (t, y) => [e.a[0] + e.dx * t + e.nx * 0.005, y, e.a[1] + e.dz * t + e.nz * 0.005], hG = 0.85 + ((b.seed >>> 5) % 5) * 0.12;
           const u0g = ((b.seed >>> 3) % 7) / 7, cut = e.open ? [e.open.a0, e.open.a1] : e.recess ? [e.len / 2 - e.recess.hw - 0.02, e.len / 2 + e.recess.hw + 0.02] : null;
           for (const [ga, gb] of cut ? [[0, cut[0]], [cut[1], e.len]] : [[0, e.len]]) if (gb - ga > 0.05) batch.quad('d|ground', G2(ga, base + hG), G2(gb, base + hG), G2(gb, base - 0.05), G2(ga, base - 0.05), [u0g + ga / 3.1, 0, u0g + gb / 3.1, 1]); }
         // And where water leaves a building it leaves its mark: under the coping of a flat roof, and under every sill, the wall is streaked.
-        const stained = !mirror && facade !== 'tower' && (b.seed >>> 7) % 4 !== 0, S3 = (t, y) => [e.a[0] + e.dx * t + e.nx * 0.016, y, e.a[1] + e.dz * t + e.nz * 0.016];
+        const stained = !mirror && facade !== 'tower' && (b.seed >>> 7) % 4 !== 0, S3 = (t, y) => [e.a[0] + e.dx * t + e.nx * 0.008, y, e.a[1] + e.dz * t + e.nz * 0.008];
         if (stained && e.len > 1.6 && shape === 'flat' && H > 3.2) { const hR = Math.min(H * 0.4, 1.3 + ((b.seed >>> 10) % 4) * 0.35), uo = ((b.seed >>> 12) % 9) / 9; batch.quad('d|cope', S3(0, top), S3(e.len, top), S3(e.len, top - hR), S3(0, top - hR), [uo, 0, uo + e.len / 3.4, 1]); }
         const sideGround = facade === 'shop' || facade === 'office' ? 'upper' : 'ground';
         if (e === front && ringIndex === 0) {
@@ -1693,8 +1695,8 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
                 const kind=k===0 && noodles?0:k===0 && tradeRow?.cell===3?2:1+2*((k+b.seed)&1);
                 const w=Math.min(.19,tall*.71);
                 boxAt('c|#d9d0bc',pt,.068,py,w,tall,.002);
-                printSheet(batch,(u,y)=>P(pt+sign*u,.071,y),0,py,w,tall,kind);
-                for(const side of [-1,1])boxAt('c|#d5cfb8',pt+side*(w-.027),.073,py+tall-.013,.022,.011,.001);
+                printSheet(batch,(u,y)=>P(pt+sign*u,.0735,y),0,py,w,tall,kind);
+                for(const side of [-1,1])boxAt('c|#d5cfb8',pt+side*(w-.027),.0755,py+tall-.013,.022,.011,.001);
                 continue;
               }
               boxAt(`c|${paper}`, pt, 0.07, py, 0.19, tall, 0.004); boxAt(`c|${head}`, pt, 0.075, py + tall - 0.045, 0.19, 0.045, 0.003); boxAt(`c|${pick(['#8fb7d9', '#e9b4a0', '#b7d9a0', '#f1dc8a'], random)}`, pt, 0.075, py + tall * 0.3, 0.15, tall * 0.28, 0.003);
@@ -1899,7 +1901,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
               put('c|#454749',mid,D-.085,y-.186,L2/2,.026,.073);
               put('c|#c2c3bb',mid,D+.042,y-.025,L2/2,.023,.036);
             }
-            if (kindB === 0 && (b.seed >>> 7) % 4 !== 0) { const S4 = (t, yy) => [w.a[0] + w.dx * t + w.nx * (D + 0.004), yy, w.a[1] + w.dz * t + w.nz * (D + 0.004)], uo = ((b.seed >>> 13) % 9 + lv * 2) / 9; batch.quad('d|cope', S4(0.15, y + 1.04), S4(w.len - 0.15, y + 1.04), S4(w.len - 0.15, y + 0.1), S4(0.15, y + 0.1), [uo, 0, uo + L2 / 3.4, 1]); }   // (the parapet is streaked under its cap)
+            if (kindB === 0 && (b.seed >>> 7) % 4 !== 0) { const S4 = (t, yy) => [w.a[0] + w.dx * t + w.nx * (D + 0.008), yy, w.a[1] + w.dz * t + w.nz * (D + 0.008)], uo = ((b.seed >>> 13) % 9 + lv * 2) / 9; batch.quad('d|cope', S4(0.15, y + 1.04), S4(w.len - 0.15, y + 1.04), S4(w.len - 0.15, y + 0.1), S4(0.15, y + 0.1), [uo, 0, uo + L2 / 3.4, 1]); }   // (the parapet is streaked under its cap)
             if (kindB === 0) { put(rail, mid, D - 0.045, y + 0.52, L2 / 2, 0.52, 0.045); put(alu, mid, D - 0.045, y + 1.06, L2 / 2 + 0.01, 0.022, 0.065);
               for (let i = 1; i < n; i++) put(`c|${shade(wall, -0.2)}`, i * step, D + 0.002, y + 0.52, 0.006, 0.5, 0.002); for (let i = 0; i < n; i++) put('c|#2b2d2f', (i + 0.5) * step, D + 0.002, y + 0.07, 0.05, 0.02, 0.002); }                     // joints; the weep holes
             else if (kindB === 1) { put(alu, mid, D - 0.03, y + 1.08, L2 / 2, 0.025, 0.035); put(alu, mid, D - 0.03, y + 0.12, L2 / 2, 0.018, 0.02); for (let t = 0.15, k = 0; t <= w.len - 0.14; t += Math.min(1.1, L2 / Math.max(1, Math.round(L2 / 1.0))), k++) put(alu, t, D - 0.03, y + 0.55, 0.02, 0.55, 0.02);
@@ -2375,7 +2377,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
   const wallMaterial=materialFactory();
   const walls = yield* mergeFacades(yield* batch.meshSteps(key=>key.startsWith('shopFloor|') ? floors.material(Number(key.split('|')[1])) : wallMaterial(key)));
   for (const wall of walls) group.add(...(detail ? yield* cityBlockSteps(wall) : [wall]));
-  { const atlas = windowAtlasTexture(), room = name => { const m = new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }); m.name = name; return addRoomDepth(m, { depth: name === 'Shop rooms' ? 4.2 : 2.8, shop: name === 'Shop rooms', reveals:!!detail }); };
+  { const atlas = windowAtlasTexture(), room = (name, range) => { const m = new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, ...OVER }); m.name = name; addRoomDepth(m, { depth: name === 'Shop rooms' ? 4.2 : 2.8, shop: name === 'Shop rooms', reveals:!!detail }); return farFade(m, range); };
     // The pane: glass seen from the street is mostly a pale reflection of the sky across its upper part, fading down to clear, with a faint streak of light.
     // (A true mirror of the surroundings turned the lower half of every window a deep blue, because below the horizon there is nothing to mirror.)
     const sheen = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256);
@@ -2383,14 +2385,14 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
       if(detail){x.globalAlpha=.32;x.fillStyle=g;x.fillRect(0,0,64,256);x.globalAlpha=1;}
       const d = x.createLinearGradient(0, 40, 64, 150); d.addColorStop(0.35, 'rgba(255,255,255,0)'); d.addColorStop(0.5, 'rgba(255,255,255,0.16)'); d.addColorStop(0.62, 'rgba(255,255,255,0)'); x.fillStyle = d; x.fillRect(0, 0, 64, 256);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
-    const glass = new THREE.MeshStandardMaterial({ map: sheen, roughness: 0.25, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }); glass.name = 'Window glass';
+    const glass = new THREE.MeshStandardMaterial({ map: sheen, roughness: 0.25, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, ...OVER, polygonOffsetUnits: -8 }); glass.name = 'Window glass';
     const clear = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256);
       g.addColorStop(0, 'rgba(190,210,228,0.42)'); g.addColorStop(0.22, 'rgba(150,170,188,0.16)'); g.addColorStop(0.6, 'rgba(120,135,150,0.07)'); g.addColorStop(1, 'rgba(90,100,112,0.12)'); x.fillStyle = g; x.fillRect(0, 0, 64, 256);
       const d = x.createLinearGradient(0, 30, 64, 170); d.addColorStop(0.3, 'rgba(255,255,255,0)'); d.addColorStop(0.47, 'rgba(255,255,255,0.2)'); d.addColorStop(0.55, 'rgba(255,255,255,0.05)'); d.addColorStop(0.62, 'rgba(255,255,255,0.14)'); d.addColorStop(0.7, 'rgba(255,255,255,0)'); x.fillStyle = d; x.fillRect(0, 0, 64, 256);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
-    const glassClear = glass.clone(); glassClear.map = clear; glassClear.name = 'Window glass';
-    if(detail) for(const pane of [glass,glassClear]){
-      pane.customProgramCacheKey=()=> 'street-glazing-v4'+(pane===glassClear?'clear':'');
+    const glassClear = glass.clone(); glassClear.map = clear; glassClear.name = 'Window glass'; const glassFar = glass.clone();
+    if(detail) for(const pane of [glass,glassClear,glassFar]){
+      pane.customProgramCacheKey=()=> 'street-glazing-v5'+(pane===glassClear?'clear':'');
       pane.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,glazing.uniforms);
         shader.fragmentShader='uniform sampler2D uStreet,uSurvey; uniform vec3 uSurveyInfo; uniform float uSurveyWeight; uniform mat4 uStreetProject; uniform vec4 uStreetPlane,uStreetBounds; uniform float uStreetOn;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -2416,7 +2418,7 @@ diffuseColor.a=mix(diffuseColor.a,.81,seal);
 outgoingLight=mix(outgoingLight,vec3(.018,.024,.03)*dayLight,seal);
 float reflected=.07+.7*grazing;
 ${paneLight}
-if(uStreetOn>.5){
+if(uStreetOn>0.){
   vec3 site=cameraPosition-inverseTransformDirection(eyeDir,viewMatrix)*length(vViewPosition);
   float alignment=abs(dot(inverseTransformDirection(normal,viewMatrix),uStreetPlane.xyz));
   float offset=dot(vec4(site,1.),uStreetPlane);
@@ -2424,9 +2426,12 @@ if(uStreetOn>.5){
   // Reproject onto the parallel, recessed door. Reuse the street pass,
   // approximating the opposite facade by a plane nine metres away.
   float shift=18.*offset/(9.+abs(dot(vec4(cameraPosition,1.),uStreetPlane)));
-  vec4 proj=uStreetProject*vec4(site-uStreetPlane.xyz*shift,1.);
+  // Between two pictures (one is used for up to three frames) the eye has moved: aim at what lies nine metres behind the glass on this frame's ray, so
+  // that the reflection holds still. For a picture of this frame it is the same point.
+  vec3 onPlane=site-uStreetPlane.xyz*shift, twin=cameraPosition-uStreetPlane.xyz*2.*dot(vec4(cameraPosition,1.),uStreetPlane);
+  vec4 proj=uStreetProject*vec4(onPlane+(onPlane-twin)*9./(.3+abs(dot(vec4(cameraPosition,1.),uStreetPlane))),1.);
   vec2 st=proj.xy/max(.001,proj.w);
-  weight*=smoothstep(.0,.04,min(min(st.x,st.y),min(1.-st.x,1.-st.y)));
+  weight*=uStreetOn*smoothstep(.0,.04,min(min(st.x,st.y),min(1.-st.x,1.-st.y)));
   // Subtle variations in pane angle along a long storefront.
   vec2 planeUV=vec2(dot(site.xz,uStreetPlane.zx*vec2(1.,-1.)),site.y);
   vec2 bend=sin(planeUV*vec2(4.3,2.1)+planeUV.yx*.4)*.00083;
@@ -2444,8 +2449,9 @@ diffuseColor.a=coverage;
 #include <opaque_fragment>`);
       };
     }
-    const shopMat = room('Shop rooms'); shopMat.map = shopAtlasTexture();
-    const units = [...yield* shopRooms.meshSteps(shopMat, 'Shop rooms'), ...yield* roomsDark.meshSteps(room('Window rooms'), 'Window rooms'), ...yield* roomsLit.meshSteps(room('Window rooms lit'), 'Window rooms lit'), ...yield* panes.meshSteps(glass, 'Window glass'), ...yield* shopPanes.meshSteps(glassClear, 'Window glass'), ...lmDark.meshes(room('Window rooms'), 'Window rooms'), ...lmLit.meshes(room('Window rooms lit'), 'Window rooms lit'), ...lmPanes.meshes(glass, 'Window glass')];
+    farFade(glass, 150); farFade(glassClear, 150); farFade(glassFar, 320);
+    const shopMat = room('Shop rooms', 170); shopMat.map = shopAtlasTexture();
+    const units = [...yield* shopRooms.meshSteps(shopMat, 'Shop rooms'), ...yield* roomsDark.meshSteps(room('Window rooms', 150), 'Window rooms'), ...yield* roomsLit.meshSteps(room('Window rooms lit', 150), 'Window rooms lit'), ...yield* panes.meshSteps(glass, 'Window glass'), ...yield* shopPanes.meshSteps(glassClear, 'Window glass'), ...lmDark.meshes(room('Window rooms', 520), 'Window rooms'), ...lmLit.meshes(room('Window rooms lit', 520), 'Window rooms lit'), ...lmPanes.meshes(glassFar, 'Window glass')];
     for (const m of units) { if (m.name === 'Window glass') { glazing?.meshes.push(m); m.receiveShadow = false; m.renderOrder = 2; } group.add(m); } }
   if(furnishings){
     const stock=yield* litFurnishings(furnishings);

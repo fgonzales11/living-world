@@ -4,6 +4,8 @@
 // runs from `python3 server.py` (and Colab) with no build step or extra download.
 import * as T from 'three';
 import { createCodePass, CODE_GRADE } from './code-look.js';
+import { depthGLSL } from './depth.js';
+import { EDGE_FRAG } from './edges.js';
 
 // A finish may change the look of a weather: FINISH_LOOK[finish][weather] is laid over WEATHER_LOOK[weather].
 export const FINISH_LOOK = {
@@ -45,17 +47,21 @@ const vec3 spiral[16] = vec3[16](
   }).join(',')}
 );
 
-vec3 viewPosition(vec2 uv) {
+// This pass has half the picture's resolution, so the middle of its pixel is the corner of four: which of them a look-up returned was up to rounding, row by row, and on
+// ground seen at a slant one row is a hand's breadth or a metre of depth. Every look-up is therefore of one known texel, taken to be where that texel's middle is.
+vec2 middle(vec2 uv) { vec2 full = vec2(textureSize(tDepth, 0)); return (floor(uv * full - 0.25) + 0.5) / full; }
+vec3 viewPosition(vec2 at) {
+  vec2 uv = middle(at);
   float depth = texture2D(tDepth, uv).x;
-  vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  vec4 clip = vec4(uv * 2.0 - 1.0, clipDepth(depth), 1.0);
   vec4 view = inverseProjection * clip;
   return view.xyz / view.w;
 }
 float hash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
 void main() {
-  float depth = texture2D(tDepth, vUv).x;
-  if (depth >= 0.9999) { gl_FragColor = vec4(1.0); return; }
+  float depth = texture2D(tDepth, middle(vUv)).x;
+  if (isSky(depth)) { gl_FragColor = vec4(1.0); return; }
   vec3 p = viewPosition(vUv);
   vec2 px = 1.0 / resolution;
   // Normal from the nearer neighbour on each axis, which keeps silhouettes clean.
@@ -84,11 +90,10 @@ void main() {
     vec4 clip = projectionMatrix_ * vec4(s, 1.0);
     vec2 suv = clip.xy / clip.w * 0.5 + 0.5;
     if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
-    float zClip = texture2D(tDepth, suv).x * 2.0 - 1.0;
-    float sceneZ = (inverseProjection[2].z*zClip+inverseProjection[3].z) /
-                   (inverseProjection[2].w*zClip+inverseProjection[3].w);
+    vec3 seen = viewPosition(suv); float sceneZ = seen.z;
     float range = smoothstep(0.0, 1.0, reach / max(abs(p.z - sceneZ), 1e-4));
-    occlusion += step(s.z + 0.03, sceneZ) * range * (reach > radius ? 1.25 : 1.0);
+    // (what lies in the surface's own plane does not shade it, however steeply the plane runs away from the eye)
+    occlusion += step(s.z + 0.03, sceneZ) * smoothstep(0.6, 1.4, dot(seen - p, n) / (0.02 - 0.0012 * p.z)) * range * (reach > radius ? 1.25 : 1.0);
   }
   float ao = 1.0 - occlusion / float(SAMPLES);
   gl_FragColor = vec4(vec3(mix(1.0, ao, fade)), 1.0);
@@ -100,12 +105,17 @@ uniform sampler2D tAO;
 uniform sampler2D tDepth;
 uniform vec2 resolution;
 varying vec2 vUv;
+float depthAt(vec2 uv, vec2 full) { return texture2D(tDepth, (floor(uv * full - 0.25) + 0.5) / full).x; }
 void main() {
-  float centre = texture2D(tDepth, vUv).x;
+  // Depth as kept is straight along a plane, so its slope here says what each neighbour's would be on the same surface; compared with this pixel's own depth instead, ground
+  // seen at a slant was never blurred from row to row, and the grain stayed in it as bands.
+  vec2 full = vec2(textureSize(tDepth, 0)), px = 1.0 / resolution; float centre = depthAt(vUv, full);
+  vec2 fore = vec2(depthAt(vUv + vec2(px.x, 0.0), full), depthAt(vUv + vec2(0.0, px.y), full)) - centre, back = centre - vec2(depthAt(vUv - vec2(px.x, 0.0), full), depthAt(vUv - vec2(0.0, px.y), full));
+  vec2 slope = vec2(abs(fore.x) < abs(back.x) ? fore.x : back.x, abs(fore.y) < abs(back.y) ? fore.y : back.y);
   float sum = 0.0, weight = 0.0;
   for (int x = -2; x <= 2; x++) for (int y = -2; y <= 2; y++) {
     vec2 uv = vUv + vec2(float(x), float(y)) / resolution;
-    float w = 1.0 / (1.0 + 60000.0 * abs(texture2D(tDepth, uv).x - centre));
+    float w = 1.0 / (1.0 + 60000.0 * abs(depthAt(uv, full) - centre - dot(slope, vec2(float(x), float(y)))));
     sum += texture2D(tAO, uv).r * w; weight += w;
   }
   gl_FragColor = vec4(vec3(sum / weight), 1.0);
@@ -167,11 +177,11 @@ uniform float dofStrength, dofFocus, dofRange, camNear, camFar;
 uniform vec2 dofTexel;
 uniform vec2 sunScreen, toonTexel;
 uniform float shaftStrength, toon, camNearT, camFarT, toonWidth, toonInk, toonPx;
-float toonDepth(vec2 uv) { return camNearT * camFarT / (camFarT - texture2D(tDepth, uv).x * (camFarT - camNearT)); }
+float toonDepth(vec2 uv) { return metresAway(texture2D(tDepth, uv).x, camNearT, camFarT); }
 uniform vec3 shaftColor;
 varying vec2 vUv;
 
-float viewDistance(vec2 uv) { float d = texture2D(tDepth, uv).x; return camNear * camFar / (camFar - d * (camFar - camNear)); }
+float viewDistance(vec2 uv) { return metresAway(texture2D(tDepth, uv).x, camNear, camFar); }
 float blurOf(float z) { return clamp((abs(z - dofFocus) - dofRange * 0.25) / dofRange, 0.0, 1.0); }
 vec3 sceneColour(vec2 uv) {
   vec3 here = texture2D(tColor, uv).rgb;
@@ -208,13 +218,13 @@ void main() {
     vec2 toSun = sunScreen - vUv; float lit = 0.0, distanceToSun = length(toSun);
     for (int i = 1; i <= 24; i++) {
       float f = float(i) / 24.0; vec2 at = vUv + toSun * f * 0.92;
-      float open = step(0.99999, texture2D(tDepth, clamp(at, 0.001, 0.999)).x);
+      float open = isSky(texture2D(tDepth, clamp(at, 0.001, 0.999)).x) ? 1.0 : 0.0;
       lit += open * (1.0 - smoothstep(0.0, 0.6, distanceToSun*(1.0-f*0.92))) * (1.0 - f * 0.7);
     }
     hdr += shaftColor * (lit / 24.0) * shaftStrength * (1.0 - smoothstep(0.2, 1.1, distanceToSun));
   }
   // v6 drew the painted sky without tone mapping; keep its colours exactly.
-  bool sky = texture2D(tDepth, vUv).x >= 0.99999;
+  bool sky = isSky(texture2D(tDepth, vUv).x);
   vec3 c = (sky ? clamp(hdr, 0.0, 1.0) : aces(hdr)) * tint;
   if (toon > 0.0) {                                       // anime look: flat colour steps, cool shadows, and ink lines
     float l0 = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -261,12 +271,12 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`;
 
-function pass(fragmentShader, uniforms) {
-  return new T.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false });
+function pass(fragmentShader, uniforms, depth = '') {
+  return new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: depth + fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false });
 }
 
 export function createPostPipeline(renderer, { code = false } = {}) {
-  const writing = code ? createCodePass(VERT) : null; let codeTarget = null;          // the 'code' style: one more pass between the scene and the glow (code-look.js)
+  const depth = depthGLSL(renderer), writing = code ? createCodePass(VERT, depth) : null; let codeTarget = null;          // the 'code' style: one more pass between the scene and the glow (code-look.js)
   let focus = null;
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), null);
   quad.frustumCulled = false;
@@ -276,7 +286,7 @@ export function createPostPipeline(renderer, { code = false } = {}) {
   const white = new T.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); white.needsUpdate = true;
   const black = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); black.needsUpdate = true;
 
-  const ao = pass(AO_FRAG, { tDepth: { value: null }, projectionMatrix_: { value: new T.Matrix4() }, inverseProjection: { value: new T.Matrix4() }, resolution: { value: new T.Vector2() }, radius: { value: 0.45 } });
+  const ao = pass(AO_FRAG, { tDepth: { value: null }, projectionMatrix_: { value: new T.Matrix4() }, inverseProjection: { value: new T.Matrix4() }, resolution: { value: new T.Vector2() }, radius: { value: 0.45 } }, depth);
   const aoBlur = pass(AO_BLUR_FRAG, { tAO: { value: null }, tDepth: { value: null }, resolution: { value: new T.Vector2() } });
   const bright = pass(BRIGHT_FRAG, { tColor: { value: null }, threshold: { value: 0.9 } });
   const down = pass(DOWN_FRAG, { tColor: { value: null }, texel: { value: new T.Vector2() } });
@@ -285,9 +295,10 @@ export function createPostPipeline(renderer, { code = false } = {}) {
     tColor: { value: null }, tBloom: { value: black }, tAO: { value: white }, tDepth: { value: null },
     exposure: { value: 1.05 }, bloomStrength: { value: 0.2 }, aoStrength: { value: 0.6 },
     saturation: { value: 1 }, contrast: { value: 1 }, vignette: { value: 0.15 }, tint: { value: new T.Vector3(1, 1, 1) },
-  });
+  }, depth);
 
-  let settings = { post: false, ao: false, bloom: false, msaa: 0 };
+  const edge = pass(EDGE_FRAG, { tColor: { value: null }, texel: { value: new T.Vector2() } }); let edgeTarget = null;
+  let settings = { post: false, ao: false, bloom: false, msaa: 0, edges: false };
   let base = WEATHER_LOOK.sunny, look = base;
   let outline = 0.6;
   let sceneTarget = null, aoTarget = null, aoBlurTarget = null, downTargets = [], upTargets = [];
@@ -297,17 +308,17 @@ export function createPostPipeline(renderer, { code = false } = {}) {
     return new T.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type: T.HalfFloatType, depthBuffer: false, magFilter: T.LinearFilter, minFilter: T.LinearFilter, ...options });
   }
   function disposeTargets() {
-    for (const t of [sceneTarget, codeTarget, aoTarget, aoBlurTarget, ...downTargets, ...upTargets]) { t?.depthTexture?.dispose(); t?.dispose(); }
-    sceneTarget = codeTarget = aoTarget = aoBlurTarget = null; downTargets = []; upTargets = [];
+    for (const t of [sceneTarget, codeTarget, edgeTarget, aoTarget, aoBlurTarget, ...downTargets, ...upTargets]) { t?.depthTexture?.dispose(); t?.dispose(); }
+    sceneTarget = codeTarget = edgeTarget = aoTarget = aoBlurTarget = null; downTargets = []; upTargets = [];
   }
   function build() {
     disposeTargets();
     if (!settings.post) return;
     renderer.getDrawingBufferSize(size);
     const w = size.x, h = size.y;
-    const depthTexture = new T.DepthTexture(w, h); depthTexture.type = T.UnsignedIntType;
+    const depthTexture = new T.DepthTexture(w, h); depthTexture.type = renderer.capabilities.reversedDepthBuffer ? T.FloatType : T.UnsignedIntType;
     sceneTarget = target(w, h, { depthBuffer: true, depthTexture, samples: settings.msaa });
-    if (writing) codeTarget = target(w, h);
+    if (writing) codeTarget = target(w, h); else if (settings.edges) edgeTarget = target(w, h, { type: T.UnsignedByteType });
     if (settings.ao) {
       const aw = Math.ceil(w / 2), ah = Math.ceil(h / 2);
       aoTarget = target(aw, ah, { type: T.UnsignedByteType });
@@ -407,10 +418,11 @@ export function createPostPipeline(renderer, { code = false } = {}) {
       u.tint.value.fromArray(look.tint);
       u.toonTexel.value.set(1 / sceneTarget.width, 1 / sceneTarget.height); u.toonWidth.value = (0.8 + 1.5 * outline) * Math.max(1, sceneTarget.height / Math.max(1, renderer.domElement.clientHeight || sceneTarget.height)); u.toonInk.value = Math.min(1, outline * 1.45); u.toonPx.value = 2 * Math.tan((camera.fov || 50) * Math.PI / 360) / sceneTarget.height; u.camNearT.value = camera.near; u.camFarT.value = camera.far;
       u.dofStrength.value = focus ? focus.strength * sceneTarget.height / 1080 : 0; if (focus) { u.dofFocus.value = focus.distance; u.dofRange.value = focus.range; u.camNear.value = camera.near; u.camFar.value = camera.far; u.dofTexel.value.set(1 / sceneTarget.width, 1 / sceneTarget.height); }
-      draw(final, null);
+      draw(final, edgeTarget);
+      if (edgeTarget) { edge.uniforms.tColor.value = edgeTarget.texture; edge.uniforms.texel.value.set(1 / edgeTarget.width, 1 / edgeTarget.height); draw(edge, null); }
       renderer.shadowMap.autoUpdate = shadowUpdate;
     },
-    dispose() { disposeTargets(); for (const m of [ao, aoBlur, bright, down, up, final, ...(writing ? [writing.material] : [])]) m.dispose(); quad.geometry.dispose(); white.dispose(); black.dispose(); },
+    dispose() { disposeTargets(); for (const m of [ao, aoBlur, bright, down, up, final, edge, ...(writing ? [writing.material] : [])]) m.dispose(); quad.geometry.dispose(); white.dispose(); black.dispose(); },
   };
 }
 

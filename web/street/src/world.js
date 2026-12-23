@@ -7,6 +7,7 @@ import { wallSteps } from './style/wall-visibility.js';
 import {skyAccess} from './style/sky-access.js';
 import {attachSkyAccess,attachStreetBounce} from './style/surfaces.js';
 import {neighbourhood,distantDistrict,fringeGround} from './style/district.js';
+import { aroundPlan, townAround, wallColours } from './style/around.js';
 // Assembles the whole 3D town from a scene spec and a preset.
 import * as THREE from 'three';
 import { findJunctions } from './junctions.js';
@@ -27,6 +28,8 @@ import { skyTexture } from './textures.js';
 import { streetLight, groundContact } from './style/street-light.js';
 import { buildPrecipitation, buildGlows, buildSpills, timeAt } from './atmosphere.js';
 import { quality } from './style/quality.js';
+import { setReach } from './style/far-fade.js';
+import { SUN_BIAS } from './style/shadow-plane.js';
 import { lifeTime, buildNearGrass, buildBirds, buildAir, buildMist, buildRainbow, buildSkyShow } from './life.js';
 
 /** Builds the town. (townSteps is the same work, stopping often: see steps.js.) */
@@ -132,6 +135,10 @@ export function* townSteps(scene, preset, options = {}) {
       const urbanEdge=district && scene.buildings.length>scene.size*scene.size*.00052;
       const canopy=[];
       const edge=district?fringePlan(scene.fringe,half):null;
+      // The real town round about, where the map was read for it; what follows makes up the rest.
+      const about=district?aroundPlan(scene.around?.buildings,quality.lite?900:Infinity):null;
+      if(about)environment.add(yield* townAround(about,{half,night:mood.night,shadows:!quality.lite,groundAt:surface.beyondHeight??((x,z)=>{const k=Math.max(Math.abs(x),Math.abs(z))/half;return k<=1?surface.heightAt(x,z):base+(surface.heightAt(inside(x/k),inside(z/k))-.06-base)*(1-ease((k-1)*half/220));}),
+        walls:wallColours(buildings.group),roofs:['#6f7275','#7f8280','#8b8d8a','#66696c','#7a7670',...roofTones.slice(0,3)],pitched:urbanEdge?.18:.7,haze,storeys:(x,z)=>{const m=Math.max(Math.abs(x),Math.abs(z))/half;return district(x/m,z/m);}}));
       if(edge){
         for(const [x,z,w,dp,rot,height] of edge.blocks){
           const m=Math.max(Math.abs(x),Math.abs(z)),k=half/m,d=m-half;
@@ -139,7 +146,7 @@ export function* townSteps(scene, preset, options = {}) {
           const y=base+(surface.heightAt(u,v)-base)*(1-ease(d/220));
           const floors=1+Math.floor(r*1.5+district(u,v)*3+Math.min(3,w*dp/360));
           const h=height||3.15*floors;
-          items.push({mapped:true,x,y,z,w,dp,rot,h,tall:h>=12,setback:d,pale:ease(d/reach)*.72,tone:Math.floor(r*64)});
+          items.push({mapped:true,drawn:!!about?.covers(x,z),x,y,z,w,dp,rot,h,tall:h>=12,setback:d,pale:ease(d/reach)*.72,tone:Math.floor(r*64)});
         }
         environment.userData.fringeCount=edge.blocks.length;
         fringeGround(apron,edge,scene.size);
@@ -148,7 +155,7 @@ export function* townSteps(scene, preset, options = {}) {
         if (j === -N && i % 12 === 0) yield 'blocks beyond';
         if (((i % 9) + 9) % 9 === 0 || ((j % 6) + 6) % 6 === 0) continue;                                   // the streets between the blocks
         const x = (i + 0.5 + (rnd(i, j, 2) - 0.5) * 0.25) * cellSize, z = (j + 0.5 + (rnd(i, j, 3) - 0.5) * 0.25) * cellSize, m = Math.max(Math.abs(x), Math.abs(z)), d = m - half;
-        if(d<4 || d>reach || edge?.covers(x,z))continue;
+        if(d<4 || d>(about?600:reach) || edge?.covers(x,z) || about?.covers(x,z))continue;
         const density=district?district(x*half/m,z*half/m):0;
         const loss=district ? .048+.67*ease(Math.max(0,d-340)/300):.07+.85*ease(Math.max(0,d-260)/380);
         if(rnd(i,j,1)<loss)continue;
@@ -256,7 +263,7 @@ export function* townSteps(scene, preset, options = {}) {
   const range = options.shadowRange || 130;
   let shadowReach = range; const shadowAt = new THREE.Vector3(), lightRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), direction).normalize(), lightUp = new THREE.Vector3().crossVectors(direction, lightRight).normalize();
   Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, near: 1, far: 700 });
-  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06;
+  Object.assign(sun.shadow, SUN_BIAS);
   environment.add(sky, hemi, sun, sun.target);
   const access=preset.architecturalDetail && !mood.night ? skyAccess(site,surface,direction) : null;
   if(access)attachSkyAccess(city,access);
@@ -384,7 +391,7 @@ export function* townSteps(scene, preset, options = {}) {
     return T.exposure;
   };
   // Takes up what style/quality.js says now: the reach of small details and the size of the shadow map. (Trees, water and the rest read it as they are drawn.)
-  const setQuality = () => { detailReach = quality.detail; const size = Math.min(options.shadowSize || 4096, quality.shadow); if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; } };
+  const setQuality = () => { setReach(detailReach = quality.detail); const size = Math.min(options.shadowSize || 4096, quality.shadow); if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; } };
   // For programs that use the town from outside (a simulation of people, a game): where the pedestrian crossings are, and what every level crossing
   // is doing now. pedestrianCrossings: [{ a: [x, z], b: [x, z] }] — the two ends of each crossing's centre line, kerb to kerb.
   // levelCrossings(): [{ id, x, z, down, closed, warning, decks: [{ ax, az, bx, bz, half, top }] }] — call it whenever the state is wanted.
