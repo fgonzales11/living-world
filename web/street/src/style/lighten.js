@@ -75,5 +75,8 @@ export async function restored(renderer, root, during) {
   root.traverse(o => { for (const m of [o.material].flat()) if (m) for (const v of Object.values(m)) if (v?.isTexture && v.userData.shed && v.source.data && !v.source.data.data && !pictures.includes(v)) pictures.push(v); });
   const empty = pictures.map(v => v.source.data);
   for (const v of pictures) { const data = readBack(gl, v); if (data) v.source.data = { data, width: v.source.data.width, height: v.source.data.height }; }
-  try { return await during(); } finally { for (const a of back) a.array = null; pictures.forEach((v, i) => { v.source.data = empty[i]; }); }
+  // (three.js's writer draws a relief onto a canvas to turn it, and cannot draw one made of numbers, as the bark's is: such a one is a canvas meanwhile)
+  const reliefs = new Map(); root.traverse(o => { for (const m of [o.material].flat()) { const v = m?.normalMap; if (!v?.source.data?.data || reliefs.has(v.source)) continue; const image = v.source.data, c = document.createElement('canvas'); c.width = image.width; c.height = image.height;
+    c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0); reliefs.set(v.source, image); v.source.data = c; } });
+  try { return await during(); } finally { for (const a of back) a.array = null; for (const [source, image] of reliefs) source.data = image; pictures.forEach((v, i) => { v.source.data = empty[i]; }); }
 }

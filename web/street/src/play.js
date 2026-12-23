@@ -354,7 +354,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
         o.visible = true; o.frustumCulled = false; renderer.shadowMap.autoUpdate = false;
         try { renderer.setRenderTarget(target); staged([...lights, o], () => renderer.render(scene3, eye)); }
         finally { [o.visible, o.frustumCulled, o.castShadow] = was; renderer.shadowMap.autoUpdate = shadows; renderer.setRenderTarget(into); }
-        yield 'upload';
+        yield globalThis.hakoniwaTrace ? 'upload ' + o.name : 'upload';
       }
     } finally { target.dispose(); }
     const p = player.position, prime = next.ground?.userData.update?.prime; if (prime) { yield* prime({ x: p.x + shift[0], z: p.z + shift[1] }); for (const l of next.ground.userData.levels) { renderer.initTexture(l.texture); yield 'near texture'; } }
