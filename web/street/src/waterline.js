@@ -18,9 +18,11 @@ export function refine(coarse, count, n) {
     out[r * n + c] = q.some(w => w == null) ? NaN : q[0] * (1 - a) * (1 - b) + q[1] * a * (1 - b) + q[2] * (1 - a) * b + q[3] * a * b; } return out;
 }
 
+const BELOW = 3;                                                          // metres: no shore of the open sea lies this far under it
 /**
  * Lays still water level. `level` comes from the ground beside it, which is right for a brook but gave the sea the shape of its shore. Each stretch of water that
  * hangs together and does not fall takes one height: that of the survey over open water; the sea never more than half a metre below zero, where a survey has its bed.
+ * Unless its whole shore lies far below that: the Caspian is mapped as a sea and stands 28 m below the others, and its level is that of its shore.
  */
 export function* stillWater(scene, { n, step, half, wetV, din, level, survey, orig }) {
   if (!wetV.some(Boolean)) return; const zero = scene.terrain?.minElevation ?? 0, salt = new Grid(scene.size, step); for (const w of scene.water) if (w.kind === 'ocean') fillPolygon(salt, w.rings, 1);
@@ -29,7 +31,8 @@ export function* stillWater(scene, { n, step, half, wetV, din, level, survey, or
     for (let q = 0; q < body.length; q++) { if (q % 4000 === 3999) yield 'water bodies'; const i = body[q], c = i % n, r = (i - c) / n; if (salt.at(c * step - half, r * step - half)) sea++; for (const [ok, j] of [[c > 0, i - 1], [c < n - 1, i + 1], [r > 0, i - n], [r < n - 1, i + n]]) { if (!ok) continue; if (!wetV[j]) shore.push(orig[j]); else if (!seen[j]) { seen[j] = 1; body.push(j); } } }
     if (sea && sea < 12) { if (sea * 2 > body.length) pockets.push(body); sea = 0; } yield 'water bodies'; const every = Math.ceil(body.length / 4000), open = survey ? body.filter((i, k) => k % every === 0 && din[i] >= 4 && !Number.isNaN(survey[i])).map(i => survey[i]) : []; sorted(open); sorted(shore);
     if (!open.length && !sea) continue; if (!sea && mid(open, 0.92) - mid(open, 0.08) > 0.7) continue;                                       // a river that falls within the square follows its bed, as before
-    let h = open.length ? mid(open, 0.5) : -zero; if (sea) h = Math.max(-0.5 - zero, Math.min(1.5 - zero, h)); else if (shore.length) h = Math.min(h, Math.max(mid(shore, 0.12), h - 2)); for (const i of body) level[i] = h; if (sea) { pockets.push(body); if (sea > widest) { widest = sea; tide = h; } } }
+    let h = open.length ? mid(open, 0.5) : -zero; const inland = sea && shore.length && mid(shore, 0.5) < -0.5 - zero - BELOW;
+    if (inland) { const low = mid(shore, 0.12); h = open.length ? Math.max(low - 2, Math.min(low, h)) : low; } else if (sea) h = Math.max(-0.5 - zero, Math.min(1.5 - zero, h)); else if (shore.length) h = Math.min(h, Math.max(mid(shore, 0.12), h - 2)); for (const i of body) level[i] = h; if (sea) { pockets.push(body); if (sea > widest) { widest = sea; tide = h; } } }
   if (widest) for (const body of pockets) if (body.length < widest / 10) for (const i of body) level[i] = tide;                                                              // (a corner of the harbour that a quay cuts off is still the harbour)
 }
 
