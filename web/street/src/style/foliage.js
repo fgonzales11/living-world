@@ -52,7 +52,7 @@ export function treeLod() {
   /** A kind of tree: its three shapes and what they are drawn with, and where it stands in the square. */
   const kind = (name, parts, items) => { kinds.push({ name, parts, row: kinds.length }); for (const t of items) rows.push([t.x, t.y, t.z, t.rot || 0, t.sx, t.sy, kinds.length - 1 + 0.5, t.color ? (t.color.r + t.color.g + t.color.b) / 3 : 1]); };
 
-  let halfSide = 0, nearest = [], hidden = [], hiddenWas = [], ground = null, guestFrom = 0, filled = null, mesh = null, blobs = null, carpet = null, far = null, inside = 0, baked = 0, atlas = null, stage = null;
+  let guests = 0, halfSide = 0, nearest = [], hidden = [], hiddenWas = [], ground = null, guestFrom = 0, filled = null, mesh = null, blobs = null, carpet = null, far = null, inside = 0, baked = 0, atlas = null, stage = null;
   const group = new THREE.Group(); group.name = 'Trees far';
 
   /** Stands the trees beyond the square and makes the far picture of every tree. A generator: it yields often. */
@@ -203,9 +203,9 @@ export function treeLod() {
     let n = 0; for (const list of at.values()) for (const [x, z, i, r, met] of list) { if (met || n >= GUESTS) continue; const j = inside + n++;
       P[j * 4] = x; P[j * 4 + 1] = ground(x, z); P[j * 4 + 2] = z; P[j * 4 + 3] = from.pos[i * 4 + 3]; D[j * 4] = from.dim[i * 4]; D[j * 4 + 1] = from.dim[i * 4 + 1]; D[j * 4 + 2] = r + 0.75; D[j * 4 + 3] = from.dim[i * 4 + 3]; }
     for (let j = inside + n; j < first; j++) D[j * 4] = 0;
-    mesh.geometry.attributes.aPos.needsUpdate = mesh.geometry.attributes.aDim.needsUpdate = true; guestFrom = performance.now(); return n;
+    mesh.geometry.attributes.aPos.needsUpdate = mesh.geometry.attributes.aDim.needsUpdate = true; guestFrom = performance.now(); return guests = n;
   }
-  const api = { fade, split, pool, kind, beyond, bake, update, adopt, group, absent: null, get count() { return far ? far.length : 0; }, get nearest() { return nearest; }, get ready() { return !mesh || baked >= kinds.length; },
+  const api = { fade, split, pool, kind, beyond, bake, update, adopt, group, absent: null, get count() { return far ? far.length : 0; }, get nearest() { return nearest; }, get guests() { return guests; }, get gone() { return hidden.length; }, get ready() { return !mesh || baked >= kinds.length; },
     rowsOf: () => mesh ? { pos: mesh.geometry.attributes.aPos.array, dim: mesh.geometry.attributes.aDim.array, n: inside, names: kinds.map(k => k.name), half: halfSide, here: halfSide } : null };
   return api;
 }
