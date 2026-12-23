@@ -20,6 +20,8 @@ import { C } from './surface.js';
 import { t } from './i18n.js';
 import { createPostPipeline, stabiliseSunShadow } from './style/post-pipeline.js';
 import { turnDepth } from './style/depth.js';
+import { whoMoves } from './style/over-time.js';
+import { KINDS } from './vehicle-kinds.js';
 import { holdWall } from './style/street-glass.js';
 import { createSkyDome, advanceWind } from './style/sky.js';
 import { createPuffs, leafMark } from './life.js';
@@ -72,7 +74,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     const on = finishMode !== 'plain';
     const post = on || code;                                                                // (the 'code' style is itself a pass: it stays when the rest is switched off)
     renderer.toneMapping = post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;       // with post-processing on, tone mapping happens inside it
-    pipeline.configure({ post, ao: on, bloom: on, msaa: on ? quality.msaa : 0, edges: on && quality.edges });
+    pipeline.configure({ post, ao: on, bloom: on, msaa: on ? quality.msaa : 0, overTime: on && quality.overTime });
     leafMark.value = post ? 0.2 : 1;
   };
   const resize = () => { const w = view.clientWidth || 1, h = view.clientHeight || 1; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false); pipeline.resize(); };
@@ -252,7 +254,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     scene3.add(world.city, world.environment);
     scene3.fog = world.fog;
     renderer.toneMappingExposure = world.exposure;
-    dressWorld();
+    dressWorld(); pipeline.forget();
     lantern.intensity = world.look === 'night' ? (world.lightField ? .65 : 7) : 0;                      // at night, light the surroundings of the character softly
     const at = stay && surface().nearestFree(stay.x, stay.z, policy, 12);
     if (at) {                                                            // if only time, weather or season changed, keep the same place and heading and change only the scenery
@@ -278,7 +280,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     if (backdropOn != null) world.setBackdrop?.(backdropOn); world.setQuality?.(); dressWorld(true);
     lantern.intensity = world.look === 'night' ? (world.lightField ? .65 : 7) : 0;
     for (const p of [player.position, was, camera.position, controls.target]) p.add(by);
-    life.enter(world, [sx, sz, rise]); if (code) pipeline.shiftCode?.(by);
+    life.enter(world, [sx, sz, rise]); if (code) pipeline.shiftCode?.(by); pipeline.shift(by);
     if (mount) { const b = mount.group.position; b.add(by); if (!riding) { parkedAt = null; if (b.y > -400 && Math.max(Math.abs(b.x), Math.abs(b.z)) < surface().half - 1 && surface().canWalk(b.x, b.z, null, policy)) park(b.x, b.z, mount.group.rotation.y); else b.y = -500; } }   // out of the new square: F brings it
     if (rig.state) { rig.state.x += sx; rig.state.z += sz; rig.state.y += rise; rig.state.cameraY += rise; }
     spawn = [player.position.x, player.position.z]; world.fog.density = world.fogDensity * (following ? 1 : 0.3); controls.update();
@@ -826,7 +828,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       if (!model && dt > 0) { const went = Math.hypot(player.position.x - was.x, player.position.z - was.z) / dt; walker.update(dt, went < 25 ? went : 0, !grounded, seat, ride.steer, Object.assign(pose, SEATS[kind], { x: mount?.seatX || 0, y: SEATS[kind].y + (mount?.lift || 0), chest: SEATS[kind].chest - (mount?.rock || 0) * 0.7 })); } was.copy(player.position);
       avatar.position.y = model && riding ? { motorcycle: 0, car: -0.35, horse: 0.62 }[kind] : 0;                                // (a character of one's own has no sitting pose: it stands in the car and on the horse)
       mixer?.update(dt);
-      Object.assign(me, player.position, { heading, lamps: riding && !code && kind !== 'horse', pitch: ride.pitch || 0, v: riding ? ride.v : 0, half: riding ? { motorcycle: 0.4, car: 0.85, horse: 0.4 }[kind] : 0.3, long: riding ? { motorcycle: 1, car: 1.9, horse: 1.3 }[kind] : 0.3 }); life.update(dt, me, camera);
+      Object.assign(me, player.position, { heading, lamps: riding && !code && kind !== 'horse', pitch: ride.pitch || 0, v: riding ? ride.v : 0, half: riding ? { motorcycle: 0.4, car: 0.85, horse: 0.4 }[kind] : 0.3, long: riding ? { motorcycle: 1, car: 1.9, horse: 1.3 }[kind] : 0.3 }); life.update(dt, me, camera); pipeline.movers = whoMoves(avatar, me, life.sim.cars, life.sim.people, KINDS);
       puffs.userData.update(dt);
       if (following && spawn) {
         const r = rig.update({ x: player.position.x, y: player.position.y, z: player.position.z, heading }, dt, { grounded });
@@ -883,7 +885,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       pipeline.setShafts(sunPoint.x * 0.5 + 0.5, sunPoint.y * 0.5 + 0.5, ahead && world.look === 'sunny' && c.weather !== 'cloudy' ? low * 0.85 * Math.min(1, (1.6 - Math.max(Math.abs(sunPoint.x), Math.abs(sunPoint.y))) / 0.5) : 0, world.sun.color);
     }
     if (world) { reflectStreet(); renderMirror(); if(world.ground?.wetReflection) renderMirror(true); }
-    pipeline.render(scene3, camera);
+    pipeline.render(scene3, camera, now);
     // Sample live frames only. Ignore scene warmup, tab switches, fixed-step
     // capture and recording. The player can still lock full quality explicitly.
     if (world && filmClock == null && auto.on && !recording && !auto.done &&
