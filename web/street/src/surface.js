@@ -7,6 +7,7 @@ import { distanceSteps, refine, stillWater, pierCells, pierLevels, keepDry, spli
 import { findRaised, metres, raise } from './elevated.js';
 import { shareClimb } from './climb.js';
 import { underDecks } from './underdeck.js';
+import { ledges } from './ledges.js';
 import { findFlights, planFlights } from './flights.js';
 import { footing } from './footing.js';
 import { gradeTracks } from './trackbed.js';
@@ -26,10 +27,10 @@ const walkTable = policy => v => v !== C.WATER && v !== C.BUILDING && (policy ==
 // very point where their middles cross: a few metres on, at the edge of the wider one, there was a step of up to two metres. Here the paving round every
 // meeting is relaxed together, fully in the middle and less and less outwards, so that the streets run into each other in one curve; the ground beside
 // takes the same change over the next few metres.
-export function* easeJunctions(heights, n, step, half, paved, joins) {
+export function* easeJunctions(heights, n, step, half, paved, joins, reach = 14) {
   if (!joins.length) return;
   const zone = new Float32Array(n * n), cells = [];
-  for (const [x, z, wide] of joins) { const full = wide + 5, R = full + 14, c0 = Math.max(1, Math.ceil((x - R + half) / step)), c1 = Math.min(n - 2, Math.floor((x + R + half) / step)), r0 = Math.max(1, Math.ceil((z - R + half) / step)), r1 = Math.min(n - 2, Math.floor((z + R + half) / step));
+  for (const [x, z, wide] of joins) { const full = wide + 5, R = full + reach, c0 = Math.max(1, Math.ceil((x - R + half) / step)), c1 = Math.min(n - 2, Math.floor((x + R + half) / step)), r0 = Math.max(1, Math.ceil((z - R + half) / step)), r1 = Math.min(n - 2, Math.floor((z + R + half) / step));
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const i = r * n + c; if (!paved[i]) continue; const d = Math.hypot(c * step - half - x, r * step - half - z); if (d >= R) continue;
       const t = d <= full ? 1 : 1 - (d - full) / (R - full), w = t * t * (3 - 2 * t); if (!zone[i]) cells.push(i); if (w > zone[i]) zone[i] = w; } }
   const before = new Float32Array(cells.length); cells.forEach((i, k) => { before[k] = heights[i]; });
@@ -272,6 +273,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
     for (let i = 0; i < orig.length; i++) if (sumW[i] > 0) orig[i] += (sumH[i] / sumW[i] - orig[i]) * maxW[i];
     for (let i = 0; i < n * n; i++) if (maxW[i] > 0.98) held[i] = 1;
     yield 'surface levelled'; yield* easeJunctions(orig, n, step, half, paved, joins);
+    for (let round = 0; round < 2; round++) yield* easeJunctions(orig, n, step, half, paved, (yield* ledges(scene.roads, at0, half)).map(q => [...q, -2]), 5);
     yield 'surface rim';
     // Level the plot under every building. A building is built on a levelled site, not on the raw hillside: on a slope its uphill side used to be buried
     // to the window sills. The ground under the footprint goes to one height (the middle height of its corners), and eases back to the hill over a few
