@@ -170,8 +170,8 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
         if (!lite) loadSeated().then(async list => {                        // those who sit in them come after, without holding the vehicles up; plain figures sit there meanwhile
           if (warm) { const g = new THREE.Group(); for (const body of list) for (const part of body[0].parts) { const i = new THREE.InstancedMesh(part.geometry, part.material, 1); i.setMatrixAt(0, B.identity()); g.add(i); } await warm(g).catch(() => {}); for (const i of g.children) i.dispose(); }
           people = list; }).catch(() => {}); }).catch(error => console.warn('The vehicles stay plain:', error?.message || error)); },
-    /** The cars that stand in a town (the list scatter.js made), each given a kind that fits its bay and a paint. */
-    park(items = []) { parked = items.map(c => { const h = Math.abs(Math.sin(c.x * 12.9898 + c.z * 78.233) * 43758.5453) % 1, kind = c.kind || kindFor(h, c.bay || 'sedan'), at = new THREE.Matrix4();
+    /** The cars that stand in a town (the list scatter.js made, and those along the kerb), each given a kind that fits its bay and a paint. */
+    park(items = []) { parked = items.map(c => { const h = c.tone ?? Math.abs(Math.sin(c.x * 12.9898 + c.z * 78.233) * 43758.5453) % 1,   /* (tone: the number of a car carried in from the last square, where its place had other numbers) */ kind = c.kind || kindFor(h, c.bay || 'sedan'), at = new THREE.Matrix4();
       q.setFromAxisAngle(up, c.rot || 0); if (c.up) q.premultiply(tilt.setFromUnitVectors(up, v.set(c.up[0], c.up[1], c.up[2]))); at.compose(p.set(c.x, c.y - 0.015, c.z), q, s.set(1, 1, 1));
       return { kind, at, paint: new THREE.Color(paintFor(kind, (h * 97) % 1)), o: { lod: null, steer: ((h * 31) % 1 - 0.5) * 0.5 * ((h * 7) % 1 < 0.3 ? 1 : 0), head: 0, brake: 0.05 } }; }); },
     begin(camera) { if (warming) { camera.getWorldDirection(v); warming.g.position.copy(camera.position).addScaledVector(v, 2); if (--warming.frames < 0) { group.remove(warming.g); for (const i of warming.g.children) i.dispose(); warming.done(); warming = null; } }

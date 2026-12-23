@@ -21,7 +21,7 @@ r.render(scene, cam); r.render(scene, cam); window.done = { tris: r.info.render.
 </script>`;
 const srv = http.createServer((q, r) => { const u = decodeURIComponent(q.url.split('?')[0]); if (u === '/') { r.writeHead(200, { 'Content-Type': 'text/html' }); return r.end(page); } const p = path.join(root, u); if (!fs.existsSync(p) || (fail && u.endsWith('/' + fail + '.glb'))) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': T[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(r); }).listen(0);
 await new Promise(r => srv.on('listening', r));
-const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }); const pg = await b.newPage({ viewport: { width: +w, height: +h } });
+const b = await chromium.launch({ executablePath: process.env.CHROMIUM || (fs.existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined), args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }); const pg = await b.newPage({ viewport: { width: +w, height: +h } });
 pg.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|swiftshader/i.test(m.text())) console.log(m.type(), m.text().slice(0, 900)); }); pg.on('pageerror', e => console.log('PAGEERR', e.message));
 await pg.goto(`http://localhost:${srv.address().port}/`); await pg.waitForFunction(() => window.done, null, { timeout: 90000 }); console.log(JSON.stringify(await pg.evaluate(() => window.done)));
 fs.writeFileSync(out, Buffer.from((await pg.evaluate(() => document.querySelector('canvas').toDataURL('image/png'))).split(',')[1], 'base64')); await b.close(); srv.close();

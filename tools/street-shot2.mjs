@@ -7,7 +7,7 @@ const [,, dir, out, query, js='', steps='6', w='1280', h='720'] = process.argv, 
 const T={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.woff2':'font/woff2','.webp':'image/webp','.jpg':'image/jpeg','.png':'image/png','.glb':'model/gltf-binary','.hdr':'application/octet-stream'};
 const srv=http.createServer((q,r)=>{const p=path.join(dir,decodeURIComponent(q.url.split('?')[0]));if(!fs.existsSync(p)||fs.statSync(p).isDirectory()){console.log('MISSING',q.url);r.writeHead(404);return r.end();}r.writeHead(200,{'Content-Type':T[path.extname(p)]||'application/octet-stream'});fs.createReadStream(p).pipe(r);}).listen(0);
 await new Promise(r=>srv.on('listening',r)); const port=srv.address().port;
-const b=await chromium.launch({executablePath:'/opt/pw-browsers/chromium',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist',...(E.GC?['--js-flags=--expose-gc']:[])]});
+const b=await chromium.launch({executablePath:process.env.CHROMIUM||(fs.existsSync('/opt/pw-browsers/chromium')?'/opt/pw-browsers/chromium':undefined),args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist',...(E.GC?['--js-flags=--expose-gc']:[])]});
 const pg=await b.newPage(E.PHONE?{...devices['Pixel 7'],viewport:{width:+w,height:+h}}:{viewport:{width:+w,height:+h}});
 pg.on('console',m=>{if(['error','warning'].includes(m.type())&&!/GPU stall|swiftshader/i.test(m.text()))console.log(m.type(),m.text().slice(0,600));});pg.on('pageerror',e=>console.log('PAGEERR',e.message,e.stack?.slice(0,400)));
 pg.on('response',r=>{if(r.status()>=400)console.log('STATUS',r.status(),r.url());});pg.on('requestfailed',r=>console.log('FAILED',r.url().slice(0,200),r.failure()?.errorText));
