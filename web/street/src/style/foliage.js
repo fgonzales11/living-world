@@ -6,6 +6,7 @@
 //  Beyond the square stand the trees of the map's own parks, woods and single trees (style/far-green.js), in the places the next square will have them.
 // Everything reads `quality` as it is drawn: the reach is changed while one walks, nothing is built again.
 import * as THREE from 'three';
+import { live } from '../steps.js';
 import { quality } from './quality.js';
 import { farPlan } from './far-green.js';
 import { chances, hash2 } from '../geo.js';
@@ -206,8 +207,9 @@ export function treeLod() {
     for (let j = inside + n; j < first; j++) D[j * 4] = 0;
     mesh.geometry.attributes.aPos.needsUpdate = mesh.geometry.attributes.aDim.needsUpdate = true; guestFrom = performance.now(); return guests = n;
   }
-  const api = { fade, split, pool, kind, beyond, bake, update, adopt, group, absent: null, get count() { return far ? far.length : 0; }, get nearest() { return nearest; }, get guests() { return guests; }, get gone() { return hidden.length; }, get ready() { return !mesh || baked >= kinds.length; },
+  const api = { fade, split, pool, kind, beyond, bake, update, adopt, group, absent: null,
     rowsOf: () => mesh ? { pos: mesh.geometry.attributes.aPos.array, dim: mesh.geometry.attributes.aDim.array, n: inside, names: kinds.map(k => k.name), half: halfSide, here: halfSide } : null };
+  live(api, { count: () => far ? far.length : 0, nearest: () => nearest, guests: () => guests, gone: () => hidden.length, ready: () => !mesh || baked >= kinds.length });   // (read afresh, and not kept by the shape: steps.js)
   return api;
 }
 

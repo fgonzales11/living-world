@@ -14,3 +14,14 @@ export function* flatNormals(pos) {
   }
   return out;
 }
+
+// A property that is worked out when it is read (`get count() { … }` in an object literal) is kept by V8 in the shape that all objects from that literal share,
+// and with it everything the FIRST object's function can see: the first town's ground, scene and trees stayed in memory for good. live() gives the shape one
+// function per name, shared by every object, which asks the object's own `reads`.
+const READ = new Map();
+/** Adds to `object` the properties of `reads` ({ name: () => value }), each read afresh. Returns the object. */
+export function live(object, reads) {
+  Object.defineProperty(object, 'reads', { value: reads, writable: true, configurable: true });
+  for (const name of Object.keys(reads)) { if (!READ.has(name)) READ.set(name, { get() { return this.reads[name](); }, enumerable: true, configurable: true }); Object.defineProperty(object, name, READ.get(name)); }
+  return object;
+}

@@ -1,7 +1,7 @@
 // Decides the surface classes, the carving of the terrain, the bridges and the walkable places from a scene spec.
 // Both the look (world.js) and collision (play.js) use this, so they cannot disagree.
 // Depends on neither the DOM nor three.js.
-import { finish } from './steps.js';
+import { finish, live } from './steps.js';
 import { Grid, fillPolygon, strokeLine, walkPolyline, polylineLength, pointInPolygon, distToPolyline } from './geo.js';
 import { distanceSteps, refine, stillWater, pierCells, pierLevels, keepDry, splitShore } from './waterline.js';
 import { findRaised, metres, raise } from './elevated.js';
@@ -612,7 +612,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
       count: 0,
       // as(type): what the shapes added next are (a tree, a pole, a guard rail…). It stays until changed. For the export that simulations read.
       as(type) { tagNow = type || 'other'; return api; },
-      get tag() { return tagNow; }, byId(id) { return items[id] || null; },   /* every solid keeps one number for good (the order it was put down in); the export and world.interventions use it */
+      byId(id) { return items[id] || null; },   /* every solid keeps one number for good (the order it was put down in); the export and world.interventions use it */
       // Everything that blocks the way, as the shapes themselves (for a program outside: more exact than probing point by point). A circle is a
       // post, a trunk, a pole; a segment is a wall, a rail, a fence, with r the half thickness. `top` is the height (y) of its top: above it one is clear.
       list() { return items.filter(s => !s.off).map(s => s.ax === s.bx && s.az === s.bz ? { id: s.id, kind: 'circle', x: s.ax, z: s.az, r: s.r, top: s.top, type: s.type, base: s.base, ...(s.intervention ? { intervention: s.intervention } : {}) } : { id: s.id, kind: 'segment', ax: s.ax, az: s.az, bx: s.bx, bz: s.bz, r: s.r, top: s.top, type: s.type, base: s.base, ...(s.intervention ? { intervention: s.intervention } : {}) }); },
@@ -637,7 +637,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
       },
       movers: [],
     };
-    return api;
+    return live(api, { tag: () => tagNow });                               // (read afresh, and not kept by the shape: steps.js)
   })();
   const block = new Grid(size, cell);                                   // walls and hedges (written later by scatter.js). They can be jumped
   const canWalk = (x, z, y, policy = 'free') => {

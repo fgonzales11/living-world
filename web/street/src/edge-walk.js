@@ -1,3 +1,4 @@
+import {live} from './steps.js';
 // Player-only extension. The simulation grid and exports retain their exact extent.
 // Height comes from the same triangles as the visible apron, including its diagonals.
 /** The same between the frames of a town on screen: it says 'edge walk' every few thousand faces (world.js). */
@@ -98,7 +99,7 @@ export function* edgeWalkSteps(core,edge,pos,indices,wet,period,items){
     if(extent(x,z)>=h){const v=floor(x,z);if(Number.isFinite(v))return v;}
     return core.heightAt(x,z);
   };
-  return {...core,half:limit,prepare,canWalk,heightAt,
+  return live({...core,half:limit,prepare,canWalk,heightAt,
     groundAt:(x,z,y)=>extent(x,z)<h?core.groundAt(x,z,y):heightAt(x,z),
     classAt(x,z){
       if(extent(x,z)<h)return core.classAt(x,z);
@@ -107,8 +108,7 @@ export function* edgeWalkSteps(core,edge,pos,indices,wet,period,items){
     },
     deck:{at:(x,z)=>extent(x,z)<h&&core.deck.at(x,z)},
     wet:{at:(x,z)=>extent(x,z)<h&&core.wet.at(x,z)},
-    roomy:(x,z,policy)=>extent(x,z)>=h-1||core.roomy(x,z,policy),
-    get activeCells(){return active.size;}
-  };
+    roomy:(x,z,policy)=>extent(x,z)>=h-1||core.roomy(x,z,policy)
+  },{activeCells:()=>active.size});
 }
 export const edgeWalk=(...a)=>{const job=edgeWalkSteps(...a);let r;do r=job.next();while(!r.done);return r.value;};

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {live} from './steps.js';
 import {rng} from './geo.js';
 
 // One sheet for 128 interiors. UVs start at the shop threshold.
@@ -72,5 +73,5 @@ export function shopFloors(){
     m.name='shopFloor|'+page;
     return m;
   }
-  return {room,material,get count(){return count}};
+  return live({room,material},{count:()=>count});
 }
