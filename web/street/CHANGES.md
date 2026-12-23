@@ -19,4 +19,12 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
 - **Roads meet smoothly on hills.** `src/surface.js`: a road may be as steep as the land it lies on, and `easeJunctions` brings the paving round every meeting into one surface.
 - **Trains and streetcars glide.** `src/rails.js`: a car is placed between the track's one-metre points, not at the nearest one, and rides over short ledges in the street as on springs.
 - **Suspension and cable-stayed bridges.** `src/hung-bridges.js` (new): towers and cables that come with the map (`raw.hung`), stood on the town's own deck. Used in `spec` and `world`.
+- **Levels of realism.** `src/style/quality.js` (new) in place of `style/frame-budget.js` and of "Run lighter": four levels, a separate reach for vegetation, and a step down when it is slow.
+- **People, vehicles and animals of real shape.** `src/people.js`, `vehicles.js`, `vehicle-kinds.js`, `animals.js`, `creatures.js`, `animal-models.js`, `gaits.js`, `horse.js` and `bike.js`
+  (new), with files in `models/` made by `tools/` from the sources in `ASSETS.md`. Each has levels of detail and is drawn many at a time.
+- **Vegetation near and far.** `style/grass.js`, `land.js`, `shrubs.js` (new); trees by kind with leaves near, and their own pictures far away, out to 1.5 km.
+- **The land goes on outside the square.** `src/beyond.js`, `style/around.js` (new): real ground, water and mapped buildings round about, from `raw.outside` and `raw.around`.
+- **No blinking.** Depth runs from 1 near to 0 far in floating point (`style/depth.js`, new), walls that share a plane are drawn over one another in a set order, and small details fade with distance.
+- **Water** has swell, foam, a shore, a visible bed and reflections by level (`style/water.js`).
+- **Heights.** `surface.js`, `approach.js`, and `elevated.js`, `waterline.js`, `quays.js`, `footing.js`, `standing.js` (new): roads, bridges and their ramps are fitted together; the sea is one level; a building the map puts in the water stands on a deck or is left out.
 - **three.js 0.187.** The paint shader's `vColor` is a `vec4`, and shadows use `PCFShadowMap`.

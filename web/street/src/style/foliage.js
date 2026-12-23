@@ -21,7 +21,7 @@ export function greenBeyond(scene) { if (!scene || typeof scene !== 'object') re
 
 /** One for a town's trees. scatter.js hands it every kind of tree as it is made; world.js then calls beyond() and, each frame, update() and bake(). */
 export function treeLod() {
-  const U = { eye: { value: new THREE.Vector3() }, reach: { value: new THREE.Vector4(160, 24, 1500, 120) }, mid: { value: new THREE.Vector2(64, 10) } }, cells = [], kinds = [], rows = [];
+  const U = { eye: { value: new THREE.Vector3() }, reach: { value: new THREE.Vector4(160, 24, 1500, 120) }, mid: { value: new THREE.Vector2(64, 10) }, guest: { value: 1 } }, cells = [], pools = [], kinds = [], rows = [], GUESTS = quality.lite ? 0 : 2500;
   /** Lets a material of the plants thin out to nothing with distance. how: undefined, to the end of what is drawn leaf by leaf; 'near', to the end of the whole
    *  tree (two fifths of that); 'mid', the reduced tree, from there to the leaves' end; 'whole', to the end of what is drawn at all (the shade on the ground). */
   const fade = (material, how = '') => {
@@ -45,16 +45,24 @@ export function treeLod() {
     return [...by.entries()].map(([id, list]) => { const [i, j] = id.split(',').map(Number), mesh = instanced(geometry, material, list, name);
       mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 1.2; mesh.frustumCulled = true; cells.push({ mesh, x: (i + 0.5) * CELL, z: (j + 0.5) * CELL, band }); return mesh; });
   };
+  /** All of one shape in one draw call: each time the eye has gone a few steps, those within the band of distance are put at the front of the list and only they are drawn. */
+  const pool = (geometry, material, items, name, band = '') => {
+    const mesh = instanced(geometry, material, items, name), src = mesh.instanceMatrix.array.slice(), col = mesh.instanceColor ? mesh.instanceColor.array.slice() : null;
+    mesh.frustumCulled = false; mesh.count = 0; mesh.visible = false; pools.push({ mesh, src, col, n: items.length, band }); return mesh;
+  };
   /** A kind of tree: its three shapes and what they are drawn with, and where it stands in the square. */
   const kind = (name, parts, items) => { kinds.push({ name, parts, row: kinds.length }); for (const t of items) rows.push([t.x, t.y, t.z, t.rot || 0, t.sx, t.sy, kinds.length - 1 + 0.5, t.color ? (t.color.r + t.color.g + t.color.b) / 3 : 1]); };
 
-  let nearest = [], mesh = null, blobs = null, carpet = null, far = null, inside = 0, baked = 0, atlas = null, stage = null;
+  let guests = 0, halfSide = 0, nearest = [], hidden = [], hiddenWas = [], ground = null, guestFrom = 0, filled = null, mesh = null, blobs = null, carpet = null, far = null, inside = 0, baked = 0, atlas = null, stage = null;
   const group = new THREE.Group(); group.name = 'Trees far';
 
   /** Stands the trees beyond the square and makes the far picture of every tree. A generator: it yields often. */
   function* beyond(scene, preset, surface, spec) {
-    inside = rows.length; const half = scene.size / 2, plan = greenBeyond(scene), out = [], index = {}; for (const k of kinds) (index[k.name.replace(/ \d$/, '')] ||= []).push(k.row);   // (a kind grown as several individuals has a row for each: style/tree-model.js)
-    const edge = v => Math.max(-half + 1, Math.min(half - 1, v)), ground = (x, z) => (surface.beyondHeight ? surface.beyondHeight(x, z) : surface.heightAt(edge(x), edge(z))) - 0.04;
+    const half = halfSide = scene.size / 2, plan = greenBeyond(scene), out = [], index = {};
+    // kinds the land beyond has and the square has not: grown now, so that a wood past the edge is not left out for want of a spruce within it
+    if (plan && api.absent) { const want = new Set([...Object.values(spec.mix || {}).flat(), ...plan.trees.map(t => t[2])]); for (const name of want) if (name && spec.species[name] && !kinds.some(k => k.name.replace(/ \d$/, '') === name)) yield* api.absent(name); }
+    inside = rows.length; for (const k of kinds) (index[k.name.replace(/ \d$/, '')] ||= []).push(k.row);   // (a kind grown as several individuals has a row for each: style/tree-model.js)
+    const edge = v => Math.max(-half + 1, Math.min(half - 1, v)); ground = (x, z) => (surface.beyondHeight ? surface.beyondHeight(x, z) : surface.heightAt(edge(x), edge(z))) - 0.04;
     if (plan && kinds.length) {
       const origin = scene.origin || [0, 0], here = chances(origin, 5), cell = 3, names = { 1: 'grass', 2: 'wood', 3: 'cemetery' }, most = quality.lite ? 5000 : 70000;
       const put = (name, x, z, size, d) => { const s = spec.species[name]; if (!s || index[name] == null) return; const random = here(x, z), h = (s.height[0] + random() * (s.height[1] - s.height[0])) * size, tone = 0.86 + random() * 0.24, wide = h * (0.9 + random() * 0.25);
@@ -82,9 +90,9 @@ export function treeLod() {
     }
     yield 'trees beyond'; const list = out.filter(Boolean).sort((p, q) => p[8] - q[8]); far = Float32Array.from(list, t => t[8]);
     nearest = list.slice(0, 300).map(t => ({ x: t[0], z: t[2], height: t[5], kind: kinds[Math.floor(t[6])]?.name.replace(/ \d$/, '') }));   // (for checking against the next square)
-    const total = inside + list.length; if (!total || !kinds.length) return group;
+    const total = inside + GUESTS + list.length; if (!(inside + list.length) || !kinds.length) return group;
     const pos = new Float32Array(total * 4), dim = new Float32Array(total * 4);
-    rows.forEach((t, i) => { pos.set(t.slice(0, 4), i * 4); dim.set(t.slice(4, 8), i * 4); }); list.forEach((t, i) => { pos.set(t.slice(0, 4), (inside + i) * 4); dim.set(t.slice(4, 8), (inside + i) * 4); });
+    rows.forEach((t, i) => { pos.set(t.slice(0, 4), i * 4); dim.set(t.slice(4, 8), i * 4); }); list.forEach((t, i) => { pos.set(t.slice(0, 4), (inside + GUESTS + i) * 4); dim.set(t.slice(4, 8), (inside + GUESTS + i) * 4); });   // (between the two, room for the next square's own trees: adopt)
     rows.length = 0; yield 'trees beyond';
     const aPos = new THREE.InstancedBufferAttribute(pos, 4), aDim = new THREE.InstancedBufferAttribute(dim, 4), quad = new THREE.PlaneGeometry(1, 1);
     const shape = g => { const out2 = new THREE.InstancedBufferGeometry(); out2.index = g.index; out2.setAttribute('position', g.attributes.position); out2.setAttribute('normal', g.attributes.normal); out2.setAttribute('uv', g.attributes.uv); out2.setAttribute('aPos', aPos); out2.setAttribute('aDim', aDim); out2.instanceCount = 0; return out2; };
@@ -94,11 +102,11 @@ export function treeLod() {
     const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     material.userData.detail = { dispose() { atlas?.colour.dispose(); atlas?.normal.dispose(); stage?.material.dispose(); } };                 // (disposeSteps in world.js frees what a material names so)
     material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uLifeTime: lifeTime, uLeafMark: leafMark, uDrift: drift, uAtlas: { value: atlas.colour.texture }, uAtlasN: { value: atlas.normal.texture }, uCell: { value: new THREE.Vector2(1 / COLS, 1 / (kinds.length * TILTS.length)) } });
-      shader.vertexShader = `attribute vec4 aPos; attribute vec4 aDim; uniform vec3 uLodEye; uniform vec4 uLodReach; uniform float uLifeTime;
+      Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uGuest: U.guest, uLifeTime: lifeTime, uLeafMark: leafMark, uDrift: drift, uAtlas: { value: atlas.colour.texture }, uAtlasN: { value: atlas.normal.texture }, uCell: { value: new THREE.Vector2(1 / COLS, 1 / (kinds.length * TILTS.length)) } });
+      shader.vertexShader = `attribute vec4 aPos; attribute vec4 aDim; uniform vec3 uLodEye; uniform vec4 uLodReach; uniform float uLifeTime; uniform float uGuest;
         varying vec2 vQuad; varying vec4 vView; varying vec4 vFade; varying vec2 vTurn; varying vec3 vRight; varying vec3 vUpB; varying vec3 vDir;\n` + shader.vertexShader
         .replace('#include <begin_vertex>', `
-          float lone = step(0.25, fract(aDim.z)), away = distance(aPos.xyz, uLodEye);
+          float guest = step(0.6, fract(aDim.z)), lone = step(0.25, fract(aDim.z)) * (1.0 - guest), away = distance(aPos.xyz, uLodEye);
           vec3 ctr = aPos.xyz + vec3(0.0, ${CENTRE} * aDim.y, 0.0), toEye = uLodEye - ctr;
           float tilt = clamp(asin(clamp(toEye.y / max(length(toEye), 0.001), -1.0, 1.0)), 0.0, 1.25);
           vec2 flat2 = normalize(toEye.xz + vec2(1e-4, 0.0));
@@ -108,7 +116,7 @@ export function treeLod() {
           transformed.xz += vec2(sin(uLifeTime * 1.25 + aPos.x * 0.31 + aPos.z * 0.27), cos(uLifeTime * 1.05 + aPos.x * 0.4)) * max(0.0, position.y + 0.28) * gust * 0.034 * aDim.y;
           float cr = cos(aPos.w), sr = sin(aPos.w), az = fract(atan(dir.x * cr - dir.z * sr, dir.x * sr + dir.z * cr) / 6.2831853) * ${COLS}.0;
           vView = vec4(floor(az), mod(floor(az) + 1.0, ${COLS}.0), fract(az), floor(aDim.z) * ${TILTS.length}.0);
-          vFade = vec4(lone * (1.0 - smoothstep(uLodReach.x - uLodReach.y, uLodReach.x, away)), 1.0 - smoothstep(uLodReach.z - uLodReach.w, uLodReach.z, away), aDim.w, clamp((tilt - ${TILTS[0]}) / ${TILTS[1] - TILTS[0]}, 0.0, 1.0));
+          vFade = vec4(lone * (1.0 - smoothstep(uLodReach.x - uLodReach.y, uLodReach.x, away)), (1.0 - smoothstep(uLodReach.z - uLodReach.w, uLodReach.z, away)) * mix(1.0, uGuest, guest), aDim.w, clamp((tilt - ${TILTS[0]}) / ${TILTS[1] - TILTS[0]}, 0.0, 1.0));
           vQuad = position.xy + 0.5; vTurn = vec2(cr, sr); vRight = right; vUpB = upB; vDir = dir;`)
         .replace('#include <project_vertex>', '#include <project_vertex>\n  if (vFade.x >= 1.0 || vFade.y <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');
       shader.fragmentShader = `uniform sampler2D uAtlas; uniform sampler2D uAtlasN; uniform vec2 uCell, uDrift; uniform float uLeafMark;
@@ -175,9 +183,32 @@ export function treeLod() {
     U.eye.value.copy(eye); U.reach.value.set(leaves, Math.min(24, leaves * 0.3), trees, Math.max(10, trees * 0.12));
     const whole = leaves * 0.4, band = Math.min(10, whole * 0.3), slack = CELL * 0.71 + 2; U.mid.value.set(whole, band);
     for (const c of cells) { const d = Math.hypot(c.x - eye.x, c.z - eye.z); c.mesh.visible = c.band === 'near' ? d < whole + slack : d < leaves + slack && (c.band !== 'mid' || d > whole - band - slack); }
-    if (mesh && far) { let lo = 0, hi = far.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (far[mid] <= trees) lo = mid + 1; else hi = mid; } mesh.geometry.instanceCount = blobs.geometry.instanceCount = inside + lo; }
+    U.guest.value = Math.min(1, (performance.now() - guestFrom) / 2500);
+    if (!filled || Math.hypot(eye.x - filled.x, eye.z - filled.z) > 2.5 || filled.leaves !== leaves) { filled = { x: eye.x, z: eye.z, leaves };
+      for (const p of pools) { const lo = p.band === 'mid' ? Math.max(0, whole - band - 3.5) : 0, hi = (p.band === 'near' ? whole : leaves) + 3.5, a = p.mesh.instanceMatrix.array, c = p.col && p.mesh.instanceColor.array; let k = 0;
+        for (let i = 0; i < p.n; i++) { const dx = p.src[i * 16 + 12] - eye.x, dz = p.src[i * 16 + 14] - eye.z, d = dx * dx + dz * dz; if (d > hi * hi || d < lo * lo) continue;
+          for (let q = 0; q < 16; q++) a[k * 16 + q] = p.src[i * 16 + q]; if (c) { c[k * 3] = p.col[i * 3]; c[k * 3 + 1] = p.col[i * 3 + 1]; c[k * 3 + 2] = p.col[i * 3 + 2]; } k++; }
+        p.mesh.count = k; p.mesh.visible = k > 0; p.mesh.instanceMatrix.needsUpdate = true; if (c) p.mesh.instanceColor.needsUpdate = true; } }
+    if (mesh && far) { let lo = 0, hi = far.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (far[mid] <= trees) lo = mid + 1; else hi = mid; } mesh.geometry.instanceCount = blobs.geometry.instanceCount = inside + GUESTS + lo; }
   }
-  return { fade, split, kind, beyond, bake, update, group, get count() { return far ? far.length : 0; }, get nearest() { return nearest; }, get ready() { return !mesh || baked >= kinds.length; } };
+  /** What the next square holds, once it is built and before one walks into it: its own trees are shown here as their far pictures, in their own places, so that at the
+   *  step across nothing appears or moves. Where one of them stands on a tree guessed here, the guess stays; a guess that has no such tree goes. */
+  function adopt(next, shift) {
+    const from = next?.rowsOf?.(); if (!mesh || !from || !GUESTS || !ground) return;
+    const P = mesh.geometry.attributes.aPos.array, D = mesh.geometry.attributes.aDim.array, row = Object.fromEntries(kinds.map(k => [k.name, k.row])), first = inside + GUESTS, at = new Map(), key = (x, z) => Math.round(x / 2) + ',' + Math.round(z / 2);
+    for (let i = 0; i < hidden.length; i++) D[hidden[i] * 4] = hiddenWas[i]; hidden.length = hiddenWas.length = 0;
+    for (let i = 0; i < from.n; i++) { const x = from.pos[i * 4] - shift[0], z = from.pos[i * 4 + 2] - shift[1], r = row[from.names[Math.floor(from.dim[i * 4 + 2])]]; if (r == null || (Math.abs(x) < halfSide && Math.abs(z) < halfSide)) continue; const k = key(x, z); (at.get(k) || at.set(k, []).get(k)).push([x, z, i, r, false]); }
+    for (let j = first; j < first + far.length; j++) { const x = P[j * 4], z = P[j * 4 + 2]; if (Math.abs(x + shift[0]) >= from.half || Math.abs(z + shift[1]) >= from.half) continue;
+      let met = false; for (let a = -1; a <= 1 && !met; a++) for (let b = -1; b <= 1 && !met; b++) for (const g of at.get(key(x + a * 2, z + b * 2)) || []) if (!g[4] && Math.hypot(g[0] - x, g[1] - z) < 1.5) { g[4] = met = true; break; }
+      if (!met) { hidden.push(j); hiddenWas.push(D[j * 4]); D[j * 4] = 0; } }
+    let n = 0; for (const list of at.values()) for (const [x, z, i, r, met] of list) { if (met || n >= GUESTS) continue; const j = inside + n++;
+      P[j * 4] = x; P[j * 4 + 1] = ground(x, z); P[j * 4 + 2] = z; P[j * 4 + 3] = from.pos[i * 4 + 3]; D[j * 4] = from.dim[i * 4]; D[j * 4 + 1] = from.dim[i * 4 + 1]; D[j * 4 + 2] = r + 0.75; D[j * 4 + 3] = from.dim[i * 4 + 3]; }
+    for (let j = inside + n; j < first; j++) D[j * 4] = 0;
+    mesh.geometry.attributes.aPos.needsUpdate = mesh.geometry.attributes.aDim.needsUpdate = true; guestFrom = performance.now(); return guests = n;
+  }
+  const api = { fade, split, pool, kind, beyond, bake, update, adopt, group, absent: null, get count() { return far ? far.length : 0; }, get nearest() { return nearest; }, get guests() { return guests; }, get gone() { return hidden.length; }, get ready() { return !mesh || baked >= kinds.length; },
+    rowsOf: () => mesh ? { pos: mesh.geometry.attributes.aPos.array, dim: mesh.geometry.attributes.aDim.array, n: inside, names: kinds.map(k => k.name), half: halfSide, here: halfSide } : null };
+  return api;
 }
 
 /** The ground of the parks and woods beyond the square: the apron there is one plain tone, and trees on it stood on bare earth. */
@@ -195,16 +226,23 @@ function greenCarpet(plan, preset, half, ground, U) {
     const a = vertex(i, j), b = vertex(i + 1, j), c = vertex(i, j + 1), d = vertex(i + 1, j + 1); idx.push(a, c, b, b, c, d); }
   if (!idx.length) { map.dispose(); return null; }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-  const G = preset.ground || {}, material = new THREE.MeshLambertMaterial({ color: '#ffffff', transparent: true, depthWrite: false, map, alphaMap: ways });
+  const G = preset.ground || {}, material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, metalness: 0, transparent: true, depthWrite: false, map, alphaMap: ways });   // (as the square's own ground is: lit by the sky's picture too, or the two part ways at dusk)
   material.onBeforeCompile = shader => { Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uGrass: { value: new THREE.Color(G.grass || '#6f9a4f').lerp(new THREE.Color('#b9c8a6'), 0.5).multiplyScalar(0.8) }, uWood: { value: new THREE.Color(G.wood || G.grass || '#5d7f47').lerp(new THREE.Color('#b9c8a6'), 0.35).multiplyScalar(0.66) }, uSpan: { value: plan.extent }, uSea: { value: new THREE.Color(preset.water?.color || '#4a8fa6').multiplyScalar(0.8) } });
     shader.vertexShader = 'varying vec3 vLand;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLand = position;');
     shader.fragmentShader = 'uniform vec3 uLodEye; uniform vec4 uLodReach; uniform vec3 uGrass; uniform vec3 uWood; uniform vec3 uSea; uniform float uSpan; varying vec3 vLand;\n' + shader.fragmentShader.replace('#include <alphamap_fragment>', '').replace('#include <map_fragment>', `
       vec2 landAt = (vLand.xz + uSpan) / (2.0 * uSpan); vec4 land = texture2D(map, landAt);
-      float mow = sin(vLand.x * 0.021 + sin(vLand.z * 0.013) * 2.0) * sin(vLand.z * 0.017 + 1.3), way = smoothstep(0.25, 0.7, texture2D(alphaMap, landAt).r), wet = smoothstep(0.4, 0.6, land.b);   // broad lighter and darker reaches, so it is not one green
-      diffuseColor.rgb = mix(mix(uGrass, uWood, land.g) * (0.9 + 0.1 * mow), uSea, wet);
+      float mow = sin(vLand.x * 0.021 + sin(vLand.z * 0.013) * 2.0) * sin(vLand.z * 0.017 + 1.3), way = smoothstep(0.3, 0.6, texture2D(alphaMap, landAt).r), wet = smoothstep(0.4, 0.6, land.b);   // broad lighter and darker reaches, so it is not one green
+      vec3 lawn = mix(uGrass, uWood, land.g) * (0.9 + 0.1 * mow); float grey = dot(lawn, vec3(0.3, 0.6, 0.1));
+      lawn = mix(lawn, vec3(grey), 0.45) * mix(vec3(1.88, 2.07, 2.6), vec3(1.36, 1.34, 1.24), clamp(grey * 1.4, 0.0, 1.0));                                 // (measured against the square's own lawn from 250 m up: that is paler and greyer than its colour, for the texture laid on it)
+      diffuseColor.rgb = mix(lawn, uSea, wet);
       // soft where the park ends and where what is known ends; open over the roads and paths, which the land beneath shows
       float rim = 1.0 - smoothstep(0.84, 0.99, max(abs(vLand.x), abs(vLand.z)) / uSpan);
-      diffuseColor.a = max(wet, smoothstep(0.15, 0.85, land.r) * (1.0 - way)) * rim * (1.0 - smoothstep(uLodReach.z * 0.9, uLodReach.z * 1.15 + 60.0, distance(vLand.xz, uLodEye.xz)));`); };
+      diffuseColor.a = max(wet, smoothstep(0.15, 0.85, land.r) * (1.0 - way)) * rim * (1.0 - smoothstep(uLodReach.z * 0.9, uLodReach.z * 1.15 + 60.0, distance(vLand.xz, uLodEye.xz)));`).replace('#include <opaque_fragment>', `
+      #if NUM_DIR_LIGHTS > 0
+        // with the sun low the square's lawn is lit by its lamps and the sky more than by the sun; measured at dusk, as the tone above was by day
+        { float low = 1.0 - smoothstep(0.12, 0.45, dot(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), directionalLights[0].direction)); outgoingLight *= mix(vec3(1.0), vec3(1.06, 1.59, 2.92), low * (1.0 - wet)); }
+      #endif
+      #include <opaque_fragment>`); };
   const mesh = new THREE.Mesh(g, material); mesh.name = 'Green beyond'; mesh.frustumCulled = false; mesh.renderOrder = -3; mesh.receiveShadow = false;
   return mesh;
 }

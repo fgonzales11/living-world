@@ -1,7 +1,7 @@
 // The grass is worked out from numbers, not planted: the tiles a square asks for must be those its neighbour asks for on the same ground, a blade must never
 // come back once distance has taken it, and the picture of the land must keep grass off what is paved.
 import assert from 'node:assert/strict';
-import { TILE, thinning, tileMap } from '../src/style/grass.js';
+import { TILE, thinning, tileMap, liftShade } from '../src/style/grass.js';
 import { growth, tallness, naturalGround } from '../src/style/land.js';
 
 for (let d = 0.5, last = 1; d < 80; d += 0.5) { const k = thinning(d); assert.ok(k <= last && k > 0); last = k; }
@@ -17,6 +17,11 @@ const a = tiles([0, 0]), b = tiles([37.3, 11.9]);
 assert.ok(a.has(`${Math.floor(10 / TILE)},${Math.floor(3 / TILE)}`), 'grass where the lawn is'); assert.ok(!a.has(`${Math.floor(-10 / TILE)},0`), 'none where it is not');
 for (const id of b) { const [i, j] = id.split(',').map(Number); if ((i + 1) * TILE < 28 && (j + 1) * TILE < 28) assert.ok(a.has(id), 'the same tile in the next square: ' + id); }
 assert.ok(b.size > 60);
+
+// the dark sheets under plants go where grass stands, and stay on paving
+{ const at = [[10, 3, 2], [-20, 0, 1], [15, -5, 0.5], [-22, 9, 2.4]], array = new Float32Array(64); at.forEach(([x, z, r], i) => { array[i * 16] = array[i * 16 + 10] = r; array[i * 16 + 5] = array[i * 16 + 15] = 1; array[i * 16 + 12] = x; array[i * 16 + 14] = z; });
+  const sheets = { isInstancedMesh: true, count: 4, visible: true, instanceMatrix: { array } }, gone = liftShade(sheets, square([0, 0]));
+  assert.deepEqual(gone, [{ x: 10, z: 3, crown: 4 }, { x: 15, z: -5, crown: 1 }]); assert.equal(sheets.count, 2); assert.equal(array[12], -20); assert.equal(array[28], -22); assert.deepEqual(liftShade(undefined, square([0, 0])), []); }
 
 const G = { grass: '#75a557', wood: '#5d924c', farm: '#90a860', lot: '#94a071', sand: '#d8cfae', play: '#cdb98f' }, dressed = (season, weather, wet = false) => naturalGround({ name: 'europe', ground: { ...G }, mood: { wet }, conditions: { season, weather } }).ground;
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), vivid = h => { const c = rgb(h); return (Math.max(...c) - Math.min(...c)) / Math.max(...c); }, sum = h => rgb(h).reduce((p, q) => p + q);

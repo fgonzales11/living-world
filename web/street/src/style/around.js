@@ -37,19 +37,22 @@ class Mesher {
  * o: { half, night, groundAt(x, z), walls: [hex], roofs: [hex], pitched: share of small houses with a pitched roof, haze: Color, storeys(x, z): how built up the near edge is 0..1 }
  */
 export function* townAround(plan, o) {
-  const group = new THREE.Group(), cells = new Map(), c = new THREE.Color(), rc = new THREE.Color(), plant = new THREE.Color('#9b9d99'), TALL = ['#aab4bb', '#c4c5c1', '#8f9ca6', '#b9b2a6', '#9aa19f', '#ccd0d0'], ease = t => t * t * (3 - 2 * t); group.name = 'Town round about'; let n = 0;
+  const group = new THREE.Group(), cells = new Map(), c = new THREE.Color(), rc = new THREE.Color(), c2 = new THREE.Color(), plant = new THREE.Color('#9b9d99'), TALL = ['#aab4bb', '#c4c5c1', '#8f9ca6', '#b9b2a6', '#9aa19f', '#ccd0d0'], ease = t => t * t * (3 - 2 * t); group.name = 'Town round about'; let n = 0;
   const material = windowWalls(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), o.night, '\n      block=aBlock; metric=aMetric;\n'), patch = material.onBeforeCompile;
   material.onBeforeCompile = s => { patch(s); s.vertexShader = 'attribute vec4 aBlock; attribute vec2 aMetric;\n' + s.vertexShader; };
   for (const b of plan.list) {
     const [h0, foot, floors0, roof, wall, top, seed] = b, own = ownHair(n), raw = []; for (let i = 7; i < b.length; i += 2) raw.push([b[i], b[i + 1]]);
     const ring = tuck([raw], own)[0];
-    let cx = 0, cz = 0, low = Infinity; for (const p of ring) { cx += p[0] / ring.length; cz += p[1] / ring.length; low = Math.min(low, o.groundAt(p[0], p[1])); }
+    let cx = 0, cz = 0, low = Infinity, high = -Infinity, sunk = 0, spots = 0; for (const p of ring) { cx += p[0] / ring.length; cz += p[1] / ring.length; }
+    // (its walls go down to the lowest ground along them, not only at the corners: between two of them there may be a bank or the edge of a canal; and further down on a slope and far off, where the ground is drawn in large pieces)
+    for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length], k = Math.min(12, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 5)) || 1; for (let j = 0; j < k; j++) { const x = p[0] + (q[0] - p[0]) * j / k, z = p[1] + (q[1] - p[1]) * j / k, g = o.groundAt(x, z); low = Math.min(low, g); high = Math.max(high, g); spots++; if (o.wet?.(x, z)) sunk++; } }
     const area = Math.abs(ringArea(ring)), d = Math.max(0, Math.max(Math.abs(cx), Math.abs(cz)) - o.half), r = k => ((seed * (k * 2 + 1) * 40503) >>> 5 & 1023) / 1023;
-    const h = h0 || 3.2 * (floors0 || (area < 45 ? 1 : 1 + Math.floor(r(1) * 1.5 + o.storeys(cx, cz) * 3 + Math.min(2, area / 420)))) + 0.5, y = o.groundAt(cx, cz), y1 = y + h - own, floors = Math.max(1, floors0 || Math.round(h / (h > 40 ? 3.7 : 3.2)));
+    const h = h0 || 3.2 * (floors0 || (area < 45 ? 1 : 1 + Math.floor(r(1) * 1.5 + o.storeys(cx, cz) * 3 + Math.min(2, area / 420)))) + 0.5, y = Math.max(o.groundAt(cx, cz), foot ? -Infinity : high + 2.2 - h), y1 = y + h - own, floors = Math.max(1, floors0 || Math.round(h / (h > 40 ? 3.7 : 3.2)));
     const id = Math.floor(cx / CELL) + ',' + Math.floor(cz / CELL); let m = cells.get(id); if (!m) cells.set(id, m = Object.assign(new Mesher(), { near: Infinity })); m.near = Math.min(m.near, d);
     const pale = ease(Math.min(1, d / 640)) * 0.42, tone = o.walls.length ? o.walls[Math.floor(r(2) * o.walls.length) % o.walls.length] : '#cfc7b4';
     c.set(wall >= 0 ? wall : h > 32 ? TALL[Math.floor(r(2) * 6) % 6] : tone).offsetHSL(0, 0, (r(3) - 0.5) * 0.07).lerp(o.haze, pale); rc.set(top >= 0 ? top : o.roofs[Math.floor(r(4) * o.roofs.length) % o.roofs.length]).lerp(o.haze, pale);
-    const box = orientedBox(ring), full = area / (box.long * box.short), gable = h < 15 && full > 0.86 && box.short > 3 && box.short < 17 && (roof === 2 || (!roof && area < 260 && r(5) < o.pitched)), y0 = foot ? y + foot : Math.min(low, y) - 0.8, seen = 0.02 + r(6) * 0.96, wide = h > 40 ? 1.7 : 2.3 + r(7) * 1.2;
+    const box = orientedBox(ring), full = area / (box.long * box.short), gable = h < 15 && full > 0.86 && box.short > 3 && box.short < 17 && (roof === 2 || (!roof && area < 260 && r(5) < o.pitched)), y0 = foot ? y + foot : low - 0.8 - (high - low) * 0.5 - d * 0.003, seen = 0.02 + r(6) * 0.96, wide = h > 40 ? 1.7 : 2.3 + r(7) * 1.2;
+    if (!foot && sunk > spots * 0.6) m.box(box.cx, box.cz, box.ux, box.uz, box.long / 2 + 1.6, box.short / 2 + 1.6, y - 2.4, y + 0.25, c2.set('#8f8b80').lerp(o.haze, pale));    // one that the map has in the water stands on a quay of its own
     if (gable) {   // eaves at three quarters of the height, and a ridge along the longer side
       const [ux, uz] = [box.ux, box.uz], rise = Math.min(h * 0.4, box.short * 0.36), e = y1 - rise, w = box.long / 2, s = box.short / 2, at = (i, j) => [box.cx + ux * w * i - uz * s * j, box.cz + uz * w * i + ux * s * j], R = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)], k = Math.hypot(rise, s), out = 1 + 0.35 / s, P = (i, j, yy) => { const q = at(i * (1 + 0.3 / w), j); return [q[0], yy, q[1]]; };
       if (ringArea(R) < 0) R.reverse(); R.forEach((p, i) => m.wall(p, R[(i + 1) % 4], y0, e, y, c, seen, Math.max(1, Math.round((e - y) / 3.1)), wide));

@@ -55,16 +55,23 @@ people are generic adults in everyday and business dress: nobody real, no brand,
 
 ## Vehicles (models/vehicles/*.glb)
 
-sedan, hatch, suv, van, pickup, bus: this project's own work, modelled by `tools/make-vehicles.py` in Blender's Python API (generic shapes of no make,
-no logos; the number plates carry invented letters drawn with Liberation Sans, SIL OFL 1.1, as a picture inside each file). Licence: that of this project.
-The motorcycle (`src/bike.js`) is built in code, likewise our own design.
+The cars and the van of traffic and of the kerb (compact07, hatchback07, hatchback11, sedan90, sedan91, sedan94, sedan95, sedan98, sedan99, sedan03,
+van92, wagon80 .glb): the `generic_*` vehicles of openx-assets (https://github.com/bounverif/openx-assets, `src/vehicles/generic_<kind>_<year>`),
+© 2026 Dogan Ulus (Boğaziçi University), derived from models © 2020–2025 Daniel Zhabotinsky (https://sketchfab.com/DanielZhabotinsky) licensed under
+CC-BY-4.0. Licence of the files as we took them, by each one's `.xoma` and the repository's README: MPL-2.0 AND CC-BY-4.0
+(https://www.mozilla.org/MPL/2.0/, https://creativecommons.org/licenses/by/4.0/). The thirteen name no other licence. Twelve are shipped: generic_suv_1965 is left out, its upright slotted grille being one maker's sign.
+**Changed by us** (`tools/convert-openx.py`, `tools/convert-openx-all.sh`): turned into GLB with three levels of detail (thinned meshes), one wheel kept and
+drawn four times, brake calipers and their number plates left out and plates of invented letters put on, a plain seated driver and (sedans) a taxi sign added,
+their materials sorted into ours (paint that takes any colour, glass, bright metal, dark trim, lamps), meshopt compression. These files stay under MPL-2.0;
+their source form is the `.blend` files of the repository named above, and our changes are the two scripts here. No make is named and no badge is on them.
+
+bus.glb: this project's own work, modelled by `tools/make-vehicles.py` in Blender's Python API (no operator's name; the sign shows plain lights). The same tool
+still holds our own sedan, hatchback, SUV, van and pickup, which are no longer shipped. The plates' letters are drawn with Liberation Sans (SIL OFL 1.1) as a
+picture inside each file. Licence: that of this project. The motorcycle (`src/bike.js`) is built in code, likewise our own design.
 
 concept.glb (the car one drives): "Car Concept" from the Khronos glTF Sample Assets (`Models/CarConcept`), © 2024 Darmstadt Graphics Group GmbH, model and
 textures by Eric Chadwick, licensed under CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/legalcode). Changed by us (`tools/make-concept-car.mjs`): the
 Khronos and 3D Commerce logos, the number plate, the lettering of the tyres and of the dashboard were removed; engine, pedals and other hidden parts dropped; the
 meshes thinned and joined by material; textures made 1024 px WebP; meshopt compression.
 
-Not shipped: openx-assets (bounverif, MPL-2.0 AND CC-BY-4.0). `tools/convert-openx.py` turns one of its .blend files into a file of the fleet when they are there;
-add its authors here from its .xoma then. MPL-2.0 is not among the licences the brief allows without asking, and most of its models are named for real makes.
-
-Rebuild with `/home/user/bpyenv/bin/python web/street/tools/make-vehicles.py [kind ...]`; look at them alone with `node web/street/tools/vehicle-shot.mjs out.png '[{"kind":"sedan"}]'`, path traced with `python web/street/tools/render-vehicle.py sedan.glb out.png`.
+Rebuild with `python web/street/tools/make-vehicles.py [kind ...]` (Blender as a Python module: `pip install bpy`, and Pillow); look at them alone with `node web/street/tools/vehicle-shot.mjs out.png '[{"kind":"sedan"}]'`, path traced with `python web/street/tools/render-vehicle.py sedan.glb out.png`.

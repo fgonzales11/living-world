@@ -8,7 +8,7 @@ import { walkPolyline, walkEven, chances, distanceField, rng, hash2, strokeLine,
 import { mergeColored, instanced, Batch, instancedByArea, FineBatch, contactShadows } from './mesh.js';
 import { treeLod } from './style/foliage.js';
 import { shrubKinds, shrubShape, leafCloud } from './style/shrubs.js';
-import { plantGrown } from './style/tree-model.js';
+import { plantGrown, treePits } from './style/tree-model.js';
 import { postBoxTexture, recycleBinTexture, vendingTexture, foliageTexture, sprigAtlas, leafCardTexture, shade, stoneTexture, barkTexture, castConcreteTexture, blockWallTexture, plankTexture } from './textures.js';
 import { C, isRoad } from './surface.js';
 import { addSway, tuftGeometry } from './life.js';
@@ -335,7 +335,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
   const cardMaterial = addSway(new THREE.MeshStandardMaterial({ vertexColors: true, map: preset.architecturalDetail ? sprigAtlas() : leafCardTexture(), alphaTest: preset.architecturalDetail ? .36 : .45, side: THREE.DoubleSide, roughness: 1 }), { strength: 0.034, flutter: 0.022 });
   let count = 0;
   { const under = []; for (const [species, items] of Object.entries(bySpecies)) { const sp = spec.species[species], small = sp.shape.startsWith('pot') || sp.shape === 'bush';
-      for (const t of items) { const r = small ? 0.62 * t.sx : Math.min(2.4, 0.6 + 0.2 * t.sx); const hx = (surface.heightAt(t.x + r, t.z) - surface.heightAt(t.x - r, t.z)) / (2 * r), hz = (surface.heightAt(t.x, t.z + r) - surface.heightAt(t.x, t.z - r)) / (2 * r), n = Math.hypot(hx, hz, 1);
+      for (const t of items) { const r = small ? 0.62 * t.sx : Math.min(0.7, 0.4 + 0.04 * t.sx);   /* (about the foot of the trunk: the crown's own shade is the sun's) */ const hx = (surface.heightAt(t.x + r, t.z) - surface.heightAt(t.x - r, t.z)) / (2 * r), hz = (surface.heightAt(t.x, t.z + r) - surface.heightAt(t.x, t.z - r)) / (2 * r), n = Math.hypot(hx, hz, 1);
         under.push({ x: t.x, y: surface.heightAt(t.x, t.z), z: t.z, rx: r, up: [-hx / n, 1 / n, -hz / n] }); } }   // the soft shadow lies on the slope (level, it stood out of a hillside as a black ellipse)
     if (under.length) group.add(contactShadows(under, 'Contact shadows (plants)')); }                    // (they end where the plants end: buildTrees' lod, below)
   if(preset.architecturalDetail) {
@@ -370,10 +370,10 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
     };
   }
   shrubKinds(bySpecies, spec, preset, scene.origin);
-  const lod = treeLod(); group.userData.lod = lod; group.userData.spec = spec;                        // how far each is drawn, and as what (style/foliage.js)
+  const lod = treeLod(); group.userData.lod = lod; group.userData.spec = spec; lod.absent = name => plantGrown(group, lod, name, spec.species[name], [], scene);                        // how far each is drawn, and as what (style/foliage.js)
   const plain = new Map([material, barkMaterial, cardMaterial].map(m => { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; lod.fade(m); return [m, c]; })); { const shade = group.getObjectByName('Contact shadows (plants)'); if (shade) lod.fade(shade.material, 'whole'); }   // (pots keep materials that do not thin out: they have no far picture)
   for (const [species, items] of Object.entries(bySpecies)) if (items.length) { yield 'species';
-    if (yield* plantGrown(group, lod, species, spec.species[species], items, scene)) { count += items.length; continue; }   // trees are grown (style/tree-model.js); shrubs and pots are made below
+    if (yield* plantGrown(group, lod, species, spec.species[species], items, scene)) { const pits = treePits(lod, items, surface); if (pits) group.add(pits); count += items.length; continue; }   // trees are grown (style/tree-model.js); shrubs and pots are made below
     const { core, trunk, fringe } = treeGeometry(spec.species[species],preset.architecturalDetail && spec.species[species].height[1]>2.5, preset);
     // pots and shrubs are small: split by area and drawn only within 110 m. Trees are always drawn.
     const far = !spec.species[species].shape.startsWith('pot');                                           // (pots stay street furniture; shrubs and trees go on as pictures of themselves beyond the leaves' reach)
@@ -873,7 +873,7 @@ export function* buildLotEdges(scene, preset, surface, lots = []) {
   }
   group.userData.mappedHedge=mappedHedge;
   // Hedges do not sway. Sway grows with height above the base, but a hedge carries the ground height itself, so the higher up a hill, the more it would writhe
-  const hedge = new THREE.MeshStandardMaterial({ map: foliageTexture(), color: cloud ? (snowy ? '#8d9a8c' : '#3a4a28') : '#5f8250', roughness: 1, side: THREE.DoubleSide });
+  const hedge = new THREE.MeshStandardMaterial({ map: foliageTexture(), color: cloud ? (snowy ? '#9aa69a' : '#6d8649') : '#5f8250', roughness: 1, side: THREE.DoubleSide });
   const hedgeSnow = new THREE.MeshStandardMaterial({ color: '#eef2f5', roughness: 0.9, side: THREE.DoubleSide });
   const hedgeCards = new THREE.MeshStandardMaterial({ map: leafCardTexture(), color: snowy ? '#b9c9bd' : '#7fa56a', alphaTest: 0.45, roughness: 1, side: THREE.DoubleSide });
   { const details = fine.meshes(); if (details.length) group.add(...details); }
@@ -1910,6 +1910,8 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
       for (let k = 0; k < 3; k++) parts.push({ geometry: box(1.5, 0.095, 0.028), color: k % 2 ? '#9d683a' : wood, matrix: M(0, 0.58 + k * 0.125, -0.245 - k * 0.02, 1, 1, 1, -0.16) });
       for (const x of [-0.6, -0.2, 0.2, 0.6]) for (const z of [-0.17, 0.175]) parts.push({ geometry: cyl(0.012, 0.012, 0.012, 6), color: '#c9cccd', matrix: M(x, 0.458, z) });
       put('Park benches', mergeColored(parts), parkBenches); }
+    // where one can sit and where a bus is waited for (people.js): the middle of each seat, the way it faces, its height
+    group.userData.seats = [...parkBenches.map(b => ({ x: b.x, z: b.z, rot: b.rot, wide: 1.3, up: 0.455 })), ...busStops.filter(p => !p.bare).map(p => ({ x: p.x - cos(p.rot) * 1.3 - sin(p.rot) * 0.5, z: p.z + sin(p.rot) * 1.3 - cos(p.rot) * 0.5, rot: p.rot, wide: 1.1, up: 0.44 }))]; group.userData.stops = busStops.map(p => ({ x: p.x, z: p.z, rot: p.rot }));
     // a swing: two A-frames and a top bar of painted pipe, two seats on chains, and a low rail in front so that nobody walks into it
     { const blue = '#3d7fd9', parts = [pipe(-1.7, 2.3, 0, 1.7, 2.3, 0, 0.045, blue)];
       for (const x of [-1.6, 1.6]) { parts.push(pipe(x, 2.3, 0, x, 0, 0.8, 0.04, blue), pipe(x, 2.3, 0, x, 0, -0.8, 0.04, blue), pipe(x, 0.9, 0.49, x, 0.9, -0.49, 0.025, blue)); for (const z of [-0.8, 0.8]) parts.push({ geometry: cyl(0.09, 0.09, 0.03, 8), color: '#9a9ea0', matrix: M(x, 0.015, z) }); }

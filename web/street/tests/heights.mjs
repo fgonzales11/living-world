@@ -6,6 +6,7 @@ import { buildSurface } from '../src/surface.js';
 import { footing } from '../src/footing.js';
 import { beyondField } from '../src/beyond.js';
 import { shoreCut } from '../src/quays.js';
+import { buildRoadGraph } from '../src/road-graph.js';
 
 const preset = JSON.parse(readFileSync(new URL('../presets/japan-city.json', import.meta.url), 'utf8'));
 const road = (points, cls, more = {}) => ({ points, class: cls, subclass: '', brunnel: '', layer: 0, oneway: 0, service: '', surface: '', ...more });
@@ -37,4 +38,19 @@ for (const terrain of [null, land(() => 5)]) { // one road over another: clear o
   assert.equal(out.dryRun(148, 0, 1, 0, 640), 0, 'a railway does not run on over the sea'); assert.equal(out.dryRun(-148, 0, -1, 0, 640), 640);
   const cuts = shoreCut(surface); assert.ok(cuts && typeof cuts.cell === 'function');
 }
-console.log('Heights: flyover, hillside, footing, shore and beyond passed');
+{ // a bridge that the map begins twelve metres from the road it crosses: the way up starts further out, no steeper than a main road can be
+  const { scene, surface } = town({ terrain: land(() => 5), roads: [road([[-140, 0], [-12, 0]], 'primary'), road([[-12, 0], [12, 0]], 'primary', { brunnel: 'bridge', layer: 1 }), road([[12, 0], [140, 0]], 'primary'), road([[0, -140], [0, 140]], 'secondary')] });
+  assert.ok(scene.roads.filter(r => r.approach).length === 2, 'both ways up are part of the flyover'); assert.ok(surface.groundAt(0, 0, null) - surface.heightAt(0, 0) > 4, 'room for a lorry');
+  let y = surface.groundAt(-130, 0, null); const hs = []; for (let x = -130; x <= 130; x++) hs.push(y = surface.groundAt(x, 0, y)); for (let k = 4; k < hs.length; k++) assert.ok(Math.abs(hs[k] - hs[k - 4]) < 0.42, `gradient at ${k - 130}: ${((hs[k] - hs[k - 4]) / 4).toFixed(2)}`);
+}
+{ // four levels at one place: who is on one of them stays on it, and no lane leads from one to another
+  const up = (a, layer, m = 150 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)))) => road([[-Math.cos(a) * m, -Math.sin(a) * m], [Math.cos(a) * m, Math.sin(a) * m]], 'primary', { brunnel: 'bridge', layer }), { scene, surface } = town({ terrain: land(() => 5), roads: [road([[0, -140], [0, 140]], 'secondary'), up(0.2, 1), up(-0.5, 2), up(1, 3)] });
+  const at = [0, 1, 2, 3].map(i => surface.levelOn(i, 0, 0)); for (let i = 1; i < 4; i++) assert.ok(at[i] - at[i - 1] > 4, `level ${i}: ${at.map(v => v.toFixed(1))}`);
+  scene.roads.forEach((r, i) => { const [a, b] = [r.points[0], r.points.at(-1)]; let y = surface.levelOn(i, a[0] * 0.6, a[1] * 0.6); for (let t = 0.2; t <= 0.8; t += 0.004) { const next = surface.groundAt(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, y); assert.ok(Math.abs(next - y) < 0.3, `road ${i} keeps its level`); y = next; } });
+  assert.ok(buildRoadGraph(scene.roads, 300).junctions.every(j => Math.hypot(j.x, j.z) > 20), 'no junction where they cross');
+}
+{ // a path straight up a slope of 40% has steps, one along the foot of it has none
+  const { surface } = town({ terrain: land((x, z) => 60 + Math.max(-20, Math.min(20, z * 0.4))), roads: [road([[0, -40], [0, 40]], 'path'), road([[-140, 100], [140, 100]], 'path')] });
+  assert.ok(surface.flights.length > 0 && surface.flights.every(f => f.points.every(p => Math.abs(p[0]) < 3 && Math.abs(p[1]) < 60)), 'steps on the steep path only');
+}
+console.log('Heights: flyover, ways up, four levels, steps, hillside, footing, shore and beyond passed');

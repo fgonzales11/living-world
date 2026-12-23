@@ -24,6 +24,7 @@ import { backdropTexture } from './textures.js';
 import { claimBridges } from './landmarks.js';
 import { beyondField } from './beyond.js';
 import { buildQuays } from './quays.js';
+import { buildFlights } from './stairs.js';
 import { buildingSteps } from './buildings.js';
 import { buildTrees, buildProps, buildLotEdges, buildShore } from './scatter.js';
 import { skyTexture } from './textures.js';
@@ -68,7 +69,7 @@ export function* townSteps(scene, preset, options = {}) {
   const railway = buildRails(scene, preset, surface); yield 'rails';
   const deckGuards = buildDeckGuards(preset, surface);                  // (after the railway: its platforms and stairs are decks too)
   const kerbs = yield* buildKerbs(scene, preset, surface); yield 'kerbs';
-  city.add(...[ground, bridges, hung, railway, deckGuards, kerbs, buildings.group, trees, props, lotEdges, buildShore(scene, preset, surface), yield* buildQuays(scene, preset, surface)].filter(Boolean));   // a town with no water has no shore, one with no railway no trains
+  city.add(...[ground, bridges, hung, railway, deckGuards, kerbs, buildings.group, trees, props, lotEdges, buildShore(scene, preset, surface), yield* buildQuays(scene, preset, surface), yield* buildFlights(surface, preset)].filter(Boolean));   // a town with no water has no shore, one with no railway no trains
   if (water) city.add(water);
 
   yield 'kerbs';
@@ -139,7 +140,7 @@ export function* townSteps(scene, preset, options = {}) {
       const edge=district?fringePlan(scene.fringe,half):null;
       // The real town round about, where the map was read for it; what follows makes up the rest.
       const about=district?aroundPlan(scene.around?.buildings,quality.lite?900:Infinity):null;
-      if(about)environment.add(yield* townAround(about,{half,night:mood.night,shadows:!quality.lite,groundAt:(x,z)=>out.wet(x,z)?out.level(x,z)+.4:out.heightAt(x,z),
+      if(about)environment.add(yield* townAround(about,{half,night:mood.night,shadows:!quality.lite,groundAt:(x,z)=>out.wet(x,z)?out.level(x,z)+.4:out.heightAt(x,z),wet:out.wet,
         walls:wallColours(buildings.group),roofs:['#6f7275','#7f8280','#8b8d8a','#66696c','#7a7670',...roofTones.slice(0,3)],pitched:urbanEdge?.18:.7,haze,storeys:(x,z)=>{const m=Math.max(Math.abs(x),Math.abs(z))/half;return district(x/m,z/m);}}));
       if(edge){
         for(const [x,z,w,dp,rot,height] of edge.blocks){
@@ -312,7 +313,7 @@ export function* townSteps(scene, preset, options = {}) {
     if (spills) environment.add(spills);
   }
   yield 'glows';
-  const nearLife = options.life === false ? null : (yield* grassSteps(scene, preset, surface, ground, lightField)) ?? buildNearGrass(surface, preset, { scene });
+  const nearLife = options.life === false ? null : (yield* grassSteps(scene, preset, surface, ground, lightField, trees)) ?? buildNearGrass(surface, preset, { scene });
   const birds = options.life === false || mood.night || mood.precipitation ? null : buildBirds(scene.size);
   if (nearLife) environment.add(nearLife);
   if (birds) environment.add(birds);

@@ -30,6 +30,8 @@ const round = (ring: Pt[]): Pt[] => ring.map(([x, z]) => [r2(x), r2(z)]);
 const json = <T>(v: unknown, none: T): T => { if (typeof v !== 'string') return none; try { return (JSON.parse(v) as T) ?? none; } catch { return none; } };
 const num = (v: unknown): number | null => { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '')); return Number.isFinite(n) ? n : null; };
 
+/** Who made the people, animals and cars that walk and drive about (web/street/ASSETS.md, which the site serves as text). Their licences want them named. */
+export const MODELS = { text: 'Models: Microsoft Rocketbox · Darmstadt Graphics Group · Dogan Ulus, Daniel Zhabotinsky', link: 'street-models.txt' };
 // ---------------------------------------------------------------- what Overture's words are called in HakoniwaCity
 /** Overture's road classes → [class, subclass] of the OpenMapTiles schema HakoniwaCity reads. */
 const ROAD: Record<string, [string, string]> = {
@@ -321,6 +323,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
   const edge = fringe.finish(), nearby = houses.finish(), beyond = far.finish(), country = Object.entries(countries).sort((a, b) => b[1] - a[1])[0]?.[0] ?? (await countryAt(lat, lon, read).catch(() => null)), region: Region = regionOf(country);
   if (!raw.buildings.length && !raw.roads.length && !raw.water.length && !raw.areas.length && !raw.rails.length) return null;
   const credits = [{ text: 'Overture Maps Foundation · © OpenStreetMap contributors', link: 'https://www.openstreetmap.org/copyright' }]; if (ground) credits.push({ text: ground.source, link: ground.link });
+  credits.push(MODELS);
   const town = { format: 'hakoniwa-raw-v1', name: name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`, center: [lat, lon], size, credits, ...raw, ...(edge ? { fringe: edge } : {}), ...(nearby ? { around: { buildings: nearby } } : {}), ...(outside ? { outside } : {}), ...(beyond ? { far: beyond } : {}), ...(hung ? { hung: hung.mesh } : {}), terrain: ground, osm, country, region };
   Object.defineProperty(town, 'osmReady', { enumerable: false, value: Promise.resolve(osm) });   // nothing is still to come, as it is from the Overpass API
   return town;
