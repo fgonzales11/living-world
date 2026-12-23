@@ -1458,7 +1458,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
   if (P.cars?.parked !== false) for (const q of surface.parkings || []) {
     const n = Math.max(1, Math.round(q.along / 2.5)), tones = P.cars?.colors || ['#e9ecee', '#c9cdd1', '#2b2e33', '#7d868c', '#7b1f24', '#27456b', '#d9d2bf'];
     for (let k = 0; k < n; k++) {
-      const h = hash2(Math.round(q.cx * 5) + k * 7, Math.round(q.cz * 5)); if (h % 100 >= 58) continue;
+      const h = hash2(Math.round(q.cx + (scene.origin?.[0] || 0)) + k * 7, Math.round(q.cz + (scene.origin?.[1] || 0))); if (h % 100 >= 58) continue;   // by the car park's place from the origin common to all squares: the same cars stand there in every square that shows it
       // each car stands in the middle of its own bay, clear of the lines, the kerb stop and whatever is behind the lot
       const u = (k + 0.5) * (q.along / n) - q.along / 2, kei = (h >>> 8) % 100 < 50 && dress().japanese, len = kei ? 1.7 : 2.17, wid = kei ? 0.74 : 0.87, v = 5.0 - len, x = q.x0 + q.dx * u + q.nx * v, z = q.z0 + q.dz * u + q.nz * v, nose = (h >>> 4) % 3 ? 0 : Math.PI;
       let clear = true; const hs = [];
@@ -1468,7 +1468,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
       const hf = (hs[6] + hs[8]) / 2, hb = (hs[0] + hs[2]) / 2, hl = (hs[0] + hs[6]) / 2, hr = (hs[2] + hs[8]) / 2, slopeN = (hf - hb) / (2 * (len + 0.25)), slopeD = (hr - hl) / (2 * (wid + 0.2));
       if (Math.abs(slopeN) > 0.14 || Math.abs(slopeD) > 0.1) continue;                                   // too steep to park on
       const up = new THREE.Vector3(-(q.nx * slopeN + q.dx * slopeD), 1, -(q.nz * slopeN + q.dz * slopeD)).normalize();
-      const item = { x, y: (hs[0] + hs[2] + hs[6] + hs[8]) / 4 + 0.015, z, rot: Math.atan2(q.nx, q.nz) + nose, up: [up.x, up.y, up.z], color: tones[(h >>> 12) % tones.length], bay: kei ? 'kei' : 'sedan' };
+      const item = { x, y: (hs[0] + hs[2] + hs[6] + hs[8]) / 4 + 0.015, z, rot: Math.atan2(q.nx, q.nz) + nose, up: [up.x, up.y, up.z], color: tones[(h >>> 12) % tones.length], bay: kei ? 'kei' : 'sedan', tone: (h >>> 5) % 99991 / 99991 };   // tone: which car and which paint vehicles.js gives it, the same in every square
       cars[kei ? 'kei' : 'sedan'].push(item);
       solids.as('parked_car').segment(x - q.nx * (len - wid), z - q.nz * (len - wid), x + q.nx * (len - wid), z + q.nz * (len - wid), wid + 0.05, 1.5);
     }

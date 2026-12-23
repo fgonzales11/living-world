@@ -56,8 +56,8 @@ const COAT = shader => {
     varying vec3 vObj; float carDirt = 0.0;
     float carNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec4 h = fract(sin(vec4(dot(i, vec2(12.9898, 78.233)), dot(i + vec2(1, 0), vec2(12.9898, 78.233)), dot(i + vec2(0, 1), vec2(12.9898, 78.233)), dot(i + vec2(1, 1), vec2(12.9898, 78.233)))) * 43758.5453); return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }`)
     .replace('#include <color_fragment>', `#include <color_fragment>
-    diffuseColor.rgb *= 0.45 + 0.55 * smoothstep(0.1, 0.48, vObj.y);
-    carDirt = smoothstep(0.66, 0.2, vObj.y) * (0.3 + 0.5 * carNoise(vObj.zy * 7.0) * carNoise(vObj.zy * 23.0 + 3.0)) * 0.8; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.115, 0.095), carDirt);`)
+    diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(0.1, 0.48, vObj.y);
+    carDirt = smoothstep(0.66, 0.2, vObj.y) * (0.3 + 0.5 * carNoise(vObj.zy * 7.0) * carNoise(vObj.zy * 23.0 + 3.0)) * 0.5;   // (both turned down: by day the bodies are to look as they did without them) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.115, 0.095), carDirt);`)
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.95, carDirt);')
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
     { vec3 c = floor(vObj * 1500.0), h = fract(sin(vec3(dot(c, vec3(12.9898, 78.233, 37.719)), dot(c, vec3(39.346, 11.135, 83.155)), dot(c, vec3(73.156, 52.235, 9.151)))) * 43758.5453) - 0.5;
