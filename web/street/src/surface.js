@@ -129,8 +129,8 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
       if (start >= 0) spans.push([start, last]);
       // (where a marked bridge stops a metre or two short of the bank, the bank comes out to meet it: the road had a hole there)
       for (const tail of [samples, samples.slice().reverse()]) { let k = 0; while (k < tail.length && k < 5 && isWet(tail[k])) k++; if (k && k < 5 && k < tail.length && bridged.at(tail[0][0], tail[0][1])) strokeLine(wet, tail.slice(0, k + 1), road.width + (road.sidewalk || 0) * 2 + 1, 0); }
-      // (a path that ends with the pier it lies on: its last sample falls on the wet side of the pier's edge. That is no water to cross)
-      if (pier) for (let i = spans.length - 1; i >= 0; i--) { const [s0, s1] = spans[i], on = d => { const s = samples[Math.round(d)]; return s && Math.abs(s[0]) < half && Math.abs(s[1]) < half && pier.at(s[0], s[1]); }; if (s1 - s0 <= 1.5 && (s1 >= samples.length - 1.5 && on(s0 - 1) || s0 <= 0.5 && on(s1 + 1))) spans.splice(i, 1); }
+      // (a path that ends with the pier it lies on: its last sample falls on the wet side of the pier's edge. That is no water to cross: the pier reaches to there)
+      if (pier) for (let i = spans.length - 1; i >= 0; i--) { const [s0, s1] = spans[i], on = d => { const s = samples[Math.round(d)]; return s && Math.abs(s[0]) < half && Math.abs(s[1]) < half && pier.at(s[0], s[1]); }; if (s1 - s0 <= 1.5 && (s1 >= samples.length - 1.5 && on(s0 - 1) || s0 <= 0.5 && on(s1 + 1))) { const end = samples.filter(s => s[4] >= s0 - 1.01 && s[4] <= s1 + 1.01).map(s => [s[0], s[1]]); strokeLine(wet, end, road.width + 0.5, 0); strokeLine(pier, end, road.width + 0.5, 1); spans.splice(i, 1); } }
       const narrow = road.kind === 'footpath' || road.kind === 'steps' || road.kind === 'promenade';
       for (let i = spans.length - 1; i >= 0; i--) {
         const [s0, s1] = spans[i];

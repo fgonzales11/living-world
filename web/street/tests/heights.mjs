@@ -76,6 +76,7 @@ for (const terrain of [null, land(() => 5)]) { // one road over another: clear o
 { // a line jetty with its path on it, whatever the length of the path: level to its end, on the pier itself and not on a bridge down to the water
   for (let k = 0; k < 24; k++) { const L = 18 + k * 2.13, a = 0.1 * (k % 5), ux = Math.sin(a), uz = Math.cos(a), P = [[0, -20], [ux * L, uz * L]], q = [[-uz * 1.2, ux * 1.2], [ux * L - uz * 1.2, uz * L + ux * 1.2], [ux * L + uz * 1.2, uz * L - ux * 1.2], [uz * 1.2, -ux * 1.2]];
     const { surface } = town({ terrain: land((x, z) => (z > 0 ? 0 : 2.6)), water: [{ rings: [[[-150, 0], [150, 0], [150, 150], [-150, 150], [-150, 0]]], class: 'lake', brunnel: '' }], areas: [{ rings: [[...q, q[0]]], class: 'pier', subclass: 'pier', layer: 'transportation' }], roads: [road([[0, -20], [0, 0], P[1]], 'path')] });
-    const hs = []; let y = null; for (let d = 4; d < L - 0.6; d++) hs.push(y = surface.groundAt(ux * d, uz * d, y)); assert.ok(Math.max(...hs) - Math.min(...hs) < 0.3, `jetty of ${L.toFixed(1)} m: ${hs.map(v => v.toFixed(1))}`); assert.equal(surface.bridges.length, 0); }
+    const hs = []; let y = null; for (let d = 4; d < L - 0.6; d++) hs.push(y = surface.groundAt(ux * d, uz * d, y)); assert.ok(Math.max(...hs) - Math.min(...hs) < 0.3, `jetty of ${L.toFixed(1)} m: ${hs.map(v => v.toFixed(1))}`); assert.equal(surface.bridges.length, 0);
+    assert.ok(!surface.wet.at(ux * (L - 0.3), uz * (L - 0.3)) && surface.heightAt(ux * (L - 0.3), uz * (L - 0.3)) > surface.waterAt(ux * (L - 0.3), uz * (L - 0.3)) + 0.1, `the end of the jetty of ${L.toFixed(1)} m is dry`); }
 }
 console.log('Heights: flyover, ways up, four levels, steps, hill under a bridge, treads, inland sea, jetties, hillside, footing, shore and beyond passed');
