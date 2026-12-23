@@ -212,6 +212,11 @@ export function sittingPlaces(city, town) {
   });
   return out;
 }
+/** Every place to stand or sit in a town: those of the routes and of the benches and stops, less whatever is not ground to stand on or lies in a parking bay. */
+export function placesIn(town, walks, city = null) {
+  const parked = []; city?.traverse(o => { if (o.userData.parked) parked.push(...o.userData.parked); });
+  return [...sittingPlaces(city, town), ...standingPlaces(walks, town)].filter(p => afoot(town, p.x, p.z, p.kind === 'wait' ? 0.4 : 0.5) && !parked.some(c => Math.hypot(c.x - p.x, c.z - p.z) < 2.6));
+}
 /** lite: a phone. Returns { group, has(o), most(cap), enter(town, walks, shift), blocks(x, z, y, from, body), update(dt, people, camera, frustum, me) }: see street-life.js. */
 export function createPeople({ lite = false } = {}) {
   const group = new THREE.Group(); group.name = 'People'; const states = new Map(), spare = new Map(), loaded = [], failed = new Set(), A = hold(), B = hold(), ball = new THREE.Sphere(new THREE.Vector3(), 1.6);
@@ -268,8 +273,7 @@ export function createPeople({ lite = false } = {}) {
     most: cap => loaded.length ? Math.round(quality.people * (lite ? 1 : BUSY)) : Math.min(cap, quality.people),
     /** Into a town (see enter in street-life.js). With a shift, those who stand go on standing where they are until they are left behind. */
     enter(next, walks, shift = null, city = null) {
-      const parked = []; city?.traverse(o => { if (o.userData.parked) parked.push(...o.userData.parked); });          // (a parking bay off the road is no place to stand either)
-      town = next; places = [...sittingPlaces(city, next), ...standingPlaces(walks, next)].filter(p => afoot(next, p.x, p.z, p.kind === 'wait' ? 0.4 : 0.5) && !parked.some(c => Math.hypot(c.x - p.x, c.z - p.z) < 2.6));
+      town = next; places = placesIn(next, walks, city);
       if (!shift) { standing.length = 0; return; }
       for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i]; o.x += shift[0]; o.z += shift[1]; o.y += shift[2] || 0; o.place = { taken: true }; if (Math.max(Math.abs(o.x), Math.abs(o.z)) > next.half - 3 || !afoot(next, o.x, o.z, 0.4)) standing.splice(i, 1); }
     },
