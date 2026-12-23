@@ -1,5 +1,5 @@
 import {facadeReflectance} from './street-finish.js';
-import {shadowHeights,wallFraction} from './sun-survey.js';
+import {shadowHeightSteps,wallFraction} from './sun-survey.js';
 import * as THREE from 'three';
 import {finish} from '../steps.js';
 
@@ -23,24 +23,25 @@ export function* skyAccessSteps(scene,surface,sun){
     }
     ctx.fillStyle='rgb('+Math.min(255,Math.round(b.height*2))+','+Math.round(255*(facadeReflectance.get(b)??.46))+',0)';ctx.fill('evenodd');
   }
+  yield 'sky survey';
   const heights=ctx.getImageData(0,0,n,n).data;
   const data=new Uint8Array(n*n*4),y=new Float32Array(n*n);
   let low=Infinity,high=-Infinity;
   yield 'sky survey';
-  for(let z=0;z<n;z++){ if((z&15)===15)yield 'sky survey'; for(let x=0;x<n;x++){
+  for(let z=0;z<n;z++){ if((z&3)===3)yield 'sky survey'; for(let x=0;x<n;x++){
     const ground=surface.heightAt((x+.5)*step-size/2,(z+.5)*step-size/2);
     y[z*n+x]=ground;low=Math.min(low,ground);high=Math.max(high,ground);
   }}
   yield 'sky survey';
   const span=Math.max(1,high-low);
-  const shadow=shadowHeights(n,step,y,heights,sun);
+  const shadow=yield* shadowHeightSteps(n,step,y,heights,sun);
   yield 'sky survey';
   const gain=Array.from({length:12},(_,i)=>Math.max(0,-Math.cos(i*Math.PI/6)*sun.x-Math.sin(i*Math.PI/6)*sun.z));
   const rays=Array.from({length:12},(_,i)=>[3,6,11,19,34,56].map(r=>{
     const angle=i*Math.PI/6;
     return [Math.round(Math.cos(angle)*r/step),Math.round(Math.sin(angle)*r/step),1/r];
   }));
-  for(let z=0;z<n;z++){ if((z&3)===3)yield 'sky survey'; for(let x=0;x<n;x++){
+  for(let z=0;z<n;z++){ yield 'sky survey'; for(let x=0;x<n;x++){
     const i=z*n+x;
     let open=0,near=0,bounce=0,sector=0;
     for(const ray of rays){

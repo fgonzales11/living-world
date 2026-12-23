@@ -3,6 +3,7 @@
 // on as pictures of themselves: foliage.js.) A hedge keeps its body (scatter.js) and gets its leaves here, as does a bed: single cards, instanced by
 // area, all of them close by and fewer and fewer with distance, so that a level of quality changes nothing that was built.
 import * as THREE from 'three';
+import { live } from '../steps.js';
 import { quality } from './quality.js';
 import { rng, hash2, chances } from '../geo.js';
 import { shade, toTexture } from '../textures.js';
@@ -88,5 +89,5 @@ export function leafCloud(preset) {
   }
   const update = eye => { const reach = Math.min(110, quality.leaves * 0.75), amount = { ultra: 1, high: 0.85, medium: 0.6, low: 0.35 }[quality.level] ?? 1;
     for (const { mesh, x, z, n } of meshes) { const d = Math.max(0, Math.hypot(x - eye.x, z - eye.z) - CELL * 0.7), k = d >= reach ? 0 : Math.min(1, 1.25 - d / reach) * amount; mesh.count = Math.ceil(n * k); mesh.visible = mesh.count > 0; } };
-  return { hedge, bed, build, get any() { return cells.size > 0; } };
+  return live({ hedge, bed, build }, { any: () => cells.size > 0 });
 }

@@ -62,7 +62,9 @@ It is an impression of the place, not a survey: a building has the right shape a
 | `web/street/src/style/quality.js` | the levels of realism |
 | `web/street/src/beyond.js`, `style/around.js` | the land and the mapped buildings outside the square, seen but not entered |
 | `web/street/src/style/grass.js`, `land.js`, `shrubs.js`, `water.js`, `depth.js` | grass, lawns, shrubs, water, and how depth is read |
-| `web/street/tools/` | how the models were made from their sources; `check-heights.mjs` counts bad heights in 28 places; `street-shot.mjs` takes pictures |
+| `web/street/src/park-things.js` | where benches and play equipment stand: the same places in every square |
+| `web/street/tools/` | how the models were made from their sources; `check-heights.mjs` counts bad heights in the 29 places of `height-places.mjs`; `walk-check.mjs` measures memory and long steps on a walk |
+| `tools/street-shot.mjs` | takes pictures of the street view, also without a graphics card (`CHROMIUM` names the browser if Playwright's own is not installed) |
 | `web/street/` | HakoniwaCity 0.3.0, with [our changes](../web/street/CHANGES.md) |
 
 `npm test` covers the first group and `npm run test:street` HakoniwaCity's own suite. To add a country, or a language for the invented signs: `region.ts`, and `WORDS` in

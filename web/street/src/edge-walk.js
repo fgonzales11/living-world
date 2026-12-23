@@ -1,6 +1,8 @@
+import {live} from './steps.js';
 // Player-only extension. The simulation grid and exports retain their exact extent.
 // Height comes from the same triangles as the visible apron, including its diagonals.
-export function edgeWalk(core,edge,pos,indices,wet,period,items){
+/** The same between the frames of a town on screen: it says 'edge walk' every few thousand faces (world.js). */
+export function* edgeWalkSteps(core,edge,pos,indices,wet,period,items){
   if(!edge?.roads.length)return null;
   const h=core.half,limit=h+125,cell=v=>Math.floor(v/32),id=(i,j)=>i*65536+j;
   const extent=(x,z)=>Math.max(Math.abs(x),Math.abs(z));
@@ -21,6 +23,7 @@ export function edgeWalk(core,edge,pos,indices,wet,period,items){
     }
   }
   if(!bins.size)return null;
+  yield 'edge walk';
   for(const it of items){
     if(it.used||extent(it.x,it.z)>limit+100)continue;
     const r=(it.w+it.dp)/2+1;
@@ -29,6 +32,7 @@ export function edgeWalk(core,edge,pos,indices,wet,period,items){
   for(let k=0;k<indices.length;k+=3){
     const a=indices[k],b=indices[k+1],c=indices[k+2];
     if(a>=period*3)break;
+    if(k%6000===5997)yield 'edge walk';
     if(wet(a)||wet(b)||wet(c))continue;
     const x=pos[a*3],z=pos[a*3+2],y=pos[a*3+1];
     const u=pos[b*3],v=pos[b*3+2],p=pos[c*3],q=pos[c*3+2];
@@ -95,7 +99,7 @@ export function edgeWalk(core,edge,pos,indices,wet,period,items){
     if(extent(x,z)>=h){const v=floor(x,z);if(Number.isFinite(v))return v;}
     return core.heightAt(x,z);
   };
-  return {...core,half:limit,prepare,canWalk,heightAt,
+  return live({...core,half:limit,prepare,canWalk,heightAt,
     groundAt:(x,z,y)=>extent(x,z)<h?core.groundAt(x,z,y):heightAt(x,z),
     classAt(x,z){
       if(extent(x,z)<h)return core.classAt(x,z);
@@ -104,7 +108,7 @@ export function edgeWalk(core,edge,pos,indices,wet,period,items){
     },
     deck:{at:(x,z)=>extent(x,z)<h&&core.deck.at(x,z)},
     wet:{at:(x,z)=>extent(x,z)<h&&core.wet.at(x,z)},
-    roomy:(x,z,policy)=>extent(x,z)>=h-1||core.roomy(x,z,policy),
-    get activeCells(){return active.size;}
-  };
+    roomy:(x,z,policy)=>extent(x,z)>=h-1||core.roomy(x,z,policy)
+  },{activeCells:()=>active.size});
 }
+export const edgeWalk=(...a)=>{const job=edgeWalkSteps(...a);let r;do r=job.next();while(!r.done);return r.value;};

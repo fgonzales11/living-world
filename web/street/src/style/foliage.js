@@ -6,6 +6,7 @@
 //  Beyond the square stand the trees of the map's own parks, woods and single trees (style/far-green.js), in the places the next square will have them.
 // Everything reads `quality` as it is drawn: the reach is changed while one walks, nothing is built again.
 import * as THREE from 'three';
+import { live } from '../steps.js';
 import { quality } from './quality.js';
 import { farPlan } from './far-green.js';
 import { chances, hash2 } from '../geo.js';
@@ -206,8 +207,9 @@ export function treeLod() {
     for (let j = inside + n; j < first; j++) D[j * 4] = 0;
     mesh.geometry.attributes.aPos.needsUpdate = mesh.geometry.attributes.aDim.needsUpdate = true; guestFrom = performance.now(); return guests = n;
   }
-  const api = { fade, split, pool, kind, beyond, bake, update, adopt, group, absent: null, get count() { return far ? far.length : 0; }, get nearest() { return nearest; }, get guests() { return guests; }, get gone() { return hidden.length; }, get ready() { return !mesh || baked >= kinds.length; },
+  const api = { fade, split, pool, kind, beyond, bake, update, adopt, group, absent: null,
     rowsOf: () => mesh ? { pos: mesh.geometry.attributes.aPos.array, dim: mesh.geometry.attributes.aDim.array, n: inside, names: kinds.map(k => k.name), half: halfSide, here: halfSide } : null };
+  live(api, { count: () => far ? far.length : 0, nearest: () => nearest, guests: () => guests, gone: () => hidden.length, ready: () => !mesh || baked >= kinds.length });   // (read afresh, and not kept by the shape: steps.js)
   return api;
 }
 
@@ -227,22 +229,16 @@ function greenCarpet(plan, preset, half, ground, U) {
   if (!idx.length) { map.dispose(); return null; }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   const G = preset.ground || {}, material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, metalness: 0, transparent: true, depthWrite: false, map, alphaMap: ways });   // (as the square's own ground is: lit by the sky's picture too, or the two part ways at dusk)
-  material.onBeforeCompile = shader => { Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uGrass: { value: new THREE.Color(G.grass || '#6f9a4f').lerp(new THREE.Color('#b9c8a6'), 0.5).multiplyScalar(0.8) }, uWood: { value: new THREE.Color(G.wood || G.grass || '#5d7f47').lerp(new THREE.Color('#b9c8a6'), 0.35).multiplyScalar(0.66) }, uSpan: { value: plan.extent }, uSea: { value: new THREE.Color(preset.water?.color || '#4a8fa6').multiplyScalar(0.8) } });
+  material.onBeforeCompile = shader => { Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uGrass: { value: new THREE.Color(G.grass || '#6f9a4f') }, uWood: { value: new THREE.Color(G.wood || G.grass || '#5d7f47') }, uSpan: { value: plan.extent } });
     shader.vertexShader = 'varying vec3 vLand;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLand = position;');
-    shader.fragmentShader = 'uniform vec3 uLodEye; uniform vec4 uLodReach; uniform vec3 uGrass; uniform vec3 uWood; uniform vec3 uSea; uniform float uSpan; varying vec3 vLand;\n' + shader.fragmentShader.replace('#include <alphamap_fragment>', '').replace('#include <map_fragment>', `
+    shader.fragmentShader = 'uniform vec3 uLodEye; uniform vec4 uLodReach; uniform vec3 uGrass; uniform vec3 uWood; uniform float uSpan; varying vec3 vLand;\n' + shader.fragmentShader.replace('#include <alphamap_fragment>', '').replace('#include <map_fragment>', `
       vec2 landAt = (vLand.xz + uSpan) / (2.0 * uSpan); vec4 land = texture2D(map, landAt);
       float mow = sin(vLand.x * 0.021 + sin(vLand.z * 0.013) * 2.0) * sin(vLand.z * 0.017 + 1.3), way = smoothstep(0.3, 0.6, texture2D(alphaMap, landAt).r), wet = smoothstep(0.4, 0.6, land.b);   // broad lighter and darker reaches, so it is not one green
-      vec3 lawn = mix(uGrass, uWood, land.g) * (0.9 + 0.1 * mow); float grey = dot(lawn, vec3(0.3, 0.6, 0.1));
-      lawn = mix(lawn, vec3(grey), 0.45) * mix(vec3(1.88, 2.07, 2.6), vec3(1.36, 1.34, 1.24), clamp(grey * 1.4, 0.0, 1.0));                                 // (measured against the square's own lawn from 250 m up: that is paler and greyer than its colour, for the texture laid on it)
+      vec3 lawn = mix(uGrass, uWood, land.g) * (1.0 + 0.1 * mow);   // the square's own green, in its own light: seen from 250 m up the two agree (they did not while the land out there wrote no depth and was finished as sky: world.js)
       diffuseColor.rgb = lawn;   // (water out there is the far sea's own, style/water.js: painted here in one flat tone it lay on the sea as turquoise patches)
       // soft where the park ends and where what is known ends; open over the roads and paths, which the land beneath shows
       float rim = 1.0 - smoothstep(0.84, 0.99, max(abs(vLand.x), abs(vLand.z)) / uSpan);
-      diffuseColor.a = (1.0 - wet) * smoothstep(0.15, 0.85, land.r) * (1.0 - way) * rim * (1.0 - smoothstep(uLodReach.z * 0.9, uLodReach.z * 1.15 + 60.0, distance(vLand.xz, uLodEye.xz)));`).replace('#include <opaque_fragment>', `
-      #if NUM_DIR_LIGHTS > 0
-        // with the sun low the square's lawn is lit by its lamps and the sky more than by the sun; measured at dusk, as the tone above was by day
-        { float low = 1.0 - smoothstep(0.12, 0.45, dot(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), directionalLights[0].direction)); outgoingLight *= mix(vec3(1.0), vec3(0.71, 1.27, 1.93), low * (1.0 - wet)); }
-      #endif
-      #include <opaque_fragment>`); };
+      diffuseColor.a = (1.0 - wet) * smoothstep(0.15, 0.85, land.r) * (1.0 - way) * rim * (1.0 - smoothstep(uLodReach.z * 0.9, uLodReach.z * 1.15 + 60.0, distance(vLand.xz, uLodEye.xz)));`); };
   const mesh = new THREE.Mesh(g, material); mesh.name = 'Green beyond'; mesh.frustumCulled = false; mesh.renderOrder = -3; mesh.receiveShadow = false;
   return mesh;
 }

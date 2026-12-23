@@ -9,6 +9,7 @@ import { quality } from './quality.js';
 import { LAND_GLSL } from './land.js';
 import { lifeTime, leafMark } from '../life.js';
 import { rng, pacer } from '../geo.js';
+import { mixHex } from '../lot.js';
 
 export const TILE = 2;
 /** Blades to a tile of the finest set, and what share of them the plainer sets hold; by level, how many of them are drawn at all. */
@@ -180,8 +181,11 @@ export function* grassSteps(scene, preset, surface, ground, lightField = null, t
   return group;
 }
 
-/** Gives the green beyond the square (foliage.js) the lawn's own colours, so that a park runs on over the square's edge. */
+/** Gives the green beyond the square (foliage.js) the lawn's own colours, so that a park runs on over the square's edge: the tones land.js gives the square,
+    halfway to the deep green a lawn has under and between trees (measured from 250 m up over Central Park). */
 export function matchBeyond(root, preset) {
-  const carpet = preset.natural && root?.getObjectByName?.('Green beyond'); if (!carpet) return; const t = preset.natural, m = carpet.material, before = m.onBeforeCompile, tone = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), k).lerp(new THREE.Color('#b9c8a6'), 0.12).multiplyScalar(0.9).lerp(new THREE.Color('#1d211c'), t.wet).lerp(new THREE.Color('#e4e9ee'), t.snow);
-  m.onBeforeCompile = (shader, renderer) => { before.call(m, shader, renderer); if (shader.uniforms.uGrass) shader.uniforms.uGrass.value = tone(t.lush, t.dry, 0.3); if (shader.uniforms.uWood) shader.uniforms.uWood.value = tone(t.deep, t.litter, 0.4); };
+  const carpet = preset.natural && root?.getObjectByName?.('Green beyond'); if (!carpet) return; const t = preset.natural, m = carpet.material, before = m.onBeforeCompile, dress = hex => { const h = mixHex(hex, '#1d211c', t.wet); return new THREE.Color(t.snow ? mixHex(h, '#f1f4f6', t.snow) : h); };
+  const byNight = c => { if (!preset.mood?.night) return c; const l = 0.3 * c.r + 0.5 * c.g + 0.2 * c.b, k = 0.42 + 0.58 * (1 - THREE.MathUtils.smoothstep(l, 0.12, 0.55)); return c.lerp(new THREE.Color(0.86 * l, 0.94 * l, 1.08 * l), 0.62).multiplyScalar(k); };   // (colour drains out of the ground by night: ground.js has the same line)
+  const lawn = byNight(dress(mixHex(mixHex(t.lush, t.dry, 0.24), t.deep, 0.5))), wood = byNight(dress(mixHex(t.deep, t.litter, 0.45)));
+  m.onBeforeCompile = (shader, renderer) => { before.call(m, shader, renderer); if (shader.uniforms.uGrass) shader.uniforms.uGrass.value = lawn; if (shader.uniforms.uWood) shader.uniforms.uWood.value = wood; };
 }

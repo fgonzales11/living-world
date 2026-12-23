@@ -28,3 +28,4 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
 - **Water** has swell, foam, a shore, a visible bed and reflections by level (`style/water.js`).
 - **Heights.** `surface.js`, `approach.js`, and `elevated.js`, `waterline.js`, `quays.js`, `footing.js`, `standing.js` (new): roads, bridges and their ramps are fitted together; the sea is one level; a building the map puts in the water stands on a deck or is left out.
 - **three.js 0.187.** The paint shader's `vColor` is a `vec4`, and shadows use `PCFShadowMap`.
+- **Benches and play equipment** stand in the same places in every square that shows a park (`src/park-things.js`, new), and whoever sits keeps the seat only where the next square has it too.

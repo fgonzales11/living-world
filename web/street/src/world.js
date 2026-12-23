@@ -1,6 +1,6 @@
 import { stationSquare, clearWalks } from './station-square.js';
 import {edgePavement} from './style/edge-pavement.js';
-import {edgeWalk} from './edge-walk.js';
+import {edgeWalkSteps} from './edge-walk.js';
 import {fringePlan} from './style/fringe.js';
 import {buildingInfo,findCourts,layCourts} from './tower-court.js';
 import { wallSteps } from './style/wall-visibility.js';
@@ -103,12 +103,22 @@ export function* townSteps(scene, preset, options = {}) {
     const G = preset.ground, land = new THREE.Color(G.lot).lerp(new THREE.Color(G.grass), 0.1).lerp(new THREE.Color(mood.fog), 0.5);
     // (it claims nothing about what is out there: one plain tone of open ground, thinning out to nothing by 700 m, so that the sky's own horizon shows)
     if (mood.beyond !== false) land.copy(new THREE.Color('#6f6e6a').lerp(new THREE.Color(mood.fog), 0.3));                    // (under the roofs that carry on, the ground is street and yard, not open sand)
-    const rings = [0, 10, 22, 36, 52, 70, 90, 125, 160, 200, 250, 310, 380, 460, 550, 640, 700, scene.size * 3.2], fade = d => (d > 690 ? 0 : 1 - ease(d / 700) ** 0.8), wetV = [], pos = [], col = [], idx = [], ease = t => { t = Math.min(1, t); return t * t * (3 - 2 * t); };
+    const rings = [0, 10, 22, 36, 52, 70, 90, 125, 160, 200, 250, 310, 380, 460, 550, 640, 700, Math.max(1000, scene.size * 3.2), 1500, 2100, 2800], fade = d => (d > 690 ? 0 : 1 - ease(d / 700) ** 0.8), wetV = [], pos = [], col = [], idx = [], ease = t => { t = Math.min(1, t); return t * t * (3 - 2 * t); };
     for (const [r, d] of rings.entries()) { yield 'apron ring'; const near = d > 500 ? 140 : d > 120 ? 60 : (rings[r + 1] - d) / 2; rim.forEach(p => { const x = p[0] * (half + d) / half, z = p[1] * (half + d) / half, w = d < 5 ? out.wet(x, z) : out.broad(x, z, near), k = (half + (w && !d ? -0.5 : d)) / half,   /* (under the sea's own edge the apron starts half a metre inside, or the bare bed shows as a pale strip where the water's mesh stops) */ y = (w ? out.level(p[0] * k, p[1] * k) : out.heightAt(p[0] * k, p[1] * k)) - 0.06; wetV.push(w); pos.push(p[0] * k, y, p[1] * k); col.push(land.r, land.g, land.b, fade(d)); }); }   /* (the sea does not thin out: it runs on to its own horizon) */
     // (two meshes: the sea is solid and writes depth like any ground, so the finishing passes treat it as ground; the land thins out, so it is drawn as glass)
     const m = rim.length, seaIdx = [], wetAt = i => wetV[i]; for (let r = 0; r + 1 < rings.length; r++) for (let i = 0; i < m; i++) { const a = r * m + i, b = r * m + (i + 1) % m, c = a + m, e = b + m; for (const q of [[a, b, c], [b, e, c]]) (q.every(wetAt) ? seaIdx : idx).push(...q); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(idx); g.computeVertexNormals();
     const apron = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide })); apron.name = 'Land beyond'; apron.frustumCulled = false; apron.renderOrder = -4; environment.add(apron);
+    // from the street it thins out as said; seen from above it stays ground: it keeps its tone and goes over into the haze by its distance from the eye (all haze by 1.9 km), so that no land turns the sky's blue and reads as water
+    apron.material.onBeforeCompile = shader => { shader.uniforms.uApronBase = { value: base || 0 };
+      shader.vertexShader = 'varying vec3 vApron;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vApron = (modelMatrix * vec4(position, 1.0)).xyz;');
+      shader.fragmentShader = 'uniform float uApronBase; varying vec3 vApron;\n' + shader.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>
+        { float high = smoothstep(25.0, 70.0, cameraPosition.y - uApronBase), far = distance(vApron, cameraPosition);
+          #ifdef USE_FOG
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, high * smoothstep(900.0, 1900.0, far));
+          #endif
+          gl_FragColor.a = mix(gl_FragColor.a, 1.0 - smoothstep(2100.0, 2700.0, far), high); }`); };
+    apron.material.customProgramCacheKey = () => 'land-beyond-haze';
     surface.beyondHeight = (x, z) => out.heightAt(x, z) - (Math.max(Math.abs(x), Math.abs(z)) > half ? 0.06 : 0);   // the apron's own height, for what stands on it (style/foliage.js)
     yield 'apron';
     // The town beyond. Seen from the air (a camera coming down from a height) the square of the map used to lie on bare ground. Where the map's own edge is
@@ -219,7 +229,7 @@ export function* townSteps(scene, preset, options = {}) {
         const roof = new THREE.BufferGeometry(); roof.setAttribute('position', new THREE.Float32BufferAttribute(tri.flat().flatMap(n => v[n]), 3)); roof.computeVertexNormals();
         if(district) {
           distantDistrict(environment,items,roof,haze,wallTones,roofTones,mood.night);
-          yield 'district'; walkSurface=edgeWalk(surface,edge,pos,idx,wetAt,m*3,items);
+          yield 'district'; walkSurface=yield* edgeWalkSteps(surface,edge,pos,idx,wetAt,m*3,items);
           yield 'edge walk'; if(walkSurface)paintEdge=edgePavement(environment,apron,edge,scene.size);
         }
         else {
@@ -243,6 +253,12 @@ export function* townSteps(scene, preset, options = {}) {
       const bed = new THREE.Mesh(gb, new THREE.MeshLambertMaterial({ color: G.sand || G.lot, side: THREE.DoubleSide })); bed.name = 'Sea bed beyond'; bed.frustumCulled = false; environment.add(bed);
       const gs = new THREE.BufferGeometry(); gs.setAttribute('position', new THREE.Float32BufferAttribute(top, 3)); gs.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gs.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 2)); gs.setAttribute('aDepth', new THREE.Float32BufferAttribute(new Float32Array(top.length / 3).fill(1.8), 1));   /* (its bed lies 1.8 m down: style/water.js colours by depth) */ gs.setIndex(seaIdx); gs.computeVertexNormals();
       const seaMesh = new THREE.Mesh(gs, water.material); seaMesh.name = 'Sea beyond'; seaMesh.frustumCulled = false; seaMesh.renderOrder = 1; seaMesh.receiveShadow = false; environment.add(seaMesh); water.userData.seaBeyond=seaMesh.uuid; }
+    // The land beyond writes no depth itself (what lies on it, style/foliage.js, would be cut to pieces by it), and what has no depth the finishing pass takes for sky: no film curve,
+    // no haze, so that the same lawn was another green on either side of the square's edge. Its depth is written after both, wherever it is more land than sky.
+    { const solid = apron.material.clone(), drawn = apron.material.onBeforeCompile, key = apron.material.customProgramCacheKey(); Object.assign(solid, { colorWrite: false, depthWrite: true });
+      solid.onBeforeCompile = (shader, renderer) => { drawn.call(solid, shader, renderer); shader.fragmentShader = shader.fragmentShader.replace(/\}\s*$/, '  if (gl_FragColor.a < 0.5) discard;\n}'); };
+      solid.customProgramCacheKey = () => key + '-depth';
+      const under = new THREE.Mesh(g, solid); under.name = 'Land beyond, depth'; under.frustumCulled = false; under.renderOrder = -2; environment.add(under); }
   }
   if (trees.userData.lod) environment.add(yield* trees.userData.lod.beyond(scene, preset, surface, trees.userData.spec)), matchBeyond(environment, preset);   // trees beyond the square, and the far form of all of them
   yield 'beyond';

@@ -4,6 +4,7 @@ import { cycleSites } from './cycle-sites.js';
 // Places trees and street furniture. Positions are chosen from the painted surface classes,
 // so nothing lands inside a building, on water or in the middle of a carriageway. There are many, so they are drawn instanced.
 import * as THREE from 'three';
+import { benchPlaces, playPlace } from './park-things.js';
 import { walkPolyline, walkEven, chances, distanceField, rng, hash2, strokeLine, pointInPolygon, distToPolyline } from './geo.js';
 import { mergeColored, instanced, Batch, instancedByArea, FineBatch, contactShadows } from './mesh.js';
 import { treeLod } from './style/foliage.js';
@@ -1879,29 +1880,24 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
     }
   }
   group.userData.stationSeats=parkBenches.length;
-  { const edgeDist = (x, z, ring) => { let d = Infinity; for (let i = 0; i < ring.length; i++) { const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], ux = bx - ax, uz = bz - az, l2 = ux * ux + uz * uz || 1, t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / l2)); d = Math.min(d, Math.hypot(x - ax - t * ux, z - az - t * uz)); } return d; };
-    const parkGround = (x, z) => { const v = grid.at(x, z); return (v === C.GRASS || v === C.PLAY) && ok(x, z) && !surface.wet.at(x, z); };
+  { const parkGround = (x, z) => { const v = grid.at(x, z); return (v === C.GRASS || v === C.PLAY) && ok(x, z) && !surface.wet.at(x, z); };
+    const taken = [], WILD = new Set(['golf', 'golf_course', 'driving_range', 'fairway', 'green', 'tee', 'rough', 'grassland', 'meadow', 'scrub', 'heath', 'greenfield']);
+    const FOOT = { bench: [[-0.8, 0], [0, 0], [0.8, 0], [0, 0.8], [0, 2.6]], slide: [[0, -1.2], [0, 0], [0, 1.5], [0, 3.3], [0.6, 0], [-0.6, 0]], other: [[-1.7, -0.8], [1.7, -0.8], [-1.7, 0.8], [1.7, 0.8], [0, 0], [0, 1.8], [0, -1.8]] };
+    const fits = (clear, footprint) => (x, z, rot) => { if (!inside(x, z, 3) || taken.some(q => Math.hypot(q[0] - x, q[1] - z) < q[2] + clear)) return false; const sn = Math.sin(rot), cs = Math.cos(rot);
+      return (FOOT[footprint] || FOOT.other).every(([u, v]) => { const px = x + cs * u + sn * v, pz = z - sn * u + cs * v; return parkGround(px, pz) && !solids.hit(px, pz, null, 0.45); }); };
+    const put1 = (b, clear) => { if (!b) return null; taken.push([b.x, b.z, clear]); return { x: b.x, y: ground(b.x, b.z), z: b.z, rot: b.rot }; };
     for (const area of scene.areas || []) {
       if ((area.kind !== 'grass' && area.kind !== 'play') || !area.rings?.[0] || area.rings[0].length < 3) continue;
-      const ring = area.rings[0]; let size = 0, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, cx = 0, cz = 0;
-      for (let i = 0; i < ring.length; i++) { const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length]; size += ax * bz - bx * az; x0 = Math.min(x0, ax); x1 = Math.max(x1, ax); z0 = Math.min(z0, az); z1 = Math.max(z1, az); cx += ax; cz += az; }
-      size = Math.abs(size) / 2; cx /= ring.length; cz /= ring.length;
-      if (size < 220 || size > 30000) continue;
-      const rand = rng(Math.round(cx * 13 + cz * 7) + 911), taken = [];
-      const place = (clear, edge0, edge1, tries, footprint) => { for (let k = 0; k < tries; k++) { const x = x0 + rand() * (x1 - x0), z = z0 + rand() * (z1 - z0);
-        if (!inside(x, z, 3) || !pointInPolygon(x, z, area.rings)) continue; const d = edgeDist(x, z, ring); if (d < edge0 || d > edge1) continue;
-        if (taken.some(q => Math.hypot(q[0] - x, q[1] - z) < q[2] + clear)) continue;
-        const rot = footprint === 'bench' ? Math.atan2(cx - x, cz - z) : Math.round(rand() * 4) * Math.PI / 2 + (rand() - 0.5) * 0.3, sn = Math.sin(rot), cs = Math.cos(rot);
-        const pts = footprint === 'bench' ? [[-0.8, 0], [0, 0], [0.8, 0], [0, 0.8]] : footprint === 'slide' ? [[0, -1.2], [0, 0], [0, 1.5], [0, 3.3], [0.6, 0], [-0.6, 0]] : [[-1.7, -0.8], [1.7, -0.8], [-1.7, 0.8], [1.7, 0.8], [0, 0], [0, 1.8], [0, -1.8]];
-        if (!pts.every(([u, v]) => { const px = x + cs * u + sn * v, pz = z - sn * u + cs * v; return parkGround(px, pz) && !solids.hit(px, pz, null, 0.45); })) continue;
-        taken.push([x, z, clear]); return { x, y: ground(x, z), z, rot }; } return null; };
-      if (area.kind === 'play') {                                          // play equipment only where the map says playground: a lawn in a castle or a shrine is not one
-        const sw = place(3.2, 4.5, 1e9, 60, 'swing'); if (sw) { swings.push(sw); for (const sx of [-1.6, 1.6]) for (const sz of [-0.75, 0.75]) solids.as('play_equipment').circle(sw.x + cos(sw.rot) * sx + sin(sw.rot) * sz, sw.z - sin(sw.rot) * sx + cos(sw.rot) * sz, 0.08, 2.3); }
-        const sl = place(3.4, 4.5, 1e9, 60, 'slide'); if (sl) { slides.push(sl); solids.as('play_equipment').segment(sl.x - sin(sl.rot) * 1.1, sl.z - cos(sl.rot) * 1.1, sl.x + sin(sl.rot) * 3.2, sl.z + cos(sl.rot) * 3.2, 0.4, 1.6); }
-        const sp = place(2.6, 3.5, 1e9, 40, 'pit'); if (sp) { sandpits.push(sp); }
+      const ring = area.rings[0]; let size = 0; for (let i = 0; i < ring.length; i++) { const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length]; size += ax * bz - bx * az; }
+      size = Math.abs(size) / 2; if (size < 220 || (size > 30000 && WILD.has(area.was))) continue; yield 'buildProps';
+      const place = (clear, edge, salt, footprint) => put1(playPlace(area.rings, half, scene.origin, edge, salt, fits(clear, footprint)), clear);   // (park-things.js: the same place in every square)
+      if (area.kind === 'play' && size <= 30000) {                         // play equipment only where the map says playground: a lawn in a castle or a shrine is not one
+        const sw = place(3.2, 4.5, 1, 'swing'); if (sw) { swings.push(sw); for (const sx of [-1.6, 1.6]) for (const sz of [-0.75, 0.75]) solids.as('play_equipment').circle(sw.x + cos(sw.rot) * sx + sin(sw.rot) * sz, sw.z - sin(sw.rot) * sx + cos(sw.rot) * sz, 0.08, 2.3); }
+        const sl = place(3.4, 4.5, 2, 'slide'); if (sl) { slides.push(sl); solids.as('play_equipment').segment(sl.x - sin(sl.rot) * 1.1, sl.z - cos(sl.rot) * 1.1, sl.x + sin(sl.rot) * 3.2, sl.z + cos(sl.rot) * 3.2, 0.4, 1.6); }
+        const sp = place(2.6, 3.5, 3, 'pit'); if (sp) { sandpits.push(sp); }
         for (const [q, r] of [[sp, 2.3], [sw, 2.4], [sl, 1.6]]) if (q) (surface.bare = surface.bare || []).push([q.x, q.z, r]); if (sl) surface.bare.push([sl.x + sin(sl.rot) * 2.6, sl.z + cos(sl.rot) * 2.6, 1.2]);
       }
-      for (let k = 0, n = Math.max(2, Math.min(6, Math.round(size / 300))); k < n; k++) { const b = place(1.6, 1.4, 4.5, 50, 'bench'); if (b) { parkBenches.push(b); solids.as('bench').segment(b.x - cos(b.rot) * 0.75, b.z + sin(b.rot) * 0.75, b.x + cos(b.rot) * 0.75, b.z - sin(b.rot) * 0.75, 0.3, 0.9); } }
+      for (const q of benchPlaces(area.rings, half, scene.origin, fits(1.6, 'bench'))) { const b = put1(q, 1.6); parkBenches.push(b); solids.as('bench').segment(b.x - cos(b.rot) * 0.75, b.z + sin(b.rot) * 0.75, b.x + cos(b.rot) * 0.75, b.z - sin(b.rot) * 0.75, 0.3, 0.9); }
     }
     const wood = '#a8713f', iron = '#3a3f42', pipe = (x0, y0, z0, x1, y1, z1, r, color) => { const d = new THREE.Vector3(x1 - x0, y1 - y0, z1 - z0), len = d.length(), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); return { geometry: cyl(r, r, len, 8), color, matrix: new THREE.Matrix4().compose(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), q, new THREE.Vector3(1, 1, 1)), smooth: true }; };
     // a park bench: cast-iron ends, a seat of four slats and a back of three, leaning a little, with arm rests

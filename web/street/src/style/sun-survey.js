@@ -1,6 +1,6 @@
 // Height envelope along the sun direction. For a point in a street this
 // gives the minimum elevation that can receive direct light. Units: metres.
-export function shadowHeights(n,step,ground,roof,sun){
+export function* shadowHeightSteps(n,step,ground,roof,sun){
   const shadow=ground.slice(),run=Math.hypot(sun.x,sun.z);
   if(run<1e-5 || sun.y<=0)return shadow;
   const ray=[];
@@ -8,7 +8,7 @@ export function shadowHeights(n,step,ground,roof,sun){
     const dx=Math.round(t*sun.x/run),dz=Math.round(t*sun.z/run);
     ray.push([dx,dz,t*step*sun.y/run]);
   }
-  for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+  for(let z=0;z<n;z++){ if((z&15)===15)yield 'sky survey'; for(let x=0;x<n;x++){
     const i=z*n+x;
     for(const [dx,dz,drop] of ray){
       const a=x+dx,b=z+dz;
@@ -16,9 +16,10 @@ export function shadowHeights(n,step,ground,roof,sun){
       const j=a+b*n;
       shadow[i]=Math.max(shadow[i],ground[j]+roof[j*4]*.5-drop);
     }
-  }
+  }}
   return shadow;
 }
+export const shadowHeights=(...a)=>{const job=shadowHeightSteps(...a);let r;do r=job.next();while(!r.done);return r.value;};
 
 // Projected solid angle between two elevations in a horizontal receiver's
 // hemisphere. A tall building does not keep getting brighter indefinitely.

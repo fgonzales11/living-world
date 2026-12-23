@@ -219,6 +219,13 @@ export function placesIn(town, walks, city = null) {
   const parked = []; city?.traverse(o => { if (o.userData.parked) parked.push(...o.userData.parked); });
   return [...sittingPlaces(city, town), ...standingPlaces(walks, town)].filter(p => afoot(town, p.x, p.z, p.kind === 'wait' ? 0.4 : 0.5) && !parked.some(c => Math.hypot(c.x - p.x, c.z - p.z) < 2.6));
 }
+/** Who stood about in the last square goes on doing so in the next (shift: from its places to the new ones), but for those who are no longer on a pavement or
+    a lawn there. Whoever sits keeps the seat only where the next square has it too: without it they sat on air. */
+export function carryOver(standing, places, next, shift) {
+  for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i]; o.x += shift[0]; o.z += shift[1]; o.y += shift[2] || 0; o.place = { taken: true };
+    const seat = o.kind === 'sit' && places.find(p => p.kind === 'sit' && !p.taken && Math.hypot(p.x - o.x, p.z - o.z) < 0.5); if (seat) { seat.taken = true; Object.assign(o, { x: seat.x, z: seat.z, heading: seat.heading, up: seat.up, place: seat }); }
+    if ((o.kind === 'sit' && !seat) || Math.max(Math.abs(o.x), Math.abs(o.z)) > next.half - 3 || !afoot(next, o.x, o.z, 0.4)) standing.splice(i, 1); }
+}
 /** lite: a phone. Returns { group, has(o), most(cap), enter(town, walks, shift), blocks(x, z, y, from, body), update(dt, people, camera, frustum, me) }: see street-life.js. */
 export function createPeople({ lite = false, warm = null } = {}) {
   const group = new THREE.Group(); group.name = 'People'; const states = new Map(), spare = new Map(), loaded = [], failed = new Set(), A = hold(), B = hold(), ball = new THREE.Sphere(new THREE.Vector3(), 1.6);
@@ -278,7 +285,7 @@ export function createPeople({ lite = false, warm = null } = {}) {
     enter(next, walks, shift = null, city = null) {
       town = next; places = placesIn(next, walks, city);
       if (!shift) { standing.length = 0; return; }
-      for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i]; o.x += shift[0]; o.z += shift[1]; o.y += shift[2] || 0; o.place = { taken: true }; if (Math.max(Math.abs(o.x), Math.abs(o.z)) > next.half - 3 || !afoot(next, o.x, o.z, 0.4)) standing.splice(i, 1); }
+      carryOver(standing, places, next, shift);
     },
     /** Whether someone who stands is in the way at (x, z); one may always move away. */
     blocks(x, z, y, from, body = 0.3) { for (const o of standing) { if (!states.has(o.id) || Math.abs(o.x - x) > 2 || Math.abs(o.z - z) > 2 || (y != null && Math.abs(y - o.y) > 1.8)) continue; const d = Math.hypot(o.x - x, o.z - z); if (d < body + 0.22 && !(from && d >= Math.hypot(o.x - from.x, o.z - from.z))) return true; } return false; },

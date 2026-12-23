@@ -1,7 +1,7 @@
 // Decides the surface classes, the carving of the terrain, the bridges and the walkable places from a scene spec.
 // Both the look (world.js) and collision (play.js) use this, so they cannot disagree.
 // Depends on neither the DOM nor three.js.
-import { finish } from './steps.js';
+import { finish, live } from './steps.js';
 import { Grid, fillPolygon, strokeLine, walkPolyline, polylineLength, pointInPolygon, distToPolyline } from './geo.js';
 import { distanceSteps, refine, stillWater, pierCells, pierLevels, keepDry, splitShore } from './waterline.js';
 import { findRaised, metres, raise } from './elevated.js';
@@ -246,7 +246,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
         if (round < rounds - 3) for (const list of shared) { let sum = 0, weight = 0; for (const [p, k] of list) { const w = p.road.width * p.road.width; sum += p.hs[k] * w; weight += w; } const h = sum / weight; for (const [p, k] of list) p.hs[k] = h; }
         for (const [p, k, q, j] of inRoad) p.hs[k] = q.hs[j];
         for (const [p, k, q, j, most, both] of beside) { const d = p.hs[k] - q.hs[j], over = Math.abs(d) - most; if (over > 0) { const t = Math.sign(d) * over; if (both) { p.hs[k] -= t / 2; q.hs[j] += t / 2; } else if (!q.narrow || q.road.kind === 'steps') p.hs[k] -= t; } }
-        let eased = 0; for (const p of profiles) { if (!p) continue; if (++eased % 40 === 0) yield 'surface easing'; const { hs, ss, land } = p, usual = p.road.kind === 'steps' ? 0.6 : p.road.kind === 'footpath' || p.road.kind === 'promenade' ? 0.25 : p.road.kind === 'lane' || p.road.kind === 'alley' ? 0.15 : 0.09, g = land.map(v => Math.max(usual, v));
+        let eased = 0; for (const p of profiles) { if (!p) continue; if (++eased % 8 === 0) yield 'surface easing'; const { hs, ss, land } = p, usual = p.road.kind === 'steps' ? 0.6 : p.road.kind === 'footpath' || p.road.kind === 'promenade' ? 0.25 : p.road.kind === 'lane' || p.road.kind === 'alley' ? 0.15 : 0.09, g = land.map(v => Math.max(usual, v));
           for (let ease = 0; ease < 4; ease++) { const up = hs.slice(), down = hs.slice();
           for (let k = 1; k < hs.length; k++) { up[k] = Math.min(up[k], up[k - 1] + g[k] * (ss[k] - ss[k - 1])); down[k] = Math.max(down[k], down[k - 1] - g[k] * (ss[k] - ss[k - 1])); }
           for (let k = hs.length - 2; k >= 0; k--) { up[k] = Math.min(up[k], up[k + 1] + g[k] * (ss[k + 1] - ss[k])); down[k] = Math.max(down[k], down[k + 1] - g[k] * (ss[k + 1] - ss[k])); }
@@ -622,7 +622,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
       count: 0,
       // as(type): what the shapes added next are (a tree, a pole, a guard rail…). It stays until changed. For the export that simulations read.
       as(type) { tagNow = type || 'other'; return api; },
-      get tag() { return tagNow; }, byId(id) { return items[id] || null; },   /* every solid keeps one number for good (the order it was put down in); the export and world.interventions use it */
+      byId(id) { return items[id] || null; },   /* every solid keeps one number for good (the order it was put down in); the export and world.interventions use it */
       // Everything that blocks the way, as the shapes themselves (for a program outside: more exact than probing point by point). A circle is a
       // post, a trunk, a pole; a segment is a wall, a rail, a fence, with r the half thickness. `top` is the height (y) of its top: above it one is clear.
       list() { return items.filter(s => !s.off).map(s => s.ax === s.bx && s.az === s.bz ? { id: s.id, kind: 'circle', x: s.ax, z: s.az, r: s.r, top: s.top, type: s.type, base: s.base, ...(s.intervention ? { intervention: s.intervention } : {}) } : { id: s.id, kind: 'segment', ax: s.ax, az: s.az, bx: s.bx, bz: s.bz, r: s.r, top: s.top, type: s.type, base: s.base, ...(s.intervention ? { intervention: s.intervention } : {}) }); },
@@ -647,7 +647,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
       },
       movers: [],
     };
-    return api;
+    return live(api, { tag: () => tagNow });                               // (read afresh, and not kept by the shape: steps.js)
   })();
   const block = new Grid(size, cell);                                   // walls and hedges (written later by scatter.js). They can be jumped
   const canWalk = (x, z, y, policy = 'free') => {
