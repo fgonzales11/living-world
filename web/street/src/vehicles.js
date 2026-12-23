@@ -7,7 +7,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { quality } from './style/quality.js';
 import { KINDS, kindFor, paintFor } from './vehicle-kinds.js';
-import { loadSeated } from './seated.js';
+import { loadSeated, cutFor } from './seated.js';
+export const SEAT_DROP = 0.05, FLOOR = 0.24;                                  // the hips sit this far below a file's seat mark; no part of who sits comes nearer the road than FLOOR
 
 const FILES = {                                                              // (each written out, so that the build finds and copies them)
   sedan03: new URL('../models/vehicles/sedan03.glb', import.meta.url),
@@ -97,6 +98,16 @@ export function vehicleMaterials(skin = m => m) {
   for (const k of Object.keys(M)) M[k] = skin(M[k]); return M;
 }
 
+/**
+ * Where people sit in a vehicle of kind k whose file has the measures x, in the file's own frame: [{ x, y, z: the hips, side: 1 the driver's and -1 the one beside
+ * (x is mirrored by the side of the road), row: a bus's seats, low: no part of the figure is kept below this height above the road }]. tools/seat-check.mjs holds every
+ * corner of every figure against the body's own outline with this list.
+ */
+export function seatsOf(k, x) {
+  const [sx, sy, sz] = x.seat, y = sy - SEAT_DROP + (k.seatUp || 0), low = x.low ?? FLOOR, most = k.cut ?? 9, list = [{ x: sx, y, z: sz - 0.06, side: 1, low, most }, { x: -sx, y, z: sz - 0.06, side: -1, low, most }];
+  if (x.rows) { list.pop(); let row = 0; for (const [rx, ry, rz] of x.rows) list.push({ x: rx, y: ry, z: rz, side: 1, row: row++, low: x.rowLow ?? low, most: 9 }); }
+  return list;
+}
 /** All vehicles that are drawn as instances. Each frame: begin(camera), add(...) for each, end(). */
 export function createFleet({ lite = false, skin = m => m } = {}) {
   const group = new THREE.Group(); group.name = 'Vehicles'; const M = vehicleMaterials(skin), models = {}, batches = new Map(); let ready = false, started = false, eye = null, parked = [], warming = null, people = [];
@@ -125,10 +136,9 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
     for (const part of m.lods[lod]) put(key, part, B, paint, part.mat === 'lampF' ? o.head : o.brake);
     if (k.sign) for (const part of m.sign) put(key + 's', part, B, paint, o.head ? 1 : 0.12);
     if (o.driver && lod < 2 && people.length) {                           // someone of people.js at the wheel, and now and then one beside
-      o.who ??= Math.floor(Math.random() * people.length); o.mate ??= Math.random() < 0.3 ? Math.floor(Math.random() * people.length) : -1; const [sx, sy, sz] = m.x.seat;
-      for (const [who, side] of [[o.who, o.driver], [o.mate, -o.driver]]) if (who >= 0) { W.multiplyMatrices(B, t.makeTranslation(side * sx, sy - 0.05, sz - 0.06)); for (const part of people[who]) put('p' + part.id, part, W); }
-      if (k.file === 'bus') for (let row = 0; row < 9; row++) for (const sx of [-0.64, 0.64]) { const n = (row * 2 + (sx > 0 ? 1 : 0)) * 7 + o.who * 3;      // and some of its seats taken (the rows of tools/make-vehicles.py)
-        if (n % 5 < 2) { W.multiplyMatrices(B, t.makeTranslation(sx, 1.0, -3.8 + row * 0.82 + 0.05)); for (const part of people[n % people.length]) put('p' + part.id, part, W); } }
+      o.who ??= Math.floor(Math.random() * people.length); o.mate ??= Math.random() < 0.3 ? Math.floor(Math.random() * people.length) : -1;
+      for (const seat of seatsOf(k, m.x)) { const who = seat.row == null ? (seat.side > 0 ? o.who : o.mate) : (seat.row * 7 + o.who * 3) % 5 < 2 ? (seat.row + o.who) % people.length : -1; if (who < 0) continue;      // some of a bus's seats are taken
+        W.multiplyMatrices(B, t.makeTranslation(seat.side * o.driver * seat.x, seat.y, seat.z)); for (const part of cutFor(people[who], seat.y * size, seat.low, seat.most)) put('p' + part.id, part, W); }
     } else if (o.driver && lod < 2) { if (o.driver < 0) B.scale(s.set(-1, 1, 1)); for (const part of o.driver < 0 ? m.mirrored : m.driver) put(k.file + 'd', part, B); }
   }
   return { group, add, materials: M, get ready() { return ready; }, models, kinds: KINDS, get parked() { return parked; },
@@ -150,7 +160,7 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
         }
         ready = true;
         if (!lite) loadSeated().then(async list => {                        // those who sit in them come after, without holding the vehicles up; plain figures sit there meanwhile
-          if (warm) { const g = new THREE.Group(); for (const body of list) for (const part of body) { const i = new THREE.InstancedMesh(part.geometry, part.material, 1); i.setMatrixAt(0, B.identity()); g.add(i); } await warm(g).catch(() => {}); for (const i of g.children) i.dispose(); }
+          if (warm) { const g = new THREE.Group(); for (const body of list) for (const part of body[0].parts) { const i = new THREE.InstancedMesh(part.geometry, part.material, 1); i.setMatrixAt(0, B.identity()); g.add(i); } await warm(g).catch(() => {}); for (const i of g.children) i.dispose(); }
           people = list; }).catch(() => {}); }).catch(error => console.warn('The vehicles stay plain:', error?.message || error)); },
     /** The cars that stand in a town (the list scatter.js made), each given a kind that fits its bay and a paint. */
     park(items = []) { parked = items.map(c => { const h = Math.abs(Math.sin(c.x * 12.9898 + c.z * 78.233) * 43758.5453) % 1, kind = c.kind || kindFor(h, c.bay || 'sedan'), at = new THREE.Matrix4();
