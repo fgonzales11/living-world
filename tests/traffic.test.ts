@@ -29,6 +29,17 @@ describe('the lanes cars use', () => {
   });
 });
 
+describe('the kinds of vehicle', () => {
+  it('are mostly cars in white, black, grey and silver, with a few buses and taxis, and fit the bays they park in', async () => {
+    // @ts-expect-error plain JavaScript
+    const { KINDS, PAINTS, kindFor, paintFor } = await import('../web/street/src/vehicle-kinds.js'); const n: Record<string, number> = {}; for (let i = 0; i < 1000; i++) { const k = kindFor(i / 1000); n[k] = (n[k] || 0) + 1; }
+    expect(n.sedan + n.hatch + n.suv).toBeGreaterThan(650); expect(n.bus).toBeLessThan(80); expect(n.bus).toBeGreaterThan(20); expect(n.kei).toBeUndefined(); expect(kindFor(0.5, 'kei')).toBe('kei');
+    for (let i = 0; i < 50; i++) { const k = KINDS[kindFor(i / 50, 'sedan')]; expect(k.long).toBeLessThan(2.7); expect(k.half).toBeLessThan(1); }
+    const plain = PAINTS.filter((c: string) => { const [r, g, b] = [1, 3, 5].map((j) => parseInt(c.slice(j, j + 2), 16)); return Math.max(r, g, b) - Math.min(r, g, b) < 24; }); expect(plain.length / PAINTS.length).toBeGreaterThan(0.6);
+    expect(paintFor('taxi', 0.3)).toBe(KINDS.taxi.paint); expect(PAINTS).toContain(paintFor('sedan', 0.42));
+  });
+});
+
 describe('cars', () => {
   it('drive about without touching each other, on the ground, and only near the one who plays', () => {
     const t = makeTraffic(TRAFFIC, dice(5)); t.enter(town()); let went = 0; const who = me();
@@ -46,8 +57,8 @@ describe('cars', () => {
   });
   it('stop for a light that turns red after they took the junction, while there is still room to', () => {
     let car = 'green'; const lit = town('right', { signals: () => [-160, -80, 0, 80, 160].flatMap((x) => [-160, -80, 0, 80, 160].map((z) => ({ x, z, approaches: [[0, 1], [0, -1], [1, 0], [-1, 0]].map((from) => ({ from, car })) }))) });
-    let tried = 0; for (let seed = 1; seed < 21; seed++) { car = 'green'; const t = makeTraffic({ ...TRAFFIC, people: 0, cars: 1 }, dice(seed)); t.enter(lit); run(t, 1, me()); const c = t.cars[0], left = () => c.legs[0].track.length - c.s;
-      for (let i = 0; i < 3000 && (c.legs[0].turn || c.v < 5 || left() > 14.5 || left() < 13.5); i++) t.step(1 / 30, me(), null); if (c.legs[0].turn || !t.cars.includes(c) || !c.legs[0].lamp || c.v ** 2 / 7 > left() - 3) continue;   // (no light there, or too fast to stop: it drives on)
+    let tried = 0; for (let seed = 1; seed < 61; seed++) { car = 'green'; const t = makeTraffic({ ...TRAFFIC, people: 0, cars: 1 }, dice(seed)); t.enter(lit); run(t, 1, me()); const c = t.cars[0], left = () => c.legs[0].track.length - c.s;
+      for (let i = 0; i < 3000 && (c.legs[0].turn || c.v < 5 || left() > 14.5 || left() < 13.5); i++) t.step(1 / 30, me(), null); if (c.legs[0].turn || !t.cars.includes(c) || !c.legs[0].lamp || c.v ** 2 / 7 > left() - c.long - 0.8 - c.v * 0.25) continue;   // (no light there, or too fast to stop: it drives on)
       tried++; car = 'red'; const lane = c.legs[0]; run(t, 8, me()); expect(c.legs[0]).toBe(lane); expect(c.v).toBeLessThan(0.1); car = 'green'; run(t, 6, me()); expect(c.legs[0]).not.toBe(lane); }
     expect(tried).toBeGreaterThan(3);
   });

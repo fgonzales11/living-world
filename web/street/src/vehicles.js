@@ -1,0 +1,125 @@
+// The vehicles of the street as modelled shapes (models/vehicles/*.glb, made by tools/make-vehicles.py): the moving ones of traffic.js, the parked ones of
+// scatter.js and the car one drives oneself. One fleet draws them all: each kind in three levels of detail chosen by distance, each level a handful of
+// instanced shapes by material (paint that takes the instance's colour, glass, bright metal, dark trim, lamps), and four wheels that turn and steer.
+// Nothing here is needed for the street to work: until the files are there, and if they fail, street-life.js and scatter.js draw their plain shapes.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { quality } from './style/quality.js';
+import { KINDS, kindFor, paintFor } from './vehicle-kinds.js';
+
+const FILES = {
+  sedan: new URL('../models/vehicles/sedan.glb', import.meta.url), hatch: new URL('../models/vehicles/hatch.glb', import.meta.url), suv: new URL('../models/vehicles/suv.glb', import.meta.url),
+  van: new URL('../models/vehicles/van.glb', import.meta.url), pickup: new URL('../models/vehicles/pickup.glb', import.meta.url), bus: new URL('../models/vehicles/bus.glb', import.meta.url),
+  roadster: new URL('../models/vehicles/roadster.glb', import.meta.url),
+};
+const loading = new Map();
+/** A file's shapes: { lods: [parts, parts, parts], wheels: [parts, parts], driver, sign, steer, x: its measures }, a part being { geometry, mat }. */
+export function loadVehicle(file) {
+  if (!loading.has(file)) loading.set(file, new GLTFLoader().loadAsync(FILES[file].href).then(gltf => {
+    const m = { lods: [[], [], []], wheels: [[], []], driver: [], sign: [], steer: [], x: gltf.scene.userData };
+    gltf.scene.traverse(o => { if (!o.isMesh) return; const [, group, lod, mat] = o.name.match(/^([a-z]+)(\d?)_(\w+)$/) || []; const part = { geometry: o.geometry, mat };
+      if (group === 'body') m.lods[+lod].push(part); else if (group === 'wheel') m.wheels[+lod].push(part); else if (m[group]) m[group].push(part); });
+    m.mid = (m.x.axles[0] + m.x.axles[1]) / 2; m.mirrored = m.driver.map(d => ({ ...d, mat: 'trimD' })); return m; }));
+  return loading.get(file);
+}
+
+const GLOW = shader => {                                                    // a lamp is lit by its instance's colour, and keeps its own colour whatever that is
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vGlow;').replace('#include <color_vertex>', 'vColor = color; vGlow = 1.0;\n#ifdef USE_INSTANCING_COLOR\n  vGlow = instanceColor.r;\n#endif');
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vColor.rgb * vGlow;');
+};
+const COAT = shader => {                                                    // lacquer: flakes under the clear coat, the faint waviness of the coat itself, and the road's dirt along the sills
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vObj = position;');
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
+    varying vec3 vObj; float carDirt = 0.0;
+    float carNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec4 h = fract(sin(vec4(dot(i, vec2(12.9898, 78.233)), dot(i + vec2(1, 0), vec2(12.9898, 78.233)), dot(i + vec2(0, 1), vec2(12.9898, 78.233)), dot(i + vec2(1, 1), vec2(12.9898, 78.233)))) * 43758.5453); return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+    carDirt = smoothstep(0.66, 0.2, vObj.y) * (0.3 + 0.5 * carNoise(vObj.zy * 7.0) * carNoise(vObj.zy * 23.0 + 3.0)) * 0.8; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.115, 0.095), carDirt);`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.95, carDirt);')
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+    { vec3 c = floor(vObj * 1500.0), h = fract(sin(vec3(dot(c, vec3(12.9898, 78.233, 37.719)), dot(c, vec3(39.346, 11.135, 83.155)), dot(c, vec3(73.156, 52.235, 9.151)))) * 43758.5453) - 0.5;
+      normal = normalize(normal + h * 0.1 * clamp(1.0 - fwidth(vObj.x + vObj.y + vObj.z) * 1100.0, 0.0, 1.0)); }`)
+    .replace('#include <clearcoat_normal_fragment_maps>', '#include <clearcoat_normal_fragment_maps>\n  #ifdef USE_CLEARCOAT\n    clearcoatNormal = normalize(clearcoatNormal + 0.004 * sin(vObj.zxy * 170.0));\n  #endif')
+    .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n  #ifdef USE_CLEARCOAT\n    material.clearcoat *= 1.0 - carDirt;\n  #endif');
+};
+/** The materials of all vehicles. skin: what the style does to each (the 'code' style marks them). */
+export function vehicleMaterials(skin = m => m) {
+  const lamp = (color, emissive, k, more = {}) => { const m = new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: k, vertexColors: true, roughness: 0.2, ...more }); m.onBeforeCompile = GLOW; m.customProgramCacheKey = () => 'vehicle-lamp'; return m; };
+  const fine = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.1 }); fine.onBeforeCompile = COAT; fine.customProgramCacheKey = () => 'vehicle-coat';
+  const M = { fine, plain: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.3 }),
+    glass: new THREE.MeshStandardMaterial({ color: '#7b8a94', vertexColors: false, roughness: 0.03, metalness: 0.92, transparent: true, opacity: 0.56, depthWrite: false, envMapIntensity: 1.25 }),
+    chrome: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.27, metalness: 1 }), trimD: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0 }),
+    lampF: lamp('#f2f5f7', '#fff0cf', 5, { metalness: 0.55, roughness: 0.12 }), lampB: lamp('#9c1512', '#ff2a18', 2.6) };
+  for (const k of Object.keys(M)) M[k] = skin(M[k]); return M;
+}
+
+/** All vehicles that are drawn as instances. Each frame: begin(camera), add(...) for each, end(). */
+export function createFleet({ lite = false, skin = m => m } = {}) {
+  const group = new THREE.Group(); group.name = 'Vehicles'; const M = vehicleMaterials(skin), models = {}, batches = new Map(); let ready = false, started = false, eye = null, parked = [];
+  const frustum = new THREE.Frustum(), clip = new THREE.Matrix4(), ball = new THREE.Sphere(), B = new THREE.Matrix4(), W = new THREE.Matrix4(), t = new THREE.Matrix4(), e = new THREE.Euler(0, 0, 0, 'YXZ'), color = new THREE.Color(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tilt = new THREE.Quaternion(), v = new THREE.Vector3();
+  function batch(key, part, tinted) {
+    let b = batches.get(key); if (b && b.n < b.cap) return b;
+    const cap = b ? b.cap * 2 : 8, fine = part.mat === 'paint', mesh = new THREE.InstancedMesh(part.geometry, fine ? M.fine : M[part.mat], cap); mesh.name = 'Vehicle ' + key; mesh.frustumCulled = false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.castShadow = !lite && (part.mat === 'paint' || part.mat === 'trim'); mesh.receiveShadow = part.mat !== 'glass'; if (part.mat === 'glass') mesh.renderOrder = 3; if (tinted) mesh.setColorAt(0, color.set('#ffffff'));
+    if (b) { mesh.instanceMatrix.array.set(b.mesh.instanceMatrix.array); if (tinted) mesh.instanceColor.array.set(b.mesh.instanceColor.array); group.remove(b.mesh); b.mesh.dispose(); }
+    group.add(mesh); b = { mesh, n: b ? b.n : 0, cap, fine }; batches.set(key, b); return b;
+  }
+  const put = (key, part, matrix, tint = null, glow = null) => { const tinted = part.mat === 'paint' || part.mat === 'lampF' || part.mat === 'lampB', b = batch(key + part.mat, part, tinted), i = b.n++; b.mesh.setMatrixAt(i, matrix); if (tinted) b.mesh.setColorAt(i, part.mat === 'paint' ? tint : color.setScalar(glow ?? 0)); };
+  const level = d => { const near = quality.near; return d < near ? 0 : d < near * 3.2 ? 1 : 2; };
+  /**
+   * One vehicle. at: where it stands (a matrix: on the ground, midway between its axles, facing +z). paint: a THREE.Color. o: { lod: what it was drawn as before (kept in o),
+   * spin: how far the wheels have turned, steer, pitch, roll: how the body leans on its springs, head, brake: how brightly the lamps are lit, driver: 1 or -1 for the side where one sits }.
+   */
+  function add(kind, at, paint, o) {
+    const k = KINDS[kind], m = models[k.file]; if (!m) return; const a = at.elements; ball.center.set(a[12], a[13] + 1, a[14]); ball.radius = k.long + 7; if (!frustum.intersectsSphere(ball)) return;
+    const d = eye.distanceTo(ball.center) / (k.long > 4 ? 1.8 : 1); let lod = level(d); if (o.lod != null && lod !== o.lod) lod = level(d * (lod > o.lod ? 0.92 : 1.08)); o.lod = lod;
+    const size = k.scale || 1, R = m.x.R * size, key = k.file + lod; B.copy(at); if (size !== 1) B.scale(s.setScalar(size));
+    if (lod < 2) for (const [i, z] of m.x.axles.entries()) for (const side of [1, -1]) {
+      W.multiplyMatrices(B, t.makeRotationFromEuler(e.set(side * (o.spin || 0), (side > 0 ? 0 : Math.PI) + (i ? 0 : o.steer || 0), 0)).setPosition(side * m.x.track, m.x.R, z - m.mid)); for (const part of m.wheels[lod]) put(key + 'w', part, W); }
+    if (o.pitch || o.roll) B.multiply(t.makeRotationFromEuler(e.set(o.pitch || 0, 0, o.roll || 0)).setPosition(0, m.x.R - m.x.R * Math.cos(o.pitch || 0), -m.mid)); else B.multiply(t.makeTranslation(0, 0, -m.mid));
+    for (const part of m.lods[lod]) put(key, part, B, paint, part.mat === 'lampF' ? o.head : o.brake);
+    if (k.sign) for (const part of m.sign) put(key + 's', part, B, paint, o.head ? 1 : 0.12);
+    if (o.driver && lod < 2) { if (o.driver < 0) B.scale(s.set(-1, 1, 1)); for (const part of o.driver < 0 ? m.mirrored : m.driver) put(k.file + 'd', part, B); }
+  }
+  return { group, add, materials: M, get ready() { return ready; }, models,
+    /** Fetches the shapes, once, when the street is already on screen. */
+    load() { if (started) return; started = true; const files = [...new Set(Object.values(KINDS).filter(k => k.share || k.parks).map(k => k.file))];
+      return Promise.all(files.map(f => loadVehicle(f).then(m => { models[f] = m; }))).then(() => { ready = true; }).catch(error => console.warn('The vehicles stay plain:', error?.message || error)); },
+    /** The cars that stand in a town (the list scatter.js made), each given a kind that fits its bay and a paint. */
+    park(items = []) { parked = items.map(c => { const h = Math.abs(Math.sin(c.x * 12.9898 + c.z * 78.233) * 43758.5453) % 1, kind = kindFor(h, c.bay || 'sedan'), at = new THREE.Matrix4();
+      q.setFromAxisAngle(up, c.rot || 0); if (c.up) q.premultiply(tilt.setFromUnitVectors(up, v.set(c.up[0], c.up[1], c.up[2]))); at.compose(p.set(c.x, c.y - 0.015, c.z), q, s.set(1, 1, 1));
+      return { kind, at, paint: new THREE.Color(paintFor(kind, (h * 97) % 1)), o: { lod: null, steer: ((h * 31) % 1 - 0.5) * 0.5 * ((h * 7) % 1 < 0.3 ? 1 : 0), head: 0, brake: 0.05 } }; }); },
+    begin(camera) { eye = camera.position; frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); for (const b of batches.values()) b.n = 0; },
+    /** night: 0 to 1, for the tail lamps of the parked. */
+    end(night = 0) { if (ready) for (const c of parked) { c.o.brake = night ? 0.0 : 0.05; add(c.kind, c.at, c.paint, c.o); }
+      const paint = quality.level === 'ultra' || quality.level === 'high' ? M.fine : M.plain;
+      for (const b of batches.values()) { const m = b.mesh; m.count = b.n; m.visible = b.n > 0; if (!b.n) continue; if (b.fine && m.material !== paint) m.material = paint; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; } },
+  };
+}
+
+/** How a moving car of traffic.js is drawn: where it stands, how its wheels turn and steer, how it dips when braking and leans in a bend. Kept on the car itself. */
+const stand = new THREE.Matrix4(), sp = new THREE.Vector3(), sq = new THREE.Quaternion(), se = new THREE.Euler(0, 0, 0, 'YXZ'), one = new THREE.Vector3(1, 1, 1), tint = new THREE.Color();
+export function drawCar(fleet, c, dt, { night = 0, code = false, side = 'right' } = {}) {
+  const k = KINDS[c.kind] || KINDS.sedan, o = c.look || (c.look = { lod: null, spin: 0, steer: 0, pitch: 0, roll: 0, v: c.v, h: c.heading, paint: paintFor(c.kind, c.tint, code) }), ease = 1 - Math.exp(-dt * 5);
+  if (dt > 0) { const acc = Math.max(-6, Math.min(4, (c.v - o.v) / dt)), turn = Math.atan2(Math.sin(c.heading - o.h), Math.cos(c.heading - o.h)) / dt; o.v = c.v; o.h = c.heading; o.spin += c.v * dt / (fleet.models[k.file]?.x.R || 0.34);
+    o.pitch += (-acc * 0.0065 - o.pitch) * ease; o.roll += (Math.max(-0.045, Math.min(0.045, turn * c.v * 0.011)) - o.roll) * ease; o.steer += (Math.max(-0.6, Math.min(0.6, Math.atan(k.axle * 2 * turn / Math.max(1.5, c.v)))) - o.steer) * Math.min(1, dt * 8); }
+  o.head = night >= 1 ? 1 : night ? 0.5 : 0.0; o.brake = c.brake ? 1 : night ? 0.3 : 0.05; o.driver = side === 'right' ? 1 : -1;
+  fleet.add(c.kind in KINDS ? c.kind : 'sedan', stand.compose(sp.set(c.x, c.y, c.z), sq.setFromEuler(se.set(c.pitch, c.heading, 0)), one), tint.set(o.paint), o);
+}
+
+/**
+ * The car one drives oneself, in place of the plain one (mounts.js) once its shapes are there: an open two-seater of no make. plain: the mount to stand in for
+ * meanwhile, whose calls it answers to. The seat is where SEATS.car (walker.js) puts the driver: 0.57 up, 0.44 behind the middle, 0.37 to the side.
+ */
+export function makeRoadster(plain, { dark = false, side = 'right', skin = m => m } = {}) {
+  const group = new THREE.Group(), hand = side === 'right' ? 1 : -1, wheels = []; let rim = null; group.add(plain.group); group.name = 'Roadster';
+  loadVehicle('roadster').then(m => {
+    const M = vehicleMaterials(skin), body = new THREE.Group(), paint = new THREE.Color(dark ? '#0b0c0e' : '#7c1518'); M.fine.color = paint; M.plain.color = paint; body.position.z = -0.06; body.scale.x = hand;   // (mirrored where one sits on the right)
+    const mesh = (parent, part) => { const o = new THREE.Mesh(part.geometry, part.mat === 'paint' ? M.fine : M[part.mat]); o.castShadow = part.mat === 'paint' || part.mat === 'trim'; o.receiveShadow = part.mat !== 'glass'; if (part.mat === 'glass') o.renderOrder = 3; parent.add(o); return o; };
+    for (const part of m.lods[0]) mesh(body, part);
+    for (const [i, z] of m.x.axles.entries()) for (const s of [1, -1]) { const steer = new THREE.Group(), w = new THREE.Group(); steer.position.set(s * m.x.track, m.x.R, z); steer.rotation.y = s > 0 ? 0 : Math.PI; steer.add(w); body.add(steer); for (const part of m.wheels[0]) mesh(w, part); wheels.push({ steer, w, s, front: !i, R: m.x.R }); }
+    if (m.steer.length && m.x.steer) { const col = new THREE.Group(); col.position.set(...m.x.steer.slice(0, 3)); col.rotation.x = m.x.steer[3]; rim = new THREE.Group(); col.add(rim); body.add(col); for (const part of m.steer) mesh(rim, part); }
+    group.remove(plain.group); group.add(body);
+  }).catch(error => console.warn('The car stays plain:', error?.message || error));
+  return { group, seatX: hand * 0.37, parked() {}, update(distance, turn, ...more) { if (!wheels.length) return plain.update(distance, turn, ...more);
+    for (const { steer, w, s, front, R } of wheels) { w.rotation.x += s * distance / R; if (front) steer.rotation.y = (s > 0 ? 0 : Math.PI) - turn * 0.45 * hand; } if (rim) rim.rotation.z = -turn * 1.4 * hand; } };
+}

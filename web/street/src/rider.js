@@ -10,7 +10,7 @@ const LIGHT = '#dfe9f2', CHARCOAL = '#3d4147', SILVER = '#8b9299';
 export const glow = (color, k) => new THREE.MeshStandardMaterial({ color: '#14171a', emissive: color, emissiveIntensity: k, roughness: 0.5 });
 export const guard = root => { const seen = new Set(); root.traverse(o => { if (o.isMesh && !seen.has(o.material)) { seen.add(o.material); keepClear(o.material); } }); return root; };
 
-function helmet() {
+export function helmet() {
   const g = new THREE.Group(), add = (geometry, material, x, y, z, sx = 1, sy = 1, sz = 1) => { const m = new THREE.Mesh(geometry, material); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; g.add(m); return m; };
   const shell = new THREE.MeshStandardMaterial({ color: CHARCOAL, roughness: 0.6 }), silver = new THREE.MeshStandardMaterial({ color: SILVER, roughness: 0.34, metalness: 0.45 });
   add(new THREE.SphereGeometry(0.152, 24, 18), shell, 0, 0.02, -0.004, 0.94, 1.02, 1.04);
