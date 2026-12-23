@@ -211,7 +211,7 @@ def wheel(R, tw, lod, steel=False):
         out.append(cyl(rr - 0.02, 0.01, (-h * 0.55, 0, 0), 'trim', BLACK, seg=20))                                       # the back of the wheel
         out.append(cyl(rr * 0.86, 0.022, (h * 0.12, 0, 0), 'trim', (0.33, 0.33, 0.35), seg=28)); out.append(cyl(rr * 0.4, 0.05, (h * 0.14, 0, 0), 'trim', (0.16, 0.16, 0.17), seg=16))   # brake disc and its bell
         if steel:
-            out.append(lathe([(h * 0.5, rr - 0.02), (h * 0.2, rr * 0.8), (h * 0.25, rr * 0.5), (h * 0.62, rr * 0.42), (h * 0.66, rr * 0.2), (h * 0.66, 0.001)], 24, 'chrome', (0.62, 0.64, 0.66), 40))
+            out.append(lathe([(h * 0.5, rr - 0.02), (h * 0.2, rr * 0.8), (h * 0.25, rr * 0.5), (h * 0.62, rr * 0.42), (h * 0.66, rr * 0.2), (h * 0.66, 0.001)], 24, 'trim', (0.46, 0.47, 0.49), 40))
             for k in range(8): a = 2 * math.pi * k / 8; out.append(cyl(0.016, 0.03, (h * 0.66, rr * 0.33 * math.cos(a), rr * 0.33 * math.sin(a)), 'chrome', STEEL, seg=6))
             for k in range(8): a = 2 * math.pi * (k + 0.5) / 8; out.append(cyl(0.03, 0.012, (h * 0.235, rr * 0.66 * math.cos(a), rr * 0.66 * math.sin(a)), 'trim', BLACK, seg=8))
         else:
@@ -450,6 +450,7 @@ def details2(S, lod, surf, cut, out):
 
 # ------------------------------------------------------------------ a whole vehicle
 def build(S, lod):
+    if 'own' in S: return S['own'](S, lod)
     v2 = S.get('v2'); out = []
     if v2:
         level = (2, 1, 1)[lod]; cage = cage2(S, level); surf = S['surface'] = Surface(cage, S['L'] / 2); cut = Cutter(surf)
@@ -622,7 +623,7 @@ def make(name, S):
     if not S.get('nodriver'): groups['driver'] = driver(S)
     for k, fn in S.get('options', {}).items(): groups[k] = fn(S)
     if 'swheel' in S: groups['steer'] = steering(S)
-    extras = dict(steer=[S['seat'][0], S['swheel'][1], S['swheel'][0], 0.42] if 'swheel' in S else None, axles=S['axles'], track=round(S['track'] - S['tw'] / 2, 3), R=S['R'], long=S['L'] / 2, half=S['w'], seat=S['seat'], triangles=count)
+    extras = dict(steer=[S['seat'][0], S['swheel'][1], S['swheel'][0], 0.42] if 'swheel' in S else None, axles=S['axles'], track=round(S['track'] - S['tw'] / 2, 3), R=S['R'], long=S['L'] / 2, half=S['w'], seat=S['seat'], triangles=count, **({k: S[k] for k in ('rows', 'low', 'rowLow')} if 'own' in S else {}))
     os.makedirs(OUT, exist_ok=True); path = os.path.join(OUT, name + '.glb'); write_glb(path, groups, extras, plate_image(S.get('plate', 'LW 2041'))); print(name, 'triangles', count, 'bytes', os.path.getsize(path)); S.pop('surface', None)
 
 # ------------------------------------------------------------------ the designs
@@ -697,26 +698,165 @@ def bed(S, lod, surf):
         for k in range(9): out.append(box((0.05, 0.012, z0 - z1 - 0.06), ((k - 4) * (w - 0.14) / 4.2, y0 + 0.006, (z0 + z1) / 2), 'trim', (0.09, 0.09, 0.095)))
     return out
 
-def bus_extra(S, lod, surf):
-    w = S['w']; h = S['L'] / 2; out = []; add = lambda p: out.append(p) if p is not None else None
-    if lod < 2:
-        add(surf.patch('front', [(-w * 0.8, S['H'] - 0.42), (w * 0.8, S['H'] - 0.42), (w * 0.8, S['H'] - 0.14), (-w * 0.8, S['H'] - 0.14)], 'trim', (0.02, 0.02, 0.024), 6, 2, 0.008 if lod == 0 else 0.02))   # the destination box
-        for i, cx in enumerate(np.linspace(-0.6, 0.6, 9)):
-            if lod == 0: add(surf.patch('front', [(cx - 0.05, S['H'] - 0.36), (cx + 0.05, S['H'] - 0.36), (cx + 0.05, S['H'] - (0.2 if i % 4 else 0.26)), (cx - 0.05, S['H'] - (0.2 if i % 4 else 0.26))], 'lampF', (1, 0.6, 0.15), 1, 1, 0.012))
-        for z0 in S['doors']:                                              # doors on the kerb side: two glazed leaves
-            for v in ('right',) if S.get('doorside', 'right') == 'right' else ('left',):
-                for dz in (0, 0.62):
-                    add(surf.patch(v, [(z0 - dz, 0.42), (z0 - dz - 0.58, 0.42), (z0 - dz - 0.58, 2.2), (z0 - dz, 2.2)], 'trim', (0.03, 0.035, 0.04), 1, 2, 0.01 if lod == 0 else 0.02))
-                    if lod == 0: add(surf.line(v, [(z0 - dz, 0.4), (z0 - dz - 0.58, 0.4), (z0 - dz - 0.58, 2.22), (z0 - dz, 2.22), (z0 - dz, 0.4)], 0.03, 'trim', (0.12, 0.12, 0.13), 0.013, 0.3))
-        for s in (1, -1): add(box((0.3, 0.13, S['L'] * 0.55), (s * (w - 0.45), S['H'] + 0.02, -0.5), 'trim', (0.75, 0.76, 0.78), (0, 0, 0), 0.03 if lod == 0 else 0))
-        add(box((1.5, 0.2, 2.2), (0, S['H'] + 0.05, -h + 2.2), 'trim', (0.7, 0.71, 0.73), (0, 0, 0), 0.05 if lod == 0 else 0))                               # the air conditioning on the roof
-        iw = w - 0.12
-        for sx in (-0.55, 0.55): add(box((0.16, 0.03, S['L'] - 2.4), (sx, S['H'] - 0.2, -0.3), 'lampF', (0.42, 0.4, 0.34)))                       # the lights along the ceiling, on when the head lamps are
-        if lod == 0:                                                       # rows of seats and the rails to hold on to
-            for z in np.arange(S['cabin'][1] + 0.9, S['cabin'][0] - 1.6, 0.82):
-                for sx in (-iw + 0.5, iw - 0.5): add(box((0.86, 0.1, 0.42), (sx, 0.82, z), 'trim', (0.12, 0.2, 0.32), (0, 0, 0), 0.03, 1)); add(box((0.86, 0.5, 0.07), (sx, 1.12, z - 0.2), 'trim', (0.12, 0.2, 0.32), (-0.1, 0, 0), 0.03, 1))
-            for sx in (-0.4, 0.4): add(rod((sx, S['H'] - 0.35, S['cabin'][1] + 0.6), (sx, S['H'] - 0.35, S['cabin'][0] - 1.5), 0.016, 'chrome', (0.8, 0.7, 0.2), 6))
+# ------------------------------------------------------------------ the bus: a low-floor city bus, modelled as a coach builder does it
+# A box with rounded corners and roof edges, cut along the lines of its panes and panels so that every face is one of them: glazing flush with the black band
+# that surrounds it, a screen that wraps into the corners, glazed double doors on the kerb side, a display with a plain number. Inside: floor, wheel housings,
+# seats in rows, rails, the driver's place; lit from its ceiling at night (the parts named `cabin` glow with the head lamps, see vehicles.js).
+DOTS = {'4': ('...1.', '..11.', '.1.1.', '1..1.', '11111', '...1.', '...1.'), '2': ('.111.', '1...1', '....1', '...1.', '..1..', '.1...', '11111'), '7': ('11111', '....1', '...1.', '..1..', '..1..', '.1...', '.1...')}
+def dots(text, at, right, up, n, pitch, col=(1, 0.62, 0.12), off=0.006):
+    """A number in lit dots, its middle at `at`, on a face whose normal is n."""
+    at, right, up, n = (np.array(v, float) for v in (at, right, up, n)); P = []; T = []; x0 = -(len(text) * 6 - 1) / 2
+    for k, ch in enumerate(text):
+        for r, row in enumerate(DOTS[ch]):
+            for c, on in enumerate(row):
+                if on != '1': continue
+                m = at + right * (x0 + k * 6 + c + 0.5) * pitch + up * (3 - r) * pitch + n * off; i = len(P); d = pitch * 0.4
+                P += [m - right * d - up * d, m + right * d - up * d, m + right * d + up * d, m - right * d + up * d]; T += [(i, i + 1, i + 2), (i, i + 2, i + 3)]
+    P = np.array(P, np.float32); T = np.array(T); N = np.tile(n.astype(np.float32), (len(P), 1))
+    if np.cross(P[1] - P[0], P[2] - P[0]) @ n < 0: T = T[:, ::-1]
+    return dict(P=P, N=N, T=T, mat='lampF', col=col)
+
+def bus_spans(S):
+    """Where the panes are along each side: (left, right, doors) as lists of (z from, z to), the doors being on the right."""
+    h = S['L'] / 2; split = lambda a, b, n, gap=0.09: [(a + (b - a) * k / n + gap / 2, a + (b - a) * (k + 1) / n - gap / 2) for k in range(n)]
+    doors = [(h - 1.75, h - 0.5), (-0.75, 0.5)]
+    return split(-h + 0.4, h - 1.95, 6) + [(h - 1.82, h - 0.46)], split(0.56, h - 1.82, 2) + split(-h + 0.4, -0.81, 3), doors
+
+def bus_seats(S):
+    """The seats: (x, the cushion's top, z) each. Pairs along both walls, none where a door or the driver is, the rear ones on the step over the engine."""
+    h = S['L'] / 2; out = []; step = S['floor'] + 0.24
+    for z in np.arange(-h + 1.42, h - 2.3, 0.8):
+        top = (step if z < -h + 2.4 else S['floor']) + 0.46; arch = any(abs(z - a) < 0.62 for a in S['axles'])
+        for side in (1, -1):
+            if side < 0 and any(d1 - 0.35 < z < d0 + 0.3 for d1, d0 in bus_spans(S)[2]): continue
+            for x in (0.5, 0.93): out.append((side * x, top + (0.2 if arch else 0), float(z)))
+    for x in (-0.86, -0.43, 0, 0.43, 0.86): out.append((x, step + 0.46, -h + 0.68))                                  # the bench across the back
     return out
+
+def bus_shell(S, lod):
+    w = S['w']; h = S['L'] / 2; H = S['H']; yb = S['clear']; belt = S['belt']; wt = S['wtop']; seg = (8, 4, 2)[lod]; cf, cr_ = 0.3, 0.2
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1, matrix=TRS((0, (H + yb) / 2, 0), (0, 0, 0), (2 * w, H - yb, 2 * h)))
+    up = [e for e in bm.edges if abs(e.verts[0].co.y - e.verts[1].co.y) > 1]
+    bmesh.ops.bevel(bm, geom=[e for e in up if e.verts[0].co.z > 0], offset=cf, segments=seg, profile=0.5, affect='EDGES')
+    bmesh.ops.bevel(bm, geom=[e for e in bm.edges if abs(e.verts[0].co.y - e.verts[1].co.y) > 1 and e.verts[0].co.z < -h + 0.01 or (abs(e.verts[0].co.y - e.verts[1].co.y) > 1 and e.verts[0].co.z < 0 and abs(e.verts[0].co.x) > w - 0.01 and abs(e.verts[0].co.z + h) < 1e-4)], offset=cr_, segments=seg, profile=0.5, affect='EDGES')
+    bmesh.ops.bevel(bm, geom=[e for e in bm.edges if min(e.verts[0].co.y, e.verts[1].co.y) > H - 1e-4], offset=0.17, segments=(6, 3, 1)[lod], profile=0.5, affect='EDGES')
+    bmesh.ops.bevel(bm, geom=[e for e in bm.edges if max(e.verts[0].co.y, e.verts[1].co.y) < yb + 1e-4], offset=0.05, segments=(2, 1, 1)[lod], profile=0.5, affect='EDGES')
+    left, right, doors = bus_spans(S); zs = set(); xs = (0.45, 0.95, -0.45, -0.95) + ((0.22, 0.7, -0.22, -0.7, 0) if lod == 0 else ())
+    ys = [0.46, 0.62, 0.92, belt, 1.5, wt, 2.74] + ([1.25, 1.75, 2.1] if lod == 0 else [])
+    if lod < 2:
+        for a, b in left + right + doors: zs |= {round(a, 3), round(b, 3)}
+        for d1, d0 in doors: m = (d1 + d0) / 2; zs |= {round(d1 + 0.07, 3), round(m - 0.035, 3), round(m + 0.035, 3), round(d0 - 0.07, 3)}
+    cutp = lambda co, no: bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-5, plane_co=co, plane_no=no)
+    for y in ys: cutp((0, y, 0), (0, 1, 0))
+    for z in sorted(zs): cutp((0, 0, z), (0, 0, 1))
+    for x in xs: cutp((x, 0, 0), (1, 0, 0))
+    inside = lambda z, spans: any(a - 1e-4 < z < b + 1e-4 for a, b in spans); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    for f in bm.faces:                                                      # every face is a pane, a panel or a part of the black band
+        c = f.calc_center_median(); n = f.normal; x, y, z = c; ax = abs(x); m = 0
+        front = z > h - cf - 1e-3 and (n.z > 0.2 or z > h - 1e-3); rear = z < -h + cr_ + 1e-3 and (n.z < -0.2 or z < -h + 1e-3)
+        if n.y > 0.9 and y > H - 0.01: m = 9
+        elif y > H - 0.171: m = 0
+        elif n.y < -0.5 or y < 0.46: m = 2
+        elif front:
+            if belt < y < wt: m = 1 if n.z > 0.72 else 5
+            elif wt < y < 2.74: m = 5 if n.z > 0.72 else 0
+            elif 0.62 < y < 0.92 and (ax < 0.95 or n.z > 0.5): m = 5
+            elif y < 0.62: m = 2
+        elif rear:
+            if 1.5 < y < wt: m = 1 if ax < 0.95 and n.z < -0.9 else 5
+            elif wt < y < 2.74 and ax < 0.45: m = 5
+            elif y < 0.62 or (y < 0.92 and ax < 0.95): m = 2
+        else:
+            door = x < 0 and inside(z, doors)
+            if door and y < wt: m = 1 if y > 0.62 and any(inside(z, [(d1 + 0.07, (d1 + d0) / 2 - 0.035), ((d1 + d0) / 2 + 0.035, d0 - 0.07)]) for d1, d0 in doors) else 5
+            elif belt < y < wt: m = 1 if lod < 2 and inside(z, left if x > 0 else right) else 5
+        f.material_index = m
+    for v in bm.verts:                                                      # the screen leans back and is bowed in plan, the sides lean in above the waist
+        x, y, z = v.co
+        if z > h - 0.6: k = min(1, (z - h + 0.6) / 0.3); v.co.z -= k * (0.2 * max(0, (y - 0.95) / (H - 0.95)) ** 1.7 + 0.07 * (x / w) ** 2 + 0.03 * max(0, (0.95 - y) / 0.6) ** 2)
+        if z < -h + 0.5: k = min(1, (-h + 0.5 - z) / 0.3); v.co.z += k * (0.05 * max(0, (y - 1.4) / (H - 1.4)) ** 1.7 + 0.03 * (x / w) ** 2)
+        if y > belt: v.co.x *= 1 - 0.03 * ((y - belt) / (H - belt)) ** 1.4
+    me = bpy.data.meshes.new('m'); bm.to_mesh(me); bm.free()
+    for _ in range(10): me.materials.append(bpy.data.materials.new('m'))
+    ob = bpy.data.objects.new('body', me); bpy.context.scene.collection.objects.link(ob); Ra = S['R'] + S['gap']
+    def cut(bm):
+        for z in S['axles']:
+            for s in (1, -1):
+                bmesh.ops.create_cone(bm, cap_ends=True, segments=(40, 22, 12)[lod], radius1=Ra, radius2=Ra, depth=1.0, matrix=TRS((s * (w - 0.42 + 0.5), S['R'] + 0.012, z), (0, math.pi / 2, 0)))
+        for f in bm.faces: f.material_index = 3
+    cm = bm_mesh(cut)
+    for _ in range(10): cm.materials.append(bpy.data.materials.new('m'))
+    co = bpy.data.objects.new('cut', cm); bpy.context.scene.collection.objects.link(co); b = ob.modifiers.new('b', 'BOOLEAN'); b.operation = 'DIFFERENCE'; b.object = co; b.solver = 'EXACT'
+    out = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(ob); bpy.data.objects.remove(co); return out
+
+def bus_build(S, lod):
+    w = S['w']; h = S['L'] / 2; H = S['H']; belt = S['belt']; wt = S['wtop']; fl = S['floor']; out = []; add = lambda p: out.append(p) if p is not None else None
+    me = bus_shell(S, lod); surf = Surface(me, h); P, N, T, tm = arrays(me, 40 if lod < 2 else 60); bpy.data.meshes.remove(me); far = lod == 2
+    for m, mat, col, al in ((0, 'paint', WHITE, 1), (1, 'trim' if far else 'glass', GLASS if far else (0.42, 0.5, 0.54), 1 if far else 0.42), (2, 'trim', (0.06, 0.062, 0.066), 1), (3, 'trim', (0.02, 0.02, 0.022), 1),
+                             (5, 'trim' if far else 'glass', (0.03, 0.03, 0.035) if far else (0.012, 0.013, 0.016), 1), (9, 'trim', (0.8, 0.81, 0.82), 1)):
+        if (tm == m).any(): out.append(dict(P=P, N=N, T=T[tm == m], mat=mat, col=col, a=al))
+    left, right, doors = bus_spans(S); seats = bus_seats(S); B = (0.03, 0.03, 0.033); CAB = 'cabin'; wall = (0.62, 0.63, 0.62); blue = (0.09, 0.2, 0.4); yel = (0.92, 0.74, 0.08); step = fl + 0.24
+    lampsF = [(0.86, 0.77, 0.2, 0.11), (0.62, 0.77, 0.2, 0.11)]
+    for s in (1, -1):
+        for cx, cy, ww, hh in lampsF: add(surf.patch('front', [(s * (cx - ww / 2), cy - hh / 2), (s * (cx + ww / 2), cy - hh / 2), (s * (cx + ww / 2), cy + hh / 2), (s * (cx - ww / 2), cy + hh / 2)], 'lampF', (1, 1, 1), 2, 1, 0.006 if lod == 0 else 0.03, 0.12))
+        add(surf.patch('rear', [(s * 0.98, 1.0), (s * 1.12, 1.0), (s * 1.12, 1.42), (s * 0.98, 1.42)], 'lampB', (1, 1, 1), 1, 2, 0.006 if lod == 0 else 0.03, 0.1))
+    if lod < 2:
+        lining = np.isin(tm, (0, 5, 9, 2)) & (P[T].mean(axis=1)[:, 1] > 0.47); out.append(dict(P=P - N * 0.03, N=-N, T=T[lining][:, ::-1], mat=CAB, col=wall))   # the lining of walls and ceiling
+        add(box((2 * w - 0.1, 0.04, 2 * h - 0.5), (0, fl - 0.02, 0), CAB, (0.2, 0.21, 0.23))); add(box((2 * w - 0.12, step - fl, 2.3), (0, (fl + step) / 2, -h + 1.33), CAB, (0.2, 0.21, 0.23)))
+        for z in S['axles']:
+            for s in (1, -1): add(box((0.56, 0.66, 1.26), (s * (w - 0.33), fl + 0.33, z), CAB, (0.3, 0.31, 0.33), (0, 0, 0), 0.04 if lod == 0 else 0))
+        for sx in (-0.5, 0.5): add(box((0.14, 0.02, 2 * h - 2.4), (sx, H - 0.12, -0.3), 'lampF', (0.5, 0.48, 0.42)))                 # the lights along the ceiling, on when the head lamps are
+        bv = 0.03 if lod == 0 else 0
+        for x, top, z in seats:
+            add(box((0.41, 0.09, 0.42), (x, top - 0.045, z + 0.04), CAB, blue, (-0.05, 0, 0), bv, 1)); add(box((0.41, 0.56, 0.06), (x, top + 0.3, z - 0.2), CAB, blue, (-0.12, 0, 0), bv, 1))
+            if lod == 0: add(box((0.3, 0.03, 0.03), (x, top + 0.61, z - 0.24), CAB, yel)); add(box((0.05, top - fl, 0.05), (x, (top + fl) / 2 - 0.05, z), CAB, (0.25, 0.25, 0.27)))
+        sx, sy, sz = S['seat']                                              # the driver's place: a platform, the seat, the dashboard under the screen, the wheel, a pane behind
+        add(box((1.02, 0.2, 1.75), (sx + 0.02, fl + 0.1, h - 1.25), CAB, (0.17, 0.17, 0.19))); add(box((0.46, 0.1, 0.44), (sx, sy - 0.05, sz + 0.04), CAB, (0.1, 0.1, 0.12), (-0.05, 0, 0), bv, 1)); add(box((0.46, 0.7, 0.08), (sx, sy + 0.36, sz - 0.24), CAB, (0.1, 0.1, 0.12), (-0.12, 0, 0), bv, 1))
+        add(box((1.5, 0.34, 0.46), (0.3, belt - 0.1, h - 0.62), CAB, (0.07, 0.07, 0.08), (0.2, 0, 0), 0.05 if lod == 0 else 0)); add(box((0.04, 0.75, 1.1), (sx - 0.5, fl + 0.55, h - 1.5), CAB, (0.25, 0.26, 0.28)))
+        add(dict(flat((sx - 0.05, 1.45, sz - 0.42), (0, 0, 1), 1.0, 1.2, 'glass', (0.4, 0.46, 0.5)), a=0.3))
+        add(dots('42', (0.0, (wt + 2.74) / 2, surf.view('front', 0, (wt + 2.74) / 2)[0][2]), (1, 0, 0), (0, 1, -0.12), (0, 0.12, 1), 0.034))
+        add(dots('42', (0, (wt + 2.74) / 2, surf.view('rear', 0, (wt + 2.74) / 2)[0][2]), (-1, 0, 0), (0, 1, 0), (0, 0, -1), 0.03))
+        for s in (1, -1):                                                   # the mirrors, hung from the corners of the roof
+            a = (s * (w - 0.1), 2.7, h - 0.28); b = (s * (w + 0.2), 2.62, h + 0.12); c = (s * (w + 0.2), 2.2, h + 0.14)
+            add(rod(a, b, 0.022, 'trim', B, 6)); add(rod(b, (c[0], c[1] + 0.2, c[2]), 0.022, 'trim', B, 6)); add(box((0.2, 0.44, 0.08), c, 'trim', B, (0, 0, 0), 0.03 if lod == 0 else 0, 2)); add(flat((c[0], c[1], c[2] - 0.042), (0, 0, -1), 0.16, 0.38, 'chrome', (0.5, 0.55, 0.6)))
+        add(box((1.7, 0.2, 2.5), (0, H + 0.08, -h + 2.4), 'trim', (0.76, 0.77, 0.79), (0, 0, 0), 0.07 if lod == 0 else 0, 2)); add(box((1.5, 0.16, 1.5), (0, H + 0.06, h - 2.6), 'trim', (0.76, 0.77, 0.79), (0, 0, 0), 0.06 if lod == 0 else 0, 2))   # the units on the roof
+        for v, py in (('front', 0.54), ('rear', 0.76)):
+            hp = surf.view(v, 0, py); k = 1 if v == 'front' else -1; add(box((0.5, 0.125, 0.012), (0, py, hp[0][2] + k * 0.008), 'trim', BLACK)); add(flat((0, py, hp[0][2] + k * 0.016), (0, 0, k), 0.48, 0.105, 'plate', (1, 1, 1), True))
+    if lod == 0:
+        add(seals(P, N, T, np.where(tm == 5, 0, np.where(tm == 0, 7, tm)), 0.02, 0.002))                                       # rubber between pane and band
+        for s, v, spans in ((1, 'left', left), (-1, 'right', right)):
+            for a, b in spans[:6 if s > 0 else 9]: add(surf.line(v, [(a + 0.02, 2.05), (b - 0.02, 2.05)], 0.035, 'trim', B, 0.003, 0.4))   # the opening lights at the top of the panes
+            for z in np.arange(-h + 0.9, h - 0.6, 1.36):                    # the flaps of the skirt, and a strip to rub against
+                if not (s < 0 and any(d1 - 0.05 < z < d0 + 0.05 for d1, d0 in doors)) and not any(abs(z - a) < 0.66 for a in S['axles']): add(surf.line(v, [(z, 0.47), (z, belt - 0.03)], 0.008, 'trim', (0.02, 0.02, 0.022), 0.002, 0.2))
+            add(surf.line(v, [(-h + 0.25, 0.66), (h - 0.35, 0.66)] if s > 0 else [(-h + 0.25, 0.66), (doors[1][0] - 0.02, 0.66)], 0.05, 'trim', (0.05, 0.05, 0.055), 0.006, 0.5))
+            for z in (h - 2.0, -h + 0.8): hs = surf.view(v, z, 0.86); add(box((0.012, 0.05, 0.11), tuple(hs[0] + hs[1] * 0.004), 'trim', AMBER, (0, 0, 0), 0.004, 1))
+            for z in S['axles']:                                            # a lip round each wheel arch
+                Ra = S['R'] + S['gap'] + 0.012; a0 = math.asin((S['clear'] + 0.02 - S['R']) / Ra); xw = s * (w + 0.004)
+                add(grid([[(xw + s * dx, S['R'] + 0.012 + (Ra + dr) * math.sin(a), z + (Ra + dr) * math.cos(a)) for dr, dx in ((0.05, -0.004), (0.045, 0.014), (0.0, 0.016), (-0.012, -0.02))] for a in np.linspace(a0, math.pi - a0, 28)], 'trim', (0.05, 0.05, 0.055), angle=60, fix=True))
+            add(surf.patch('front', [(s * 0.99, 0.72), (s * 1.08, 0.72), (s * 1.08, 0.82), (s * 0.99, 0.82)], 'trim', AMBER, 1, 1, 0.007, 0.12)); add(surf.patch('front', [(s * 0.74, 0.5), (s * 0.94, 0.5), (s * 0.94, 0.56), (s * 0.74, 0.56)], 'lampF', (1, 1, 1), 1, 1, 0.006, 0.12))
+            add(surf.patch('rear', [(s * 0.98, 1.46), (s * 1.12, 1.46), (s * 1.12, 1.6), (s * 0.98, 1.6)], 'trim', AMBER, 1, 1, 0.007, 0.1)); add(surf.patch('rear', [(s * 0.98, 0.84), (s * 1.12, 0.84), (s * 1.12, 0.96), (s * 0.98, 0.96)], 'trim', (0.9, 0.9, 0.88), 1, 1, 0.007, 0.1))
+            for cx, cy, ww, hh in lampsF: add(surf.line('front', [(s * (cx - ww / 2), cy - hh / 2), (s * (cx + ww / 2), cy - hh / 2), (s * (cx + ww / 2), cy + hh / 2), (s * (cx - ww / 2), cy + hh / 2), (s * (cx - ww / 2), cy - hh / 2)], 0.012, 'chrome', SILVER, 0.008, 0.2, 0.12))
+            wa, wb = surf.view('front', s * 0.5 - 0.18, belt + 0.04, 0), surf.view('front', s * 0.5 + 0.22, belt + 0.7, 0); add(rod(tuple(wa[0] + wa[1] * 0.02), tuple(wb[0] + wb[1] * 0.02), 0.009, 'trim', BLACK, 5))
+            for sx2 in (0.42,): add(rod((s * sx2, H - 0.42, -h + 0.7), (s * sx2, H - 0.42, h - 2.2), 0.016, CAB, yel, 6))            # rails to hold on to
+        add(surf.patch('rear', [(-0.5, 2.82), (0.5, 2.82), (0.5, 2.87), (-0.5, 2.87)], 'lampB', (1, 1, 1), 1, 1, 0.006))
+        for k in range(6): add(surf.line('rear', [(-0.8, 0.66 + k * 0.045), (0.8, 0.66 + k * 0.045)], 0.014, 'trim', (0.16, 0.16, 0.17), 0.004, 0.4))                                # the louvres over the engine
+        add(surf.line('rear', [(-0.9, 1.0), (0.9, 1.0), (0.9, 1.44), (-0.9, 1.44), (-0.9, 1.0)], 0.008, 'trim', (0.02, 0.02, 0.022), 0.002, 0.3))
+        for d1, d0 in doors:                                                # a post at each side of a door and a rail on each leaf, the rubber where the leaves meet
+            m = (d1 + d0) / 2
+            for z in (d1 + 0.12, d0 - 0.12, m - 0.2, m + 0.2): add(rod((-w + 0.14, fl + 0.5, z), (-w + 0.14, fl + 1.5, z), 0.014, CAB, yel, 6))
+            for z in (d1 - 0.06, d0 + 0.06): add(rod((-w + 0.2, fl, z), (-w + 0.2, H - 0.2, z), 0.018, CAB, yel, 6))
+            add(surf.line('right', [(m, 0.5), (m, wt - 0.02)], 0.03, 'trim', (0.02, 0.02, 0.022), 0.004, 0.4))
+        for z in np.arange(-h + 2.2, h - 2.4, 1.6): add(rod((0.42, H - 0.42, z), (0.42, H - 0.2, z), 0.012, CAB, yel, 5)); add(rod((-0.42, H - 0.42, z), (-0.42, H - 0.2, z), 0.012, CAB, yel, 5))
+        wy = sy - 0.05 + 0.3; wz = sz - 0.06 + 0.42; add(rod((sx, wy - 0.02, wz), (sx, belt - 0.2, wz + 0.3), 0.022, CAB, BLACK))
+        for q in steering(S): add(moved(dict(q, mat=CAB), TRS((sx, wy, wz), (0.95, 0, 0), (1.22, 1.22, 1.22))))
+        for hz in (-h + 3.6, h - 3.4): add(box((0.7, 0.03, 0.7), (0, H + 0.012, hz), 'trim', (0.7, 0.71, 0.73), (0, 0, 0), 0.012, 1))                                             # hatches in the roof
+    wheels = [] if far else wheel(S['R'], S['tw'], lod, True)
+    if far:
+        base = wheel(S['R'], S['tw'], 2, True)
+        for z in S['axles']:
+            for s in (1, -1):
+                for q in base: out.append(moved(q, TRS((s * (S['track'] - S['tw'] / 2), S['R'], z), (0, 0 if s > 0 else math.pi, 0))))
+    return out, wheels
 
 def designs():
     D = {}
@@ -728,14 +868,10 @@ def designs():
     p = car2(5.3, 1.92, 1.8, 3.25, 0.395, 0.25, 0.92, 1.06, 1.24, 1.2, 0.62, -0.56, -0.78, 1.16, cl=0.25, pillars=[-0.1], hatch=True, deckh=1.17, beltc=1.16, beltr=1.16, seaty=0.66, back=False, doors=2, cabend=-0.45, gap=0.06, flare=0.05, lip=0.05,
              clad=True, tumble=0.3, tipr=0.93, rc=0.3, barrel=0.01, plate='HB 6614', doorend=-0.6)
     p['cuts'] = [('top', [(-0.83, -0.95), (0.83, -0.95), (0.83, -2.5), (-0.83, -2.5)], 0.46, 2)]; p['fin'] = 0.0; p['shut'].append([(-0.86, 0.4), (-0.86, 1.14)]); D['pickup'] = p
-    # the bus: a long box with a deep screen, low floor, doors on the kerb side
-    w = 1.26; Lb = 10.6; h = Lb / 2; zs = [h - 1.3 - 1.45 * k for k in range(6)]
-    s = [st(h, w * 0.86, 0.5, 0.9, 0.95, crall=0.3), st(h - 0.06, w * 0.97, 0.33, 1.02, 1.06, cr=0.8, seg='ws'), st(h - 0.26, w, 0.3, 1.05, 3.0, 1, cr=0.6, seg='cab')]
-    for z in zs: s += [st(z + 0.05, w, 0.3, 1.05, 3.02, 1, seg='pillar'), st(z - 0.05, w, 0.3, 1.05, 3.02, 1, seg='cab')]
-    s += [st(-h + 0.5, w, 0.3, 1.05, 3.0, 1, cr=0.5, seg='pillar'), st(-h + 0.12, w, 0.34, 1.05, 2.96, 1, cr=0.6, seg='rs'), st(-h + 0.02, w * 0.96, 0.4, 1.4, 1.5, cr=0.8), st(-h, w * 0.85, 0.55, 1.2, 1.25, crall=0.3)]
-    D['bus'] = dict(L=Lb, W=2.52, H=3.02, w=w, R=0.48, tw=0.3, clear=0.3, belt=1.05, axles=[h - 2.5, -h + 3.1], track=w - 0.01, floor=0.42, stations=s, cabin=(h - 0.5, -h + 0.6), seat=[0.62, 0.95, h - 1.5], rows=[], bf=0.985, ro=0.955, ri=0.9, d6=0.3, d7=0.1, beltcr=0.2, railcr=0.5, steel=True, gap=0.07, rake=0.3,
-                    front=dict(lamp=(0.72, 1.14, 0.62, 0.78), rise=0, skew=0.1, grilles=[(0.5, 0.5, 0.45, 0.6, 3)], plate=0.75), rear=dict(lamp=(0.9, 1.12, 0.8, 1.25), skew=0.1, plate=0.7, dark=(0.8, 1.6, 2.5)),
-                    shut=[], strips=[[(-h + 0.3, 0.42), (h - 0.3, 0.42)]], mirror=(h - 0.35, 2.3), bigmirror=True, wipers=[((0.5, 1.12), (0.15, 1.9)), ((-0.5, 1.12), (-0.85, 1.9))], doors=[h - 0.6, -0.3], extra=bus_extra, far=0.45)
+    # the bus
+    Lb = 10.6; h = Lb / 2; fl = 0.36
+    D['bus'] = dict(L=Lb, W=2.52, H=3.0, w=1.26, R=0.48, tw=0.3, clear=0.3, gap=0.07, belt=1.0, wtop=2.4, floor=fl, axles=[h - 2.5, -h + 3.1], track=1.215, seat=[0.62, fl + 0.2 + 0.5, h - 1.45], low=fl + 0.22, rowLow=fl + 0.02, own=bus_build, plate='BN 4127')
+    D['bus']['rows'] = [[round(x, 3), round(top + 0.02, 3), round(z, 3)] for x, top, z in bus_seats(D['bus'])]
     return D
 
 if __name__ == '__main__':

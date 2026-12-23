@@ -91,7 +91,8 @@ export function vehicleMaterials(skin = m => m) {
   const M = { fine, plain,
     glass: new THREE.MeshPhysicalMaterial({ color: '#6f8f8b', vertexColors: true, roughness: 0.0, metalness: 0, ior: 1.52, specularIntensity: 1, clearcoat: 1, clearcoatRoughness: 0, transparent: true, depthWrite: false, envMap: surroundingsFor('day'), envMapIntensity: 2.4 }),   // each pane and lens has its own tint and clearness, in its corners' colours
     chrome: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 1, envMapIntensity: 1.3 }), trimD: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.05 }),
-    lampF: lamp('#f2f5f7', '#fff0cf', 5, { metalness: 0.55, roughness: 0.12 }), lampB: lamp('#9c1512', '#ff2a18', 2.6) };
+    lampF: lamp('#f2f5f7', '#fff0cf', 5, { metalness: 0.55, roughness: 0.12 }), lampB: lamp('#9c1512', '#ff2a18', 2.6),
+    cabin: lamp('#ffffff', '#ffe6c0', 0.55, { roughness: 0.8 }) };                                  // the inside of a bus: its own colours, and lit from its ceiling when the head lamps are on
   M.plate = new THREE.MeshStandardMaterial({ roughness: 0.5 });
   for (const k of ['trim', 'chrome', 'lampF', 'lampB', 'plate']) Object.assign(M[k], { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });   // seals, shut lines and lenses lie a few millimetres over the paint: far off that is less than the depth buffer tells apart
   M.glass.onBeforeCompile = PANE; M.glass.customProgramCacheKey = () => 'vehicle-pane'; M.chrome.envMap = surroundingsFor('day');
@@ -120,7 +121,7 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
     if (b) { mesh.instanceMatrix.array.set(b.mesh.instanceMatrix.array); if (tinted) mesh.instanceColor.array.set(b.mesh.instanceColor.array); group.remove(b.mesh); b.mesh.dispose(); }
     group.add(mesh); b = { mesh, n: b ? b.n : 0, cap, fine }; batches.set(key, b); return b;
   }
-  const put = (key, part, matrix, tint = null, glow = null) => { const tinted = part.mat === 'paint' || part.mat === 'lampF' || part.mat === 'lampB', b = batch(key + part.mat, part, tinted), i = b.n++; b.mesh.setMatrixAt(i, matrix); if (tinted) b.mesh.setColorAt(i, part.mat === 'paint' ? tint : color.setScalar(glow ?? 0)); };
+  const put = (key, part, matrix, tint = null, glow = null) => { const tinted = part.mat === 'paint' || part.mat === 'lampF' || part.mat === 'lampB' || part.mat === 'cabin', b = batch(key + part.mat, part, tinted), i = b.n++; b.mesh.setMatrixAt(i, matrix); if (tinted) b.mesh.setColorAt(i, part.mat === 'paint' ? tint : color.setScalar(glow ?? 0)); };
   const level = d => { const near = quality.near; return d < near ? 0 : d < near * 3.2 ? 1 : 2; };
   /**
    * One vehicle. at: where it stands (a matrix: on the ground, midway between its axles, facing +z). paint: a THREE.Color. o: { lod: what it was drawn as before (kept in o),
@@ -133,7 +134,7 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
     if (lod < 2) for (const [i, z] of m.x.axles.entries()) for (const side of [1, -1]) {
       W.multiplyMatrices(B, t.makeRotationFromEuler(e.set(side * (o.spin || 0), (side > 0 ? 0 : Math.PI) + (i ? 0 : o.steer || 0), 0)).setPosition(side * m.x.track, m.x.R, z - m.mid)); for (const part of m.wheels[lod]) put(key + 'w', part, W); }
     if (o.pitch || o.roll) B.multiply(t.makeRotationFromEuler(e.set(o.pitch || 0, 0, o.roll || 0)).setPosition(0, m.x.R - m.x.R * Math.cos(o.pitch || 0), -m.mid)); else B.multiply(t.makeTranslation(0, 0, -m.mid));
-    for (const part of m.lods[lod]) put(key, part, B, paint, part.mat === 'lampF' ? o.head : o.brake);
+    for (const part of m.lods[lod]) put(key, part, B, paint, part.mat === 'lampB' ? o.brake : o.head);
     if (k.sign) for (const part of m.sign) put(key + 's', part, B, paint, o.head ? 1 : 0.12);
     if (o.driver && lod < 2 && people.length) {                           // someone of people.js at the wheel, and now and then one beside
       o.who ??= Math.floor(Math.random() * people.length); o.mate ??= Math.random() < 0.3 ? Math.floor(Math.random() * people.length) : -1;
@@ -153,7 +154,7 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
       return Promise.all(files.map(f => loadVehicle(f).then(m => { models[f] = m; }))).then(async () => {
         if (warm) {                                                        // one of each material, drawn as the fleet draws them, so that their programs are made before the first car and not in its frame
           const g = new THREE.Group(), m = models[files[0]], seen = new Set(), one = (part, material) => { if (seen.has(material)) return; seen.add(material); const i = new THREE.InstancedMesh(part.geometry, material, 1);
-            i.setMatrixAt(0, B.identity()); if (['paint', 'lampF', 'lampB'].includes(part.mat)) i.setColorAt(0, color.set('#ffffff')); i.castShadow = part.mat === 'paint' || part.mat === 'trim'; i.receiveShadow = true; g.add(i); };
+            i.setMatrixAt(0, B.identity()); if (['paint', 'lampF', 'lampB', 'cabin'].includes(part.mat)) i.setColorAt(0, color.set('#ffffff')); i.castShadow = part.mat === 'paint' || part.mat === 'trim'; i.receiveShadow = true; g.add(i); };
           for (const part of [...m.lods[0], ...m.wheels[0], ...m.mirrored]) { one(part, part.mat === 'paint' ? M.fine : part.map ? plateOf(part) : M[part.mat]); if (part.mat === 'paint') one(part, M.plain); }
           await warm(g).catch(() => {}); g.scale.setScalar(0.002); for (const i of g.children) i.frustumCulled = false; group.add(g); warming = { g, frames: 3 };   // then three frames before the eye, too small to see: the shadow and mirror passes make theirs, and the shapes go to the card
           await new Promise(done => { warming.done = done; });
