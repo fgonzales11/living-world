@@ -199,7 +199,9 @@ const AFOOT = new Set([0, 1, 3, 4, 5, 6, 10, 12, 13]);
 /** Whether a place and everything `margin` metres round it is ground to stand on. town.kind(x, z): the class there (without it nothing is known, and all is allowed). */
 export function afoot(town, x, z, margin = 0.5) {
   if (!town.kind) return true; if (!AFOOT.has(town.kind(x, z))) return false;
-  for (let k = 0; k < 8; k++) if (!AFOOT.has(town.kind(x + Math.sin(k * Math.PI / 4) * margin, z + Math.cos(k * Math.PI / 4) * margin))) return false; return true;
+  for (let k = 0; k < 8; k++) if (!AFOOT.has(town.kind(x + Math.sin(k * Math.PI / 4) * margin, z + Math.cos(k * Math.PI / 4) * margin))) return false;
+  let open = 0; for (let k = 0; k < 8; k++) { const c = town.kind(x + Math.sin(k * Math.PI / 4) * 3, z + Math.cos(k * Math.PI / 4) * 3); if (c !== 9 && !(c >= 14 && c <= 17)) open++; }
+  return open >= 3;          // (not an island or a strip between two carriageways: three metres on, the roadway is all round but for the strip itself)
 }
 /** Where people sit and where they wait for a bus: the benches and stops scatter.js has put down (userData.seats, userData.stops of what it built). */
 export function sittingPlaces(city, town) {
@@ -211,6 +213,11 @@ export function sittingPlaces(city, town) {
       for (const [lx, lz, k] of [[0.9, -0.2, 1], [1.7, -0.45, 2], [-2.5, -0.3, 3]]) { const x = p.x + c * lx + s * lz, z = p.z - s * lx + c * lz; if (hash(x, z, k) < 0.6 && ok(x, z) && town.walkable(x, z, null)) out.push({ x, z, heading: p.rot + (hash(x, z, 7) - 0.3) * 0.9, kind: k === 2 ? 'phone' : 'wait', look: hash(x, z, 5) }); } }
   });
   return out;
+}
+/** Every place to stand or sit in a town: those of the routes and of the benches and stops, less whatever is not ground to stand on or lies in a parking bay. */
+export function placesIn(town, walks, city = null) {
+  const parked = []; city?.traverse(o => { if (o.userData.parked) parked.push(...o.userData.parked); });
+  return [...sittingPlaces(city, town), ...standingPlaces(walks, town)].filter(p => afoot(town, p.x, p.z, p.kind === 'wait' ? 0.4 : 0.5) && !parked.some(c => Math.hypot(c.x - p.x, c.z - p.z) < 2.6));
 }
 /** lite: a phone. Returns { group, has(o), most(cap), enter(town, walks, shift), blocks(x, z, y, from, body), update(dt, people, camera, frustum, me) }: see street-life.js. */
 export function createPeople({ lite = false, warm = null } = {}) {
@@ -269,8 +276,7 @@ export function createPeople({ lite = false, warm = null } = {}) {
     most: cap => loaded.length ? Math.round(quality.people * (lite ? 1 : BUSY)) : Math.min(cap, quality.people),
     /** Into a town (see enter in street-life.js). With a shift, those who stand go on standing where they are until they are left behind. */
     enter(next, walks, shift = null, city = null) {
-      const parked = []; city?.traverse(o => { if (o.userData.parked) parked.push(...o.userData.parked); });          // (a parking bay off the road is no place to stand either)
-      town = next; places = [...sittingPlaces(city, next), ...standingPlaces(walks, next)].filter(p => afoot(next, p.x, p.z, p.kind === 'wait' ? 0.4 : 0.5) && !parked.some(c => Math.hypot(c.x - p.x, c.z - p.z) < 2.6));
+      town = next; places = placesIn(next, walks, city);
       if (!shift) { standing.length = 0; return; }
       for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i]; o.x += shift[0]; o.z += shift[1]; o.y += shift[2] || 0; o.place = { taken: true }; if (Math.max(Math.abs(o.x), Math.abs(o.z)) > next.half - 3 || !afoot(next, o.x, o.z, 0.4)) standing.splice(i, 1); }
     },
