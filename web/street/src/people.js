@@ -193,6 +193,14 @@ export function standingPlaces(walks, town) {
       along += len; } }
   return out;
 }
+// Nobody stands, waits, talks or sits in the road. The classes of the ground people may stand on (surface.js): a lot, grass, sand, a plaza, a cemetery,
+// a playground, a footpath, a pavement, a promenade; not a roadway, an alley or a track (with them their crossings, cycle lanes and parking bays).
+const AFOOT = new Set([0, 1, 3, 4, 5, 6, 10, 12, 13]);
+/** Whether a place and everything `margin` metres round it is ground to stand on. town.kind(x, z): the class there (without it nothing is known, and all is allowed). */
+export function afoot(town, x, z, margin = 0.5) {
+  if (!town.kind) return true; if (!AFOOT.has(town.kind(x, z))) return false;
+  for (let k = 0; k < 8; k++) if (!AFOOT.has(town.kind(x + Math.sin(k * Math.PI / 4) * margin, z + Math.cos(k * Math.PI / 4) * margin))) return false; return true;
+}
 /** Where people sit and where they wait for a bus: the benches and stops scatter.js has put down (userData.seats, userData.stops of what it built). */
 export function sittingPlaces(city, town) {
   const out = [], hash = (x, z, k) => frac(Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453), ok = (x, z) => Math.max(Math.abs(x), Math.abs(z)) < town.half - 4;
@@ -260,9 +268,10 @@ export function createPeople({ lite = false } = {}) {
     most: cap => loaded.length ? Math.round(quality.people * (lite ? 1 : BUSY)) : Math.min(cap, quality.people),
     /** Into a town (see enter in street-life.js). With a shift, those who stand go on standing where they are until they are left behind. */
     enter(next, walks, shift = null, city = null) {
-      town = next; places = [...sittingPlaces(city, next), ...standingPlaces(walks, next)];
+      const parked = []; city?.traverse(o => { if (o.userData.parked) parked.push(...o.userData.parked); });          // (a parking bay off the road is no place to stand either)
+      town = next; places = [...sittingPlaces(city, next), ...standingPlaces(walks, next)].filter(p => afoot(next, p.x, p.z, p.kind === 'wait' ? 0.4 : 0.5) && !parked.some(c => Math.hypot(c.x - p.x, c.z - p.z) < 2.6));
       if (!shift) { standing.length = 0; return; }
-      for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i]; o.x += shift[0]; o.z += shift[1]; o.y += shift[2] || 0; o.place = { taken: true }; if (Math.max(Math.abs(o.x), Math.abs(o.z)) > next.half - 3) standing.splice(i, 1); }
+      for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i]; o.x += shift[0]; o.z += shift[1]; o.y += shift[2] || 0; o.place = { taken: true }; if (Math.max(Math.abs(o.x), Math.abs(o.z)) > next.half - 3 || !afoot(next, o.x, o.z, 0.4)) standing.splice(i, 1); }
     },
     /** Whether someone who stands is in the way at (x, z); one may always move away. */
     blocks(x, z, y, from, body = 0.3) { for (const o of standing) { if (!states.has(o.id) || Math.abs(o.x - x) > 2 || Math.abs(o.z - z) > 2 || (y != null && Math.abs(y - o.y) > 1.8)) continue; const d = Math.hypot(o.x - x, o.z - z); if (d < body + 0.22 && !(from && d >= Math.hypot(o.x - from.x, o.z - from.z))) return true; } return false; },
