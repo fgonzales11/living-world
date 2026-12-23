@@ -31,7 +31,8 @@ enough for it. The motorcycle (the Moth) is this project's own design; the car a
 free libraries ([who made what](../web/street/ASSETS.md)).
 
 **Others about.** Cars, people and animals near the one who plays, as many as the level above allows and at most four, three and one on a phone. The cars keep to the lanes and the country's side of the road, wait at
-red lights and level crossings, take a junction one at a time and stop for whoever is in the way. The people walk round their block and step aside. All are invented; none stands for anyone real.
+red lights and level crossings, take a junction one at a time and stop for whoever is in the way. Others stand along the kerb where a whole car fits between kerb and lane; they stay the same cars in the same
+places when one walks on into the next square, and none comes or goes close by. The people walk round their block, step aside, go round whoever stands about and pass each other on the right. All are invented; none stands for anyone real.
 
 ## What is real and what is invented
 
@@ -58,11 +59,14 @@ It is an impression of the place, not a survey: a building has the right shape a
 | `web/street/src/style/code-look.js`, `code-signs.js`, `rider.js` | the Matrix streets: the writing, the signs, the rider |
 | `web/street/src/ride.js`, `mounts.js`, `rider.js` | how each mount goes, the car and the horse, the motorcycle |
 | `web/street/src/traffic.js`, `street-life.js` | the cars and people about: where they go, and how they are drawn |
+| `web/street/src/kerb-parking.js` | the cars along the kerb: where one may stand, which stand near, and how they are carried into the next square |
 | `web/street/src/people.js`, `vehicles.js`, `animals.js`, `creatures.js` | their bodies: files, levels of detail, movement and light |
 | `web/street/src/style/quality.js` | the levels of realism |
 | `web/street/src/beyond.js`, `style/around.js` | the land and the mapped buildings outside the square, seen but not entered |
 | `web/street/src/style/grass.js`, `land.js`, `shrubs.js`, `water.js`, `depth.js` | grass, lawns, shrubs, water, and how depth is read |
-| `web/street/tools/` | how the models were made from their sources; `check-heights.mjs` counts bad heights in 28 places; `street-shot.mjs` takes pictures |
+| `web/street/src/park-things.js` | where benches and play equipment stand: the same places in every square |
+| `web/street/tools/` | how the models were made from their sources; `check-heights.mjs` counts bad heights in the 29 places of `height-places.mjs`; `walk-check.mjs` measures memory and long steps on a walk |
+| `tools/street-shot.mjs` | takes pictures of the street view, also without a graphics card (`CHROMIUM` names the browser if Playwright's own is not installed) |
 | `web/street/` | HakoniwaCity 0.3.0, with [our changes](../web/street/CHANGES.md) |
 
 `npm test` covers the first group and `npm run test:street` HakoniwaCity's own suite. To add a country, or a language for the invented signs: `region.ts`, and `WORDS` in

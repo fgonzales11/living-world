@@ -1882,7 +1882,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
   group.userData.stationSeats=parkBenches.length;
   { const parkGround = (x, z) => { const v = grid.at(x, z); return (v === C.GRASS || v === C.PLAY) && ok(x, z) && !surface.wet.at(x, z); };
     const taken = [], WILD = new Set(['golf', 'golf_course', 'driving_range', 'fairway', 'green', 'tee', 'rough', 'grassland', 'meadow', 'scrub', 'heath', 'greenfield']);
-    const FOOT = { bench: [[-0.8, 0], [0, 0], [0.8, 0], [0, 0.8]], slide: [[0, -1.2], [0, 0], [0, 1.5], [0, 3.3], [0.6, 0], [-0.6, 0]], other: [[-1.7, -0.8], [1.7, -0.8], [-1.7, 0.8], [1.7, 0.8], [0, 0], [0, 1.8], [0, -1.8]] };
+    const FOOT = { bench: [[-0.8, 0], [0, 0], [0.8, 0], [0, 0.8], [0, 2.6]], slide: [[0, -1.2], [0, 0], [0, 1.5], [0, 3.3], [0.6, 0], [-0.6, 0]], other: [[-1.7, -0.8], [1.7, -0.8], [-1.7, 0.8], [1.7, 0.8], [0, 0], [0, 1.8], [0, -1.8]] };
     const fits = (clear, footprint) => (x, z, rot) => { if (!inside(x, z, 3) || taken.some(q => Math.hypot(q[0] - x, q[1] - z) < q[2] + clear)) return false; const sn = Math.sin(rot), cs = Math.cos(rot);
       return (FOOT[footprint] || FOOT.other).every(([u, v]) => { const px = x + cs * u + sn * v, pz = z - sn * u + cs * v; return parkGround(px, pz) && !solids.hit(px, pz, null, 0.45); }); };
     const put1 = (b, clear) => { if (!b) return null; taken.push([b.x, b.z, clear]); return { x: b.x, y: ground(b.x, b.z), z: b.z, rot: b.rot }; };
