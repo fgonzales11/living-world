@@ -11,14 +11,26 @@ character (GLB), photographs and video, and exports. On a phone or a tablet a st
 and a finger anywhere else looks round. While one goes on, the next square is fetched and built between the
 frames of this one, and takes its place in one frame when it is ready.
 
+**How real it looks.** It starts at the finest of four levels, *ultra-realistic*, and goes down one level by itself whenever the frames come too slowly for a few seconds. "Realism" in the Town panel
+chooses a level, and the box under it stops the stepping down; "Trees and plants up to" sets how far vegetation is drawn, apart from the level. All are kept for the next visit. A phone or tablet, and a computer without a
+graphics card, start at *low*. The levels are one table, `QUALITY` in `web/street/src/style/quality.js`:
+
+| | ultra | high | medium | low |
+|---|---|---|---|---|
+| People, cars, animals about at once | 24, 14, 12 | 16, 10, 8 | 10, 7, 4 | 6, 5, 2 |
+| Finest shapes within | 45 m | 28 m | 16 m | 8 m |
+| Trees in some form, leaf by leaf, standing grass | 1500, 160, 60 m | 900, 90, 35 m | 600, 50, 20 m | 350, 25, 8 m |
+| Water | light on the bed | breaking crests | swell and foam | a rippled sheet |
+
 **On the Matrix basemap** the streets have a look of their own (`&basemap=matrix`): always a wet night, with walls, ground and sky written over in running characters, a black road, and lit signs
 on the fronts. One starts on the motorcycle there; everywhere else, on foot. The rider (Wren, in charcoal armored gear with silver panels), the characters and the signs are this project's own.
 
 **Something to ride**, in every city and on every basemap: `1` motorcycle, `2` car, `3` horse, or their buttons at the top. W and S go and brake, A and D steer, Shift goes faster. Space
 stops the motorcycle and the car hard, and makes the horse jump. `F` gets off and on again; what one rode stays where it was left, and when that is far away `F` brings it. The car needs a street wide
-enough for it. The motorcycle (the Moth), the car (the Pebble) and the horse (Juniper) are this project's own designs.
+enough for it. The motorcycle (the Moth) is this project's own design; the car and the horse come from
+free libraries ([who made what](../web/street/ASSETS.md)).
 
-**Others about.** Up to nine cars and twelve people near the one who plays, three and four on a phone, and fewer with "Run lighter". The cars keep to the lanes and the country's side of the road, wait at
+**Others about.** Cars, people and animals near the one who plays, as many as the level above allows and at most four, three and one on a phone. The cars keep to the lanes and the country's side of the road, wait at
 red lights and level crossings, take a junction one at a time and stop for whoever is in the way. The people walk round their block and step aside. All are invented; none stands for anyone real.
 
 ## What is real and what is invented
@@ -46,6 +58,11 @@ It is an impression of the place, not a survey: a building has the right shape a
 | `web/street/src/style/code-look.js`, `code-signs.js`, `rider.js` | the Matrix streets: the writing, the signs, the rider |
 | `web/street/src/ride.js`, `mounts.js`, `rider.js` | how each mount goes, the car and the horse, the motorcycle |
 | `web/street/src/traffic.js`, `street-life.js` | the cars and people about: where they go, and how they are drawn |
+| `web/street/src/people.js`, `vehicles.js`, `animals.js`, `creatures.js` | their bodies: files, levels of detail, movement and light |
+| `web/street/src/style/quality.js` | the levels of realism |
+| `web/street/src/beyond.js`, `style/around.js` | the land and the mapped buildings outside the square, seen but not entered |
+| `web/street/src/style/grass.js`, `land.js`, `shrubs.js`, `water.js`, `depth.js` | grass, lawns, shrubs, water, and how depth is read |
+| `web/street/tools/` | how the models were made from their sources; `check-heights.mjs` counts bad heights in 28 places; `street-shot.mjs` takes pictures |
 | `web/street/` | HakoniwaCity 0.3.0, with [our changes](../web/street/CHANGES.md) |
 
 `npm test` covers the first group and `npm run test:street` HakoniwaCity's own suite. To add a country, or a language for the invented signs: `region.ts`, and `WORDS` in
@@ -55,9 +72,9 @@ It is an impression of the place, not a survey: a building has the right shape a
 
 - Overture keeps a release for about two months. When `RELEASE` in `web/src/stream/source.ts` is gone, both pages fail until it is moved on.
 - A square takes some seconds to fetch and build. If it is not ready in time the motorcycle eases off towards the edge until it is. On a device that reports less than 4 GB of memory
-  two squares are not held at once, and the picture stands still while the next one is built. It wants a computer with a real graphics card; "Run lighter" is in the Town panel.
+  two squares are not held at once, and the picture stands still while the next one is built. It wants a computer with a real graphics card.
 - A phone's browser closes a page that holds too much, so there (`isTouch` in `web/src/engine/device.ts`, `HAKONIWA_START.lite`) a square is 250 m, its larger pictures are half the size
-  (`web/street/src/style/slim.js`), it starts in "Run lighter", the picture stands still while the next square is built, and the street opens in place of the map instead of over it.
+  (`web/street/src/style/slim.js`), it starts at *low*, the picture stands still while the next square is built, and the street opens in place of the map instead of over it.
   In midtown Manhattan that took a square from about 2.4 GB to 0.4 GB (graphics card, canvases and script together, measured in Chromium at a phone's size).
 - Suspension and cable-stayed bridges have the map's towers and cables, stood on the street view's own deck, which runs lower over the water than the real one. One can walk through a tower's legs.
 - A railway's bridges and tunnels are placed from its junctions. Where the map gives only one, their place along the line is an estimate.

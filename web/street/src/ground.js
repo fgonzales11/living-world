@@ -18,10 +18,13 @@ import { Grid, distanceField, strokeLine, walkPolyline, polylineLength, distToPo
 import { Batch, FineBatch } from './mesh.js';
 import { rng } from './geo.js';
 import { C } from './surface.js';
+import { shoreCut } from './quays.js';
 import { lifeTime } from './life.js';
+import { dressWater } from './style/water.js';
 import { lotRnd, mixHex, lotBlobs, urbanField } from './lot.js';
 import { groundPattern, toTexture, waterTexture, rippleNormal } from './textures.js';
 import { findJunctions } from './junctions.js';
+import { landField, LAND_COLOUR, LAND_HEAD, LAND_NORMAL, LAND_ROUGH } from './style/land.js';
 const addAll = (group, list) => { if (list.length) group.add(...list); };   // adding an empty list of meshes is not an error
 
 function offsetLine(points, d) {
@@ -174,7 +177,7 @@ export function groundPainter(scene, preset, surface) {
     };
   }
   const selectBuildings=indexed(scene.buildings.filter(b=>!surface.overheadParts?.has(b)),b=>b.rings[0],()=>36);
-  const selectRoads=indexed(scene.roads,r=>r.points,r=>Math.max(26,(r.width||0)*2+(r.sidewalk||0)*2));
+  const selectRoads=indexed(scene.roads.filter(r=>!r.raised),r=>r.points,r=>Math.max(26,(r.width||0)*2+(r.sidewalk||0)*2));
   // These samples and drain locations belong to the map. Repainting a
   // detail tile must not append duplicates to the simulation export.
   const roadSamples=new Map();
@@ -613,7 +616,7 @@ export function groundPainter(scene, preset, surface) {
     ctx.lineCap = 'butt';
     // (under a deck over land — a footbridge, a station deck — the ground is plain paved ground, not a grassy river bank)
     { const underDeck = pattern(ctx, 'lot', mixHex(G.lot, '#8f8b84', 0.6), 0.9);
-      for (const b of surface.bridges) if (b.points.length > 2) stroke(ctx, b.points.slice(1, -1).map(p => [p[0], p[1]]), b.width + 0.3, b.deck ? underDeck : bank); }
+      for (const b of surface.bridges) if (b.points.length > 2 && !b.raised) stroke(ctx, b.points.slice(1, -1).map(p => [p[0], p[1]]), b.width + 0.3, b.deck || preset.natural ? underDeck : bank); }
     ctx.lineCap = 'round';
     // shadow at the foot of buildings (blends the join with the ground)
     for (const b of nearby) if (!b.style?.hide && !(b.minHeight>0)) for (const ring of b.rings) {
@@ -671,24 +674,26 @@ function detailTexture() {
   return t;
 }
 // Ground finish: grain, stains (signs of use), drifting cloud shadows, puddles on rainy days
-function addGroundDetail(material, detail, { roadMask, clouds = 0, puddles = 0, near = null, night = 0, reflection = null } = {}) {
+function addGroundDetail(material, detail, { roadMask, clouds = 0, puddles = 0, near = null, night = 0, reflection = null, land = null } = {}) {
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { uDetail: { value: detail }, uLifeTime: lifeTime, uClouds: { value: clouds }, uPuddles: { value: puddles }, uNightDim: { value: night } });
+    if (land) { Object.assign(shader.uniforms, land.uniforms); shader.vertexShader = 'varying float vGroundY;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGroundY = position.y;'); }
     if (near) Object.assign(shader.uniforms, { uNearMap: near.map, uNearRect: near.rect, uMidMap: near.midMap, uMidRect: near.midRect });
     shader.vertexShader = 'varying vec2 vGroundXZ;\nvarying float vGroundUp;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGroundXZ = position.xz; vGroundUp = normal.y;');
-    shader.fragmentShader = 'uniform sampler2D uDetail;\nuniform float uLifeTime, uClouds, uPuddles, uNightDim;\nvarying vec2 vGroundXZ;\nvarying float vGroundUp;\nfloat groundPuddle = 0.0, streetWet = 0.0, wetGrain = 0.0;\n' + (near ? 'uniform sampler2D uNearMap, uMidMap;\nuniform vec4 uNearRect, uMidRect;\n' : '') + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    shader.fragmentShader = 'uniform sampler2D uDetail;\nuniform float uLifeTime, uClouds, uPuddles, uNightDim;\nvarying vec2 vGroundXZ;\nvarying float vGroundUp;\nfloat groundPuddle = 0.0, streetWet = 0.0, wetGrain = 0.0;\n' + (near ? 'uniform sampler2D uNearMap, uMidMap;\nuniform vec4 uNearRect, uMidRect;\n' : '') + (land ? LAND_HEAD : '') + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       ${near ? `{ vec2 muv = (vGroundXZ - uMidRect.xy) / uMidRect.z;                         // a little further out, medium detail
         float mk = uMidRect.w * smoothstep(0.0, 0.1, min(min(muv.x, 1.0 - muv.x), min(muv.y, 1.0 - muv.y)));
         if (mk > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uMidMap, muv).rgb, mk);
         vec2 nuv = (vGroundXZ - uNearRect.xy) / uNearRect.z;                      // underfoot, switch to the finely repainted picture (fading back to the base picture at its edges)
         float nk = uNearRect.w * smoothstep(0.0, 0.1, min(min(nuv.x, 1.0 - nuv.x), min(nuv.y, 1.0 - nuv.y)));
         if (nk > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uNearMap, nuv).rgb, nk); }` : ''}
+      ${land ? LAND_COLOUR : ''}
       // By night colour drains out of the ground: a lawn is a dark patch, not a green one (grass kept its daytime green under the moonlight
       // and, being paler than asphalt, seemed to glow from above).
       if (uNightDim > 0.0) { float nl = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(nl) * vec3(0.86, 0.94, 1.08), 0.62 * uNightDim) * mix(1.0, 0.42 + 0.58 * (1.0 - smoothstep(0.12, 0.55, nl)), uNightDim); }
       diffuseColor.rgb *= 0.80 + 0.40 * texture2D(uDetail, vGroundXZ * 0.61).r + 0.15 * (texture2D(uDetail, vGroundXZ * 0.047 + 0.31).g - 0.5) + 0.10 * (texture2D(uDetail, vGroundXZ * 0.23 + 0.57).g - 0.5);
       float stain = smoothstep(0.52, 0.66, texture2D(uDetail, vGroundXZ * 0.021 + 0.7).g) * smoothstep(0.40, 0.62, texture2D(uDetail, vGroundXZ * 0.093 + 0.2).g);
-      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.71, 0.66), stain);
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.71, 0.66), stain${land ? ' * (1.0 - 0.8 * landK)' : ''});
       vec2 drift = vec2(uLifeTime * 1.6, uLifeTime * 0.7);
       float cloud = texture2D(uDetail, (vGroundXZ + drift) * 0.0016).g * 0.65 + texture2D(uDetail, (vGroundXZ + drift * 1.3) * 0.0043 + 0.4).g * 0.35;
       diffuseColor.rgb *= 1.0 - uClouds * smoothstep(0.525, 0.6, cloud);
@@ -714,6 +719,7 @@ function addGroundDetail(material, detail, { roadMask, clouds = 0, puddles = 0, 
       diffuseColor.rgb *= 1.0 - 0.45 * groundPuddle;`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.085, groundPuddle);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor *= 1.-groundPuddle;');
+    if (land) shader.fragmentShader = shader.fragmentShader.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n  ${LAND_ROUGH} metalnessFactor *= 1.0 - max(landK, looseK);`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n  ${LAND_NORMAL}`);
     if (reflection) {
       Object.assign(shader.uniforms,reflection);
       shader.vertexShader='varying vec3 vWetSite;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvWetSite=position;');
@@ -783,7 +789,7 @@ function addGroundDetail(material, detail, { roadMask, clouds = 0, puddles = 0, 
         #include <opaque_fragment>`);
     }
   };
-  material.customProgramCacheKey = () => 'ground-detail-5' + (reflection ? '-wet' : '') + (near ? '-near' : '');
+  material.customProgramCacheKey = () => 'ground-detail-5' + (reflection ? '-wet' : '') + (near ? '-near' : '') + (land ? '-land' : '');
   material.userData.detail = detail;
   if (roadMask) scannedSurface(material, false, roadMask);
   return material;
@@ -799,6 +805,7 @@ export function* groundSteps(scene, preset, surface, options = {}, paint=groundP
     uWetLevel:{value:0}, uReflStrength:{value:0}
   } : null;
   group.wetReflection=reflection;
+  const land = group.land = landField(scene, preset, surface);              // lawn, earth and sand as they are, and what the grass grows by (style/land.js)
   const { n, step, heights } = surface.terrain, half = scene.size / 2, G = preset.ground;
   tiles = tiles || Math.max(1, Math.min(4, Math.ceil(scene.size / 240)));
   // Classify roads independently of their paint, so cracks stop at kerbs.
@@ -884,7 +891,7 @@ export function* groundSteps(scene, preset, surface, options = {}, paint=groundP
     stationTiles.length=0;
     delete group.finishStation;
   };
-  const cells = n - 1, detail = detailTexture();
+  const cells = n - 1, detail = detailTexture(), cuts = shoreCut(surface);
   // Fine pictures for close range. The base picture is about 10 cm per pixel, so white lines and paving blur when seen up close.
   // The area around the player is repainted by the same painter at a finer scale and swapped in by the ground shader; it is repainted when the player moves away.
   const makeLevel = span => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = options.nearPixels || 2048; const texture = toTexture(canvas, { repeat: false }); return { span, canvas, ctx: canvas.getContext('2d'), texture, rect: new THREE.Vector4(0, 0, span, 0), at: null }; };
@@ -899,21 +906,23 @@ export function* groundSteps(scene, preset, surface, options = {}, paint=groundP
     yield* paint(canvas.getContext('2d'), x0, z0, span, tilePixels); yield 'tile';
     const texture = toTexture(canvas, { repeat: false });
     if(surface.stationSquare)stationTiles.push({texture,x0,z0,span});
-    const w = c1 - c0 + 1, h = r1 - r0 + 1, pos = new Float32Array(w * h * 3), uv = new Float32Array(w * h * 2), index = [];
+    const w = c1 - c0 + 1, h = r1 - r0 + 1, index = [], shore = []; let pos = new Float32Array(w * h * 3), uv = new Float32Array(w * h * 2);
     for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
       const i = r * w + c, gi = (r0 + r) * n + c0 + c;
       pos[i * 3] = x0 + c * step; pos[i * 3 + 1] = heights[gi]; pos[i * 3 + 2] = z0 + r * step;
       uv[i * 2] = c * step / span; uv[i * 2 + 1] = r * step / span;
-      if (c + 1 < w && r + 1 < h) index.push(i, i + w, i + 1, i + 1, i + w, i + w + 1);
+      if (c + 1 < w && r + 1 < h) if (surface.terrain.split?.[gi]) for (const f of cuts.cell(gi).faces) shore.push(...f); else index.push(i, i + w, i + 1, i + 1, i + w, i + w + 1);
     }
+    if (shore.length) { const k0 = w * h, p2 = new Float32Array((k0 + shore.length) * 3), u2 = new Float32Array((k0 + shore.length) * 2); p2.set(pos); u2.set(uv); shore.forEach(([x, y, z], k) => { p2.set([x, y, z], (k0 + k) * 3); u2.set([(x - x0) / span, (z - z0) / span], (k0 + k) * 2); index.push(k0 + k); }); pos = p2; uv = u2; }   // the squares a quay runs through are cut along it (quays.js)
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(index);
     g.computeVertexNormals();
-    const mesh = new THREE.Mesh(g, addGroundDetail(new THREE.MeshStandardMaterial({ map: texture, roughness: preset.mood.wet ? 0.32 : 0.95, metalness: preset.mood.wet ? 0.12 : 0 }), detail, { roadMask, clouds: preset.mood.night || preset.mood.precipitation ? 0 : preset.conditions?.weather === 'cloudy' ? 0.1 : 0.22, puddles: preset.mood.wet ? 1 : 0, reflection, near, night: preset.mood.night ? 1 : 0 }));
+    const mesh = new THREE.Mesh(g, addGroundDetail(new THREE.MeshStandardMaterial({ map: texture, roughness: preset.mood.wet ? 0.32 : 0.95, metalness: preset.mood.wet ? 0.12 : 0 }), detail, { roadMask, clouds: preset.mood.night || preset.mood.precipitation ? 0 : preset.conditions?.weather === 'cloudy' ? 0.1 : 0.22, puddles: preset.mood.wet ? 1 : 0, reflection, near, night: preset.mood.night ? 1 : 0, land }));
     if (preset.roadAlpha) mesh.material.userData.roadAlpha = preset.roadAlpha;
     mesh.name = `Terrain ${tx}-${ty}`; mesh.receiveShadow = true;
     group.add(mesh);
   }
+  if (land) { yield* land.draw(); detail.addEventListener('dispose', () => land.uniforms.uLand.value.dispose()); group.landNoise = detail; group.landClouds = preset.mood.night || preset.mood.precipitation ? 0 : preset.conditions?.weather === 'cloudy' ? 0.1 : 0.22; }
   // sides of the diorama (the base)
   const batch = new Batch(), floor = heights.reduce((m, v) => (v < m ? v : m), Infinity) - 6;   // (not Math.min(...heights): a large town has more heights than a call can take arguments)
   const edge = (i0, di) => { for (let k = 0; k < n - 1; k++) {
@@ -962,7 +971,6 @@ export function* buildWater(scene, preset, surface) {
   const map = waterTexture(scene.water.some(w => w.kind === 'ocean') ? (preset.water.seaColor || '#4f8dab') : preset.water.color);   // the sea is bluer than a river, but not ink: seen from the air it is a soft grey-blue
   const ripple = rippleNormal(); ripple.repeat.set(2.3, 2.3);
   yield 'buildWater'; const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, normalMap: ripple, normalScale: new THREE.Vector2(0.55, 0.55), transparent: true, opacity: Math.min(1, preset.water.opacity + 0.06), roughness: 0.07, metalness: 0.1, envMapIntensity: 1.6, depthWrite: false }));
-  if (preset.mood?.night) mesh.material.color.set('#3b4963');      // by night water is dark, with only the lights and the sky in it (it kept its daytime turquoise)
   mesh.name = 'Water'; mesh.receiveShadow = true; mesh.renderOrder = 1;
   mesh.userData.flow = map; mesh.userData.ripple = ripple;
   let sumY = 0; for (let i = 1; i < pos.length; i += 3) sumY += pos[i];
@@ -988,51 +996,10 @@ export function* buildWater(scene, preset, surface) {
   }
   const wetMask = new THREE.DataTexture(mask, wn, wn, surf?THREE.RGFormat:THREE.RedFormat); wetMask.magFilter = wetMask.minFilter = THREE.LinearFilter; wetMask.needsUpdate = true;
   yield 'buildWater'; const reflection = mesh.userData.reflection = { uRefl: { value: null }, uReflMatrix: { value: new THREE.Matrix4() }, uReflStrength: { value: 0 }, uWetMask: { value: wetMask }, uWetSize: { value: wetGrid.size } };
-  mesh.material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, reflection, { uLifeTime: lifeTime });
-    shader.vertexShader = 'uniform mat4 uReflMatrix;\nattribute vec2 aFlow;\nvarying vec4 vReflCoord;\nvarying vec2 vFlow;\nvarying vec2 vWetUv;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vReflCoord = uReflMatrix * modelMatrix * vec4(transformed, 1.0); vFlow = aFlow; vWetUv = (modelMatrix * vec4(transformed, 1.0)).xz;');
-    // Flow: the water pattern is carried along the flow. Two phases are cross-faded so the pattern is handed on before it stretches too far
-    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
-      float flowT = uLifeTime * 0.3, flowA = fract(flowT), flowB = fract(flowT + 0.5);
-      vec2 flowStep = vFlow * 0.62;
-      vec4 flowColor = mix(texture2D(map, vMapUv - flowStep * flowA), texture2D(map, vMapUv - flowStep * flowB + 0.37), abs(1.0 - 2.0 * flowA));
-      float streak = smoothstep(0.62, 0.9, flowColor.g) * length(vFlow);                   // fast water shows white streaks
-      diffuseColor *= flowColor; diffuseColor.rgb += streak * 0.10;
-      float wetK = texture2D(uWetMask, vWetUv / uWetSize + 0.5).r; if (wetK < 0.3) discard; diffuseColor.a *= smoothstep(0.3, 0.55, wetK);`);
-    shader.fragmentShader = 'uniform sampler2D uRefl, uWetMask;\nuniform float uReflStrength, uLifeTime, uWetSize;\nvarying vec4 vReflCoord;\nvarying vec2 vFlow;\nvarying vec2 vWetUv;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      if (uReflStrength > 0.0) {
-        vec2 ruv = vReflCoord.xy / vReflCoord.w + normal.xy * 0.035;
-        vec3 mirrored = texture2D(uRefl, clamp(ruv, 0.002, 0.998)).rgb;
-        float fres = pow(1.0 - max(dot(normalize(vViewPosition), normal), 0.0), 2.0);
-        float k = uReflStrength * (0.22 + 0.78 * fres);
-        totalEmissiveRadiance += mirrored * k * 0.85;
-        diffuseColor.rgb *= 1.0 - 0.6 * k;
-      }
-      #ifdef BEACH_SURF
-        vec2 p=vWetUv;
-        float d=texture2D(uWetMask,p/uWetSize+.5).g*31.875;
-        float t=uLifeTime;
-        float swell=sin(dot(p,vec2(.19,.29))+t*.71)+.43*sin(dot(p,vec2(.77,-.32))-t*.8);
-        float chop=sin(dot(p,vec2(1.54,2.21))+.91*t)+.75*sin(dot(p,vec2(3.6,-2.42))-t);
-        float phase=d*1.34+t*1.83+1.32*swell+normal.x*1.84+.24*chop;
-        float fade=(1.-smoothstep(10.,26.,d))*(1.-smoothstep(.46,.51,max(abs(p.x),abs(p.y))/uWetSize));
-        float crest=smoothstep(.61,.99,cos(phase))*(1.-smoothstep(.35,2.8,fwidth(phase)));
-        float surfBand=1.-smoothstep(.65,2.55,d+.4*swell);
-        float foam=fade*max(surfBand,crest*(.64+.32*sin(phase*.45+swell)));
-        foam*=clamp(.46+1.27*normal.x+.33*chop+.26*swell,.036,1.);
-        // Blue-green shallows absorb less light than the shelf offshore.
-        float shallow=fade*(.88+.12*swell);
-        diffuseColor.rgb*=mix(vec3(.61,.79,.95),vec3(.63,1.18,1.11),shallow);
-        totalEmissiveRadiance*=mix(.57,.46,shallow)*(.94+.09*swell);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.86,.88),foam*.85);
-        diffuseColor.a=mix(diffuseColor.a,1.,.44+.48*foam);
-      #endif
-      `);
-  };
-  mesh.material.customProgramCacheKey = () => surf?'water-beach':'water-mirror-flow';
+  yield* dressWater(mesh, { scene, preset, surface, reflection, surf, ripple });   // waves, colour by depth, foam and the mirror: style/water.js
   // Foam and leaves drifting on the surface, so the direction and speed of the flow can be seen
   const flecks = 360, fp = new Float32Array(flecks * 3), age = new Float32Array(flecks), wetList = [];
-  for (let i = 0; i < n * n; i++) if (wetV[i] && ok(i) && (fx[i] || fz[i])) wetList.push(i);
+  for (let i = 0; i < n * n; i++) if (wetV[i] && ok(i) && (fx[i] || fz[i]) && !mesh.userData.saltAt?.((i % n) * step - half, Math.floor(i / n) * step - half)) wetList.push(i);   // (not on the sea: adrift there they read as litter)
   if (wetList.length) {
     const place = k => { const i = wetList[Math.floor(Math.random() * wetList.length)]; fp[k * 3] = (i % n) * step - half + (Math.random() - 0.5) * step; fp[k * 3 + 1] = sheet[i] + 0.04; fp[k * 3 + 2] = Math.floor(i / n) * step - half + (Math.random() - 0.5) * step; age[k] = 4 + Math.random() * 10; };
     for (let k = 0; k < flecks; k++) place(k);
@@ -1084,8 +1051,10 @@ export function* buildBridges(scene, preset, surface) {
   const railKey = `c|${rail.color}`, railDark = `c|${new THREE.Color(rail.color).multiplyScalar(0.78).getHexString().replace(/^/, '#')}`;
   /* how far the roof of the building at this spot stands above a deck at height y (0 or less: no building here, or the deck passes over its roof) */
   const roofOver = (x, z, y) => { if (surface.classAt(x, z) !== 30) return 0; for (const b of scene.buildings) { const r = b.rings?.[0]; if (!r) continue; let inside = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > z) !== (r[j][1] > z) && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) inside = !inside; if (inside) return surface.heightAt(x, z) + (b.height || 3) - y; } return 0; };
-  const allDecks = surface.bridges.filter(b => b.deck), deckOthers = me => allDecks.filter(o => o !== me && o.points.some(p => me.points.some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 30)));
-  for (const bridge of surface.bridges) {
+  const flyovers = surface.bridges.filter(b => b.raised), allDecks = surface.bridges.filter(b => b.deck), deckOthers = me => allDecks.filter(o => o !== me && o.points.some(p => me.points.some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 30)));
+  const besideDeck = (o, x, z, y) => { for (let k = 1; k < o.points.length; k++) { const [cx, cz, cy] = o.points[k - 1], [ex, ez, ey] = o.points[k], ux = ex - cx, uz = ez - cz, l2 = ux * ux + uz * uz; if (!l2) continue; const t = Math.max(0, Math.min(1, ((x - cx) * ux + (z - cz) * uz) / l2)); if (Math.hypot(x - cx - t * ux, z - cz - t * uz) < o.width / 2 + 0.2 && Math.abs(cy + (ey - cy) * t - y) < 1.2) return true; } return false; };
+  const besideDeckBelow = (o, x, z, y) => { for (let k = 1; k < o.points.length; k++) { const [cx, cz, cy] = o.points[k - 1], [ex, ez] = o.points[k], ux = ex - cx, uz = ez - cz, l2 = ux * ux + uz * uz; if (!l2) continue; const t = Math.max(0, Math.min(1, ((x - cx) * ux + (z - cz) * uz) / l2)); if (Math.hypot(x - cx - t * ux, z - cz - t * uz) < o.width / 2 + 0.6 && cy < y - 1.5) return true; } return false; };
+  let spanned = 0; for (const bridge of surface.bridges) { if (++spanned % 4 === 0) yield 'bridge';
     if (bridge.landmark) continue;                                       // a landmark builds this one
     if (bridge.points.length < 2 || Math.hypot(bridge.points.at(-1)[0] - bridge.points[0][0], bridge.points.at(-1)[1] - bridge.points[0][1]) < 1.5) continue;   // very short scraps do not become bridges
     const road = scene.roads[bridge.road], style = preset.roads[bridge.kind], w = bridge.width / 2;
@@ -1094,7 +1063,7 @@ export function* buildBridges(scene, preset, surface) {
     const real = bridge.points, pts = [...real];
     const leads = [false, false];
     for (const [end, next, atStart] of [[real[0], real[1], true], [real.at(-1), real.at(-2), false]]) {
-      if (bridge.deck && bridge.join[atStart ? 0 : 1]) {                  // where a deck runs on into another piece of deck, its floor carries on level a little way under the other: no wedge of daylight at an angled join
+      if ((bridge.deck || bridge.raised) && bridge.join[atStart ? 0 : 1]) {                  // where a deck runs on into another piece of deck, its floor carries on level a little way under the other: no wedge of daylight at an angled join
         const len = Math.hypot(end[0] - next[0], end[1] - next[1]) || 1, lead = [end[0] + (end[0] - next[0]) / len * 0.9, end[1] + (end[1] - next[1]) / len * 0.9, end[2] - 0.012];
         if (atStart) pts.unshift(lead); else pts.push(lead); leads[atStart ? 0 : 1] = true; continue; }
       const len = Math.hypot(end[0] - next[0], end[1] - next[1]) || 1, x = end[0] + (end[0] - next[0]) / len * 1.2, z = end[1] + (end[1] - next[1]) / len * 1.2;
@@ -1132,9 +1101,9 @@ export function* buildBridges(scene, preset, surface) {
       along += len;
       if (lead) continue;                                                // the extended part is deck surface only
       if (road.sidewalk) for (const side of [-1, 1]) {
-        const s0 = side * (w - road.sidewalk), s1 = side * w, kerb = 0.14;
-        batch.quad('sidewalk', P(ax, az, ay, s0, kerb), P(bx, bz, by, s0, kerb), P(bx, bz, by, s1, kerb), P(ax, az, ay, s1, kerb), uv(tiles.sidewalk, s0, s1));
-        batch.quad('kerb', P(ax, az, ay, s0, top), P(bx, bz, by, s0, top), P(bx, bz, by, s0, kerb), P(ax, az, ay, s0, kerb));
+        const s0 = side * (w - road.sidewalk), s1 = side * w, ka = surface.deckKerb(bridge, i - 1 - (leads[0] ? 1 : 0)), kb = surface.deckKerb(bridge, i - (leads[0] ? 1 : 0));
+        batch.quad('sidewalk', P(ax, az, ay, s0, ka), P(bx, bz, by, s0, kb), P(bx, bz, by, s1, kb), P(ax, az, ay, s1, ka), uv(tiles.sidewalk, s0, s1));
+        batch.quad('kerb', P(ax, az, ay, s0, top), P(bx, bz, by, s0, top), P(bx, bz, by, s0, kb), P(ax, az, ay, s0, ka));
       }
       const big = bridge.width > 6, lipLow = big ? -0.2 : -0.14, flange = big ? 0.14 : 0.08;
       for (const side of [-1, 1]) {
@@ -1147,6 +1116,8 @@ export function* buildBridges(scene, preset, surface) {
         face('slab', lip, -0.02, lipLow); shelf('slab', so, lip, -0.02); shelf('web', web, lip, lipLow);
         face('web', web, lipLow, -thick + flange); shelf('girder', web, so, -thick + flange); face('girder', so, -thick + flange, -thick);
         const mx = (ax + bx) / 2 + px * s, mz = (az + bz) / 2 + pz * s, my = (ay + by) / 2, tilt = by - ay;
+        if (bridge.raised) {                                             // a flyover: a plain parapet, left out where another deck runs into this one
+          if (flyovers.some(o => o !== bridge && besideDeck(o, mx, mz, my))) continue; surface.solids.as('bridge_rail').segment(ax + px * s, az + pz * s, bx + px * s, bz + pz * s, 0.1, 0.95, Math.min(ay, by)); const hi = bridge.kind === 'rail' ? 0.55 : 0.86, si = s - side * 0.16; face('slab', so, hi, kh); face('slab', si, hi, top); shelf('girder', si, so, hi); continue; }
         if (!bridge.deck) surface.solids.as('bridge_rail').segment(ax + px * s, az + pz * s, bx + px * s, bz + pz * s, 0.08, rail.height + 0.1, Math.min(ay, by));   // railing (it can be jumped, but beyond it is the river)
         // The railing: a handrail with some thickness, a mid rail and a foot rail, posts with caps, and on road bridges thin balusters between the rails
         const bar = (y0, y1, t, keyName = 'rail') => { for (const o of [s + t, s - t]) batch.quad(keyName, P(ax, az, ay, o, y1), P(bx, bz, by, o, y1), P(bx, bz, by, o, y0), P(ax, az, ay, o, y0)); shelf(keyName, s - t, s + t, y1); shelf(keyName, s - t, s + t, y0); };
@@ -1177,7 +1148,7 @@ export function* buildBridges(scene, preset, surface) {
       }
       batch.quad('girder', P(ax, az, ay, -w - 0.12, -thick), P(bx, bz, by, -w - 0.12, -thick), P(bx, bz, by, w + 0.12, -thick), P(ax, az, ay, w + 0.12, -thick));
       // a steep stretch of a deck is a flight of steps: treads on the slope, with a dark nosing line on each
-      if (bridge.deck && Math.abs(by - ay) / len > 0.22) for (let d = 0.16; d < len; d += 0.32) { const t = d / len, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = ay + (by - ay) * t + Math.abs(by - ay) / len * 0.16;
+      if (bridge.deck && Math.abs(by - ay) / len > 0.15) for (let d = 0.16; d < len; d += 0.32) { const t = d / len, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = ay + (by - ay) * t + Math.abs(by - ay) / len * 0.16;
         batch.box('slab', x, y + top - 0.07, z, dx, dz, 0.16, 0.085, w - 0.1); fine.box('c|#55524c', x - dx * Math.sign(by - ay) * 0.15, y + top + 0.016, z - dz * Math.sign(by - ay) * 0.15, dx, dz, 0.02, 0.004, w - 0.12); }
     }
     if (bridge.deck) {                                                   // a deck stands on slim columns, set where they do not land on a track, a carriageway or a building
@@ -1187,10 +1158,10 @@ export function* buildBridges(scene, preset, surface) {
         surface.solids.as('pillar').circle(x, z, 0.3, Math.max(0.5, y - thick - 0.6 - g), g); }   /* it stops under the deck: one walks over its head */
       continue; }
     // end posts (the four corners of the bridge) and abutments
-    for (const [end, next] of [[real[0], real[1]], [real.at(-1), real.at(-2)]]) {
+    for (const [end, next] of [[real[0], real[1]], [real.at(-1), real.at(-2)]]) { if (bridge.raised && (bridge.join[end === real[0] ? 0 : 1] || Math.max(Math.abs(end[0]), Math.abs(end[1])) > scene.size / 2 - 4)) continue;
       const len = Math.hypot(next[0] - end[0], next[1] - end[1]) || 1, ux = (next[0] - end[0]) / len, uz = (next[1] - end[1]) / len;
-      for (const side of [-1, 1]) batch.box('girder', end[0] - uz * side * w, end[2] + (rail.height + 0.25) / 2, end[1] + ux * side * w, ux, uz, 0.2, (rail.height + 0.25) / 2, 0.2, { bottom: true });
-      for (const side of [-1, 1]) { const ex = end[0] - uz * side * w, ez = end[1] + ux * side * w;                                    // a cap stone on each end post, and the bridge's name plate on its road face
+      if (!bridge.raised) for (const side of [-1, 1]) batch.box('girder', end[0] - uz * side * w, end[2] + (rail.height + 0.25) / 2, end[1] + ux * side * w, ux, uz, 0.2, (rail.height + 0.25) / 2, 0.2, { bottom: true });
+      if (!bridge.raised) for (const side of [-1, 1]) { const ex = end[0] - uz * side * w, ez = end[1] + ux * side * w;                                    // a cap stone on each end post, and the bridge's name plate on its road face
         fine.box('c|#8f8b82', ex, end[2] + rail.height + 0.25 + 0.035, ez, ux, uz, 0.235, 0.035, 0.235); fine.box('c|#a9a59b', ex, end[2] + rail.height + 0.25 + 0.085, ez, ux, uz, 0.16, 0.02, 0.16);
         fine.box('c|#3d4a44', ex + uz * side * 0.205, end[2] + rail.height * 0.72, ez - ux * side * 0.205, ux, uz, 0.12, 0.18, 0.008); fine.box('c|#c9b46a', ex + uz * side * 0.214, end[2] + rail.height * 0.72, ez - ux * side * 0.214, ux, uz, 0.07, 0.14, 0.003); }
       batch.quad('joint', [end[0] - uz * w, end[2] + top + 0.014, end[1] + ux * w], [end[0] + uz * w, end[2] + top + 0.014, end[1] - ux * w], [end[0] + uz * w + ux * 0.14, end[2] + top + 0.014, end[1] - ux * w + uz * 0.14], [end[0] - uz * w + ux * 0.14, end[2] + top + 0.014, end[1] + ux * w + uz * 0.14]);   // expansion joint
@@ -1204,7 +1175,9 @@ export function* buildBridges(scene, preset, surface) {
       batch.box('pier', x, (end[2] - 0.06 + low) / 2, z, -uz, ux, w + 0.1, (end[2] - 0.06 - low) / 2, 0.9, { bottom: true });
     }
     // piers
-    if (bridge.width > 6) for (let i = 5; i < real.length - 4; i += 8) {
+    if (bridge.width > 6 || bridge.raised) for (let i0 = 5; i0 < real.length - 4; i0 += bridge.raised ? 7 : 8) { let i = i0;
+      // (a flyover's columns keep clear of the roads, tracks and roofs beneath, and of the decks of other levels)
+      if (bridge.raised) { i = [0, 1, -1, 2, -2].map(o => i0 + o).find(k => real[k] && [-0.6, 0, 0.6].every(o => { const a = real[k - 1] || real[k], b = real[k + 1] || real[k], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, x = real[k][0] - (b[1] - a[1]) / L * w * o, z = real[k][1] + (b[0] - a[0]) / L * w * o, c = surface.classAt(x, z); return !(c >= 13 && c <= 17) && c !== 9 && c !== 30 && !surface.railAt(x, z) && !flyovers.some(q => q !== bridge && besideDeckBelow(q, x, z, real[k][2])); })); if (i == null) continue; }
       const [x, z, y] = real[i], ground = surface.heightAt(x, z);
       if (y - ground < 1.5) continue;
       const a = real[i - 1], b = real[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;

@@ -2,6 +2,7 @@
 // tested without a picture; street-life.js draws them. Cars keep to the lanes of road-graph.js, stop for red lights, level crossings, trams, each other and
 // whoever is being played, and take a junction one at a time. People walk round their block and step aside. Both exist only near the one who plays.
 // Everywhere: x runs east, z south, a heading h goes (sin h, cos h), and the left of a way (dx, dz) is (dz, -dx).
+import { KINDS, kindFor } from './vehicle-kinds.js';
 export const TRAFFIC = { cars: 9, people: 12, carsNear: 38, carsFar: 150, carsGone: 185, peopleNear: 16, peopleFar: 75, peopleGone: 100 };
 /** What a small device is given. */
 export const TRAFFIC_LITE = { ...TRAFFIC, cars: 3, people: 4, carsFar: 90, carsGone: 115, peopleFar: 45, peopleGone: 60 };
@@ -46,7 +47,7 @@ export function carRoutes(graph, { side = 'left', rail = () => false } = {}) {
     const t = track(r.shared && !r.oneway ? beside(l.center, hand * r.width / 4) : l.center); if (t.length < 3) continue;
     let railed = 0, n = 0; for (let d = 0; d <= t.length; d += 3, n++) { const p = placeOn(t, d), q = placeOn(t, d + 0.1), u = unit(p, q); if ([0, 0.9, -0.9].some(o => rail(p[0] + u[1] * o, p[1] - u[0] * o))) railed++; }
     if (railed > Math.max(2, n * 0.2)) continue;                         // (crossing a line is one thing, driving along it another)
-    lanes.set(l.id, { id: l.id, road: r.id, track: t, speed: Math.min(12.5, (r.speed || 11) * 0.85), to: l.to, from: l.from, next: [], leaves: false, stop: false, turn: false });
+    lanes.set(l.id, { id: l.id, road: r.id, source: r.source, track: t, speed: Math.min(12.5, (r.speed || 11) * 0.85), to: l.to, from: l.from, next: [], leaves: false, stop: false, turn: false });
   }
   for (const j of graph.junctions) {
     for (const l of lanes.values()) if (l.to === j.id) { l.leaves = j.control === 'gate'; l.stop = j.stopRoads.includes(l.road); }
@@ -63,14 +64,14 @@ export function carRoutes(graph, { side = 'left', rail = () => false } = {}) {
 export function walkRoutes(graph, roads, used = new Set()) {
   const drive = new Set(['arterial', 'street', 'lane', 'alley', 'rail']), ways = [], at = new Map();
   for (const r of graph.roads) for (const way of [1, -1]) { const pts = way > 0 ? r.center : r.center.slice().reverse(), walk = r.sidewalkLeft || 0;
-    if (r.kind === 'alley' || r.length < 6) continue; const off = walk ? r.width / 2 + walk * 0.55 : used.has(r.id) ? r.width / 2 + 0.7 : Math.max(0.6, r.width / 2 - 0.6), w = { pts: beside(pts, off), from: way > 0 ? r.from : r.to, to: way > 0 ? r.to : r.from, road: r.id, wide: Math.min(0.5, walk * 0.18) }; ways.push(w); (at.get(w.from) || at.set(w.from, []).get(w.from)).push(w); }
+    if (r.kind === 'alley' || r.length < 6 || !walk && (r.oneway && r.kind === 'arterial' || roads[r.source]?.raised)) continue;   /* (nobody walks along a motorway or its ramps) */ const off = walk ? r.width / 2 + walk * 0.55 : used.has(r.id) ? r.width / 2 + 0.7 : Math.max(0.6, r.width / 2 - 0.6), w = { pts: beside(pts, off), from: way > 0 ? r.from : r.to, to: way > 0 ? r.to : r.from, road: r.id, source: r.source, wide: Math.min(0.5, walk * 0.18) }; ways.push(w); (at.get(w.from) || at.set(w.from, []).get(w.from)).push(w); }
   // at a corner: the next way round the same block, which is the one furthest to the left
   for (const w of ways) { const u = unit(w.pts.at(-2), w.pts.at(-1)); let best = null, least = 9; for (const o of at.get(w.to) || []) { if (o.road === w.road) continue; const v = unit(o.pts[0], o.pts[1]), d = Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]); if (d < least) { least = d; best = o; } } w.next = best; }
   // the pavements of the two roads meet at the corner of the block, not in the middle of the junction where the roads do
   for (const w of ways) if (w.next) { const a = w.pts.at(-1), b = w.next.pts[0], m = cross(a, unit(w.pts.at(-2), a), b, unit(b, w.next.pts[1])) || [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; w.end = w.next.start = m; }
   for (const w of ways) { const t = track(w.pts), s0 = w.start ? nearestOn(t, ...w.start).at : (at.get(w.from) || []).length > 1 ? Math.min(9, t.length * 0.3) : 0, s1 = w.end ? nearestOn(t, ...w.end).at : t.length; w.pts = s1 - s0 < 2 ? [] : [w.start || placeOn(t, s0), ...t.pts.filter((_, i) => t.s[i] > s0 + 0.3 && t.s[i] < s1 - 0.3), w.end || placeOn(t, s1)]; }
   for (const w of ways) if (w.next && w.next.pts.length < 2) w.next = null;
-  for (const r of roads) if (!drive.has(r.kind) && !r.steps && r.points.length > 1) { const a = { pts: r.points, wide: 0.35 }, b = { pts: r.points.slice().reverse(), wide: 0.35 }; a.next = b.next = null; a.back = b; b.back = a; ways.push(a, b); }
+  for (const [source, r] of roads.entries()) if (!drive.has(r.kind) && !r.steps && r.points.length > 1) { const a = { pts: r.points, source, wide: 0.35 }, b = { pts: r.points.slice().reverse(), source, wide: 0.35 }; a.next = b.next = null; a.back = b; b.back = a; ways.push(a, b); }
   return ways.filter(w => { if (w.pts.length < 2) return false; w.length = track(w.pts).length; return w.length > 6; });
 }
 
@@ -81,15 +82,19 @@ export function walkRoutes(graph, roads, used = new Set()) {
 export function makeTraffic(limits = TRAFFIC, random = Math.random) {
   const cars = [], people = []; let town = null, lanes = [], walks = [], clock = 0, search = 0, lamps = new Map(), lampAt = -1, share = 1, serial = 0, held = new Map();
   const pick = list => list[Math.floor(random() * list.length)];
+  /** The height at which a lane or a way begins, for whoever starts on it: that of its own road where others pass over or under it. */
+  const level = (way, x, z) => (way?.source != null && town.level ? town.level(way.source, x, z) : null);
 
   // ------------------------------------------------------------------ cars
   const ahead = c => c.legs.reduce((s, l) => s + l.track.length, 0) - c.s;
   /** The place at a distance d from the middle of the car along its way, before it (d > 0) or behind. */
   function along(c, d) { let s = c.s + d; if (s < 0 && c.last) { const l = c.last.track; if (s + l.length >= 0) return placeOn(l, s + l.length); } let i = 0; while (i < c.legs.length - 1 && s > c.legs[i].track.length) s -= c.legs[i++].track.length; return placeOn(c.legs[i].track, s); }
   function extend(c) { while (ahead(c) < 70) { const l = c.legs.at(-1); if (l.turn) { c.legs.push(l.lane); continue; } if (!l.next.length) break; c.legs.push(pick(l.next)); } }
-  function stand(c, snap) { const f = along(c, c.axle), b = along(c, -c.axle), y = c.y; c.x = (f[0] + b[0]) / 2; c.z = (f[1] + b[1]) / 2; c.heading = headingOf(b, f);
-    const yf = town.ground(f[0], f[1], y), yb = town.ground(b[0], b[1], y), to = (yf + yb) / 2, tilt = -Math.atan2(yf - yb, 2 * c.axle), k = snap ? 1 : 0.35; c.y = y == null ? to : y + (to - y) * k; c.pitch = c.pitch == null ? tilt : c.pitch + (tilt - c.pitch) * k; }
-  function newCar(lane, s) { const van = random() < 0.3, c = { id: ++serial, kind: van ? 'van' : 'sedan', tint: random(), long: van ? 2.05 : 2.17, half: 0.9, axle: 1.25, legs: [lane], last: null, s, v: lane.speed * 0.7, y: null, pitch: null, waited: 0, stopped: false, keen: 0.85 + random() * 0.25 }; extend(c); stand(c, true); return c; }
+  /** The height of the road there: that of the lane's own road, so that a flyover beside or above it is not climbed by mistake; on the way over a junction, whatever is underfoot. */
+  function under(c, d, p, y) { let s = c.s + d, i = 0; if (s < 0) return town.ground(p[0], p[1], y); while (i < c.legs.length - 1 && s > c.legs[i].track.length) s -= c.legs[i++].track.length; return level(c.legs[i], p[0], p[1]) ?? town.ground(p[0], p[1], y); }
+  function stand(c, snap) { const f = along(c, c.axle), b = along(c, -c.axle), y = c.y ?? level(c.legs[0], (f[0] + b[0]) / 2, (f[1] + b[1]) / 2); c.x = (f[0] + b[0]) / 2; c.z = (f[1] + b[1]) / 2; c.heading = headingOf(b, f);
+    const yf = under(c, c.axle, f, y), yb = under(c, -c.axle, b, y), to = (yf + yb) / 2, tilt = -Math.atan2(yf - yb, 2 * c.axle), k = snap ? 1 : 0.35; c.y = c.y == null ? to : y + (to - y) * k; c.pitch = c.pitch == null ? tilt : c.pitch + (tilt - c.pitch) * k; }
+  function newCar(lane, s) { const kind = kindFor(random()), k = KINDS[kind], c = { id: ++serial, kind, tint: random(), long: k.long, half: k.half, axle: k.axle, legs: [lane], last: null, s, v: lane.speed * 0.7, y: null, pitch: null, waited: 0, stopped: false, keen: 0.85 + random() * 0.25 }; extend(c); stand(c, true); return c; }
   const release = c => { for (const [j, who] of held) if (who.has(c)) { who.delete(c); if (!who.size) held.delete(j); } };
   function lampFor(lane) {                                                 // 'green', 'yellow', 'red', or null where there is no signal
     if (clock - lampAt > 0.2 || lampAt < 0) { lampAt = clock; lamps = new Map(); town.lampStates = town.signals?.() || []; }
@@ -138,14 +143,14 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
 
   // ------------------------------------------------------------------ people
   /** The next stretch of pavement for someone who is at `from`, as far as it can be walked. */
-  function stretch(way, from = null) {
-    const t = track(from ? [from.at(-1), ...way.pts] : way.pts), out = []; let y = null;
+  function stretch(way, from = null, y = level(way, ...(from ? from.at(-1) : way.pts[0]))) {
+    const t = track(from ? [from.at(-1), ...way.pts] : way.pts), out = [];
     for (let d = 0; d <= t.length; d += 1.2) { const p = placeOn(t, d), u = unit(p, placeOn(t, d + 0.2)); let ok = null; for (const o of [0, 0.45, -0.45, 0.9, -0.9, 1.4]) { const q = [p[0] + u[1] * o, p[1] - u[0] * o]; if (Math.abs(q[0]) < town.half - 2 && Math.abs(q[1]) < town.half - 2 && town.walkable(q[0], q[1], y)) { ok = q; break; } } if (!ok) break; y = town.ground(ok[0], ok[1], y); out.push(ok); }
     return out;
   }
-  function setWay(p, way, from) { const pts = stretch(way, from); if (pts.length < 4) return false; p.way = way; p.track = track(pts); p.s = 0; p.whole = p.track.length > way.length * 0.8; return true; }
+  function setWay(p, way, from) { const pts = stretch(way, from, p.y ?? undefined); if (pts.length < 4) return false; p.way = way; p.track = track(pts); p.s = 0; p.whole = p.track.length > way.length * 0.8; return true; }
   function newPerson(way, s) { const p = { id: ++serial, look: random(), pace: 1.05 + random() * 0.55, tall: 0.93 + random() * 0.12, side: (random() - 0.3) * way.wide * 2, dx: 0, dz: 0, v: 0, rest: 0, turn: 0, y: null }; if (!setWay(p, way)) return null; p.s = Math.min(p.track.length - 2, Math.max(0, s)); putPerson(p, 1); return p; }
-  function putPerson(p, k) { const a = placeOn(p.track, p.s), b = placeOn(p.track, p.s + 0.6), u = unit(a, b); p.x = a[0] + u[1] * p.side + p.dx; p.z = a[1] - u[0] * p.side + p.dz; const h = headingOf(a, b); p.heading = p.heading == null ? h : p.heading + turnBy(p.heading, h) * k; const y = town.ground(p.x, p.z, p.y); p.y = p.y == null ? y : p.y + (y - p.y) * Math.max(0.3, k); }
+  function putPerson(p, k) { const a = placeOn(p.track, p.s), b = placeOn(p.track, p.s + 0.6), u = unit(a, b); p.x = a[0] + u[1] * p.side + p.dx; p.z = a[1] - u[0] * p.side + p.dz; const h = headingOf(a, b); p.heading = p.heading == null ? h : p.heading + turnBy(p.heading, h) * k; let y = town.ground(p.x, p.z, p.y ?? level(p.way, p.x, p.z)); if (p.y != null && y < p.y - 0.5) { const on = town.ground(a[0], a[1], p.y); if (on > y + 0.3) { y = on; p.x = a[0]; p.z = a[1]; } }   /* (not over the edge of a narrow bridge) */ p.y = p.y == null ? y : p.y + (y - p.y) * Math.max(0.3, k); }
   function walk(p, dt, me) {
     let pace = p.pace; if ((p.rest -= dt) > 0) pace = 0; else if (random() < dt * 0.012) p.rest = 2 + random() * 6;
     // step aside for the one who plays, sooner when they come fast; and do not walk into someone's back
@@ -172,7 +177,7 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
     for (let i = cars.length - 1; i >= 0; i--) { const c = cars[i], d = hyp(c.x - me.x, c.z - me.z); if (d > limits.carsGone || ((cars.length > nc || c.waited > 9) && unseen(c.x, c.z, c.y, eye, limits.carsFar)) || (nc === 0)) drop(cars, i); }
     for (let i = people.length - 1; i >= 0; i--) { const p = people[i], d = hyp(p.x - me.x, p.z - me.z); if (d > limits.peopleGone || np === 0 || (people.length > np && unseen(p.x, p.z, p.y, eye, limits.peopleFar))) drop(people, i); }
     for (let k = first ? 160 : 6; k > 0 && lanes.length && cars.length < nc; k--) addCar(me, eye, first);
-    for (let k = first ? 160 : 4; k > 0 && walks.length && people.length < np; k--) addPerson(me, eye, first);
+    for (let k = first ? 160 : 4 + 2 * (np - people.length); k > 0 && walks.length && people.length < np; k--) addPerson(me, eye, first);          // (the more are missing, the harder it looks for room: the number may rise at any time, see quality.people)
   }
   return { cars, people, get lanes() { return lanes; }, get walks() { return walks; },
     /** How much of the usual number there is: 0 for nobody. */

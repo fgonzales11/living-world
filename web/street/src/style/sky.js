@@ -66,7 +66,11 @@ void main() {
   vDirection = normalize(position);
   vec4 p = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * p;
-  gl_Position.z = gl_Position.w;            // always behind everything
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+  gl_Position.z = 0.0;                      // always behind everything
+  #else
+  gl_Position.z = gl_Position.w;
+  #endif
 }`;
 
 const FRAGMENT = /* glsl */`

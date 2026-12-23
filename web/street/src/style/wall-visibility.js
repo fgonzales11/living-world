@@ -83,7 +83,7 @@ export function* wallSteps(city,THREE){
       api.skipped=api.triangles=0;
       if(!api.enabled)return;
       nearby.length=0;
-      frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),undefined,camera.reversedDepth);
       for(const m of cells)if(m.visible){
         const box=m.geometry.boundingBox;
         if(!frustum.intersectsBox(box) || (clip && clip.distanceToPoint(farthest.set(

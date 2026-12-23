@@ -29,55 +29,12 @@ export function neighbourhood(scene) {
   };
 }
 
-export function distantDistrict(group,items,roof,haze,wallTones,roofTones,night){
-  const bodies=[],caps=[],equipment=[],edges=[];
-  const air=night?haze:haze.clone().lerp(new THREE.Color('#a4c5e4'),.42);
-  const colour=(tone,pale)=>new THREE.Color(tone).lerp(air,pale);
-  // Combine adjacent lots along a block, leaving roads and rail gaps clear.
-  // This also avoids the appearance of a field of equally narrow towers.
-  const index=new Map(items.filter(it=>!it.mapped).map(it=>[it.i*65536+it.j,it]));
-  for(const it of items){
-    if(it.used)continue;
-    if(!it.mapped && (it.tall || it.tone%7===1)){
-      const next=index.get(it.i*65536+it.j+(it.turn?1:65536));
-      if(next && !next.used && Math.abs(next.y-it.y)<1.4 && next.h<=it.h+3){
-        next.used=true;
-        it.x=(it.x+next.x)*.5;it.z=(it.z+next.z)*.5;
-        it.w+=9.7;it.y=Math.min(it.y,next.y);
-      }
-    }
-    const {x,y,z,w,dp,h,tall,tone,pale}=it,rot=it.rot??(it.turn?Math.PI/2:0);
-    const flat=tall||tone%3===0;
-    const wall=tall?['#c9cece','#a6b3be','#c9c2b4','#b7afa8'][tone%4]:wallTones[tone%8];
-    bodies.push({x,y:y-.65,z,rot,sx:w,sy:h+.65,sz:dp,color:colour(wall,pale)});
-    caps.push({x,y:y+h,z,rot,sx:w*1.04,sy:flat ? .17 : Math.min(w,dp)*.2,sz:dp*1.04,color:colour(flat?'#858784':roofTones[tone%roofTones.length],pale)});
-    // Silhouettes matter near the map edge. Use instanced ledges for
-    // the first streets only, and the filtered window shader beyond them.
-    if(it.setback<56){
-      const floors=Math.max(1,Math.floor((h+.65)/3.1+.26));
-      for(let j=Math.max(1,floors-15);j<=floors;j++){
-        const cap=j===floors;
-        const lip=cap?.44:tone%3===0?.52:.25;
-        edges.push({x,z,rot,y:y-.65+(h+.65)*j/floors-.14,sx:w+lip,sy:cap?.18:.12,
-          sz:dp+lip,color:colour(cap?'#707475':'#948f87',pale)});
-      }
-    }
-    if(flat && tone%4!==1 && pale<.67){
-      equipment.push({x:x+(tone%3-1)*1.45,y:y+h+.12,z:z+.55,rot,sx:w*.34,sy:tall?2.3:1.2,sz:dp*.29,color:colour('#9e9f99',pale)});
-    }
-  }
-  const box=new THREE.BoxGeometry().translate(0,.5,0);
-  const walls=new THREE.MeshLambertMaterial();
-  walls.onBeforeCompile=s=>{
+// Windows, storeys and lights for buildings that are only seen from afar. `measure` is the shader text that says, for a corner, where on its wall it is
+// (block: across, up, a number of the building's own, 1 on a roof) and how many windows and storeys the wall has (metric).
+export function windowWalls(material,night,measure){
+  material.onBeforeCompile=s=>{
     s.uniforms.evening={value:night?1:0};
-    s.vertexShader='varying vec4 block; varying vec2 metric;\n'+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-      float seed=fract(dot(instanceMatrix[3].xz,vec2(.137,.293)));
-      float face=step(.5,abs(normal.x));
-      float width=mix(length(instanceMatrix[0].xyz),length(instanceMatrix[2].xyz),face);
-      float floors=max(1.,floor(instanceMatrix[1].y/3.1+.26));
-      block=vec4(mix(position.x,position.z,face)+.5,position.y,seed,abs(normal.y));
-      metric=vec2(max(2.,floor(width/(1.95+seed))),floors);
-    `);
+    s.vertexShader='varying vec4 block; varying vec2 metric;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n'+measure);
     s.fragmentShader='uniform float evening;varying vec4 block; varying vec2 metric;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
       vec2 grid=block.xy*metric;
       // At oblique angles and long range individual windows shimmer.
@@ -122,7 +79,7 @@ export function distantDistrict(group,items,roof,haze,wallTones,roofTones,night)
       finish*=1.-.27*joint;
       diffuseColor.rgb=mix(diffuseColor.rgb,finish,relief);
       float coverage=4.*span.x*span.y*(1.-block.w);
-      vec3 average=mix(baseTone*.85,vec3(.082,.117,.154),coverage);
+      vec3 average=mix(baseTone*(.85-.2*highRise),vec3(.082,.117,.154),coverage);
       diffuseColor.rgb=mix(average,diffuseColor.rgb,resolved);
       float mist=(1.-evening)*smoothstep(85.,630.,1./gl_FragCoord.w);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.46,.59,.73),mist*.32);
@@ -134,10 +91,62 @@ export function distantDistrict(group,items,roof,haze,wallTones,roofTones,night)
       vec3 kelvin=mix(vec3(.63,.78,1.),vec3(1.18,.575,.215),warmth);
       float openRoom=step(.64+.14*row-.13*office,room);
       float intensity=.27+.34*fract(31.7*block.z);
-      float visibleRoom=mix((.27+.13*office)*coverage,pane*openRoom,resolved);
-      totalEmissiveRadiance+=kelvin*visibleRoom*evening*intensity*(1.-smoothstep(310.,810.,gl_FragCoord.z/gl_FragCoord.w));
+      // Seen from the side, a room is hidden behind the reveal of its window.
+      float facing=smoothstep(.04,.6,abs(dot(normalize(vNormal),normalize(vViewPosition))));
+      float visibleRoom=mix((.16+.08*office)*coverage*facing,pane*openRoom,resolved);
+      totalEmissiveRadiance+=kelvin*visibleRoom*evening*intensity*(1.-smoothstep(310.,810.,1./gl_FragCoord.w));
     `);
   };
+  material.customProgramCacheKey=()=>'window-walls'+measure;
+  return material;
+}
+
+export function distantDistrict(group,items,roof,haze,wallTones,roofTones,night){
+  const bodies=[],caps=[],equipment=[],edges=[];
+  const air=night?haze:haze.clone().lerp(new THREE.Color('#a4c5e4'),.42);
+  const colour=(tone,pale)=>new THREE.Color(tone).lerp(air,pale);
+  // Combine adjacent lots along a block, leaving roads and rail gaps clear.
+  // This also avoids the appearance of a field of equally narrow towers.
+  const index=new Map(items.filter(it=>!it.mapped).map(it=>[it.i*65536+it.j,it]));
+  for(const it of items){
+    if(it.used||it.drawn)continue;
+    if(!it.mapped && (it.tall || it.tone%7===1)){
+      const next=index.get(it.i*65536+it.j+(it.turn?1:65536));
+      if(next && !next.used && Math.abs(next.y-it.y)<1.4 && next.h<=it.h+3){
+        next.used=true;
+        it.x=(it.x+next.x)*.5;it.z=(it.z+next.z)*.5;
+        it.w+=9.7;it.y=Math.min(it.y,next.y);
+      }
+    }
+    const {x,y,z,w,dp,h,tall,tone,pale}=it,rot=it.rot??(it.turn?Math.PI/2:0);
+    const flat=tall||tone%3===0;
+    const wall=tall?['#c9cece','#a6b3be','#c9c2b4','#b7afa8'][tone%4]:wallTones[tone%8];
+    bodies.push({x,y:y-.65,z,rot,sx:w,sy:h+.65,sz:dp,color:colour(wall,pale)});
+    caps.push({x,y:y+h,z,rot,sx:w*1.04,sy:flat ? .17 : Math.min(w,dp)*.2,sz:dp*1.04,color:colour(flat?'#858784':roofTones[tone%roofTones.length],pale)});
+    // Silhouettes matter near the map edge. Use instanced ledges for
+    // the first streets only, and the filtered window shader beyond them.
+    if(it.setback<56){
+      const floors=Math.max(1,Math.floor((h+.65)/3.1+.26));
+      for(let j=Math.max(1,floors-15);j<=floors;j++){
+        const cap=j===floors;
+        const lip=cap?.44:tone%3===0?.52:.25;
+        edges.push({x,z,rot,y:y-.65+(h+.65)*j/floors-.14,sx:w+lip,sy:cap?.18:.12,
+          sz:dp+lip,color:colour(cap?'#707475':'#948f87',pale)});
+      }
+    }
+    if(flat && tone%4!==1 && pale<.67){
+      equipment.push({x:x+(tone%3-1)*1.45,y:y+h+.12,z:z+.55,rot,sx:w*.34,sy:tall?2.3:1.2,sz:dp*.29,color:colour('#9e9f99',pale)});
+    }
+  }
+  const box=new THREE.BoxGeometry().translate(0,.5,0);
+  const walls=windowWalls(new THREE.MeshLambertMaterial(),night,`
+      float seed=fract(dot(instanceMatrix[3].xz,vec2(.137,.293)));
+      float face=step(.5,abs(normal.x));
+      float width=mix(length(instanceMatrix[0].xyz),length(instanceMatrix[2].xyz),face);
+      float floors=max(1.,floor(instanceMatrix[1].y/3.1+.26));
+      block=vec4(mix(position.x,position.z,face)+.5,position.y,seed,abs(normal.y));
+      metric=vec2(max(2.,floor(width/(1.95+seed))),floors);
+  `);
   const plain=new THREE.MeshLambertMaterial({side:THREE.DoubleSide});
   for(const [g,m,list,name] of [[box,walls,bodies,'Town beyond'],[roof,plain,caps,'Town beyond roofs'],[box,plain,equipment,'Distant rooftop equipment'],[box,plain,edges,'Outer block ledges']]){
     for(const mesh of instancedByArea(g,m,list,name,null,304)){

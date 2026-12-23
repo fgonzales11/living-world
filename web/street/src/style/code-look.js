@@ -45,7 +45,7 @@ uniform float time, pixel;
 varying vec2 vUv;
 float h11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
 float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
-vec3 viewAt(vec2 uv){ vec4 v=invProj*vec4(uv*2.-1.,texture2D(tDepth,uv).x*2.-1.,1.); return v.xyz/v.w; }
+vec3 viewAt(vec2 uv){ vec4 v=invProj*vec4(uv*2.-1.,clipDepth(texture2D(tDepth,uv).x),1.); return v.xyz/v.w; }
 float bar(vec2 p, vec2 a, vec2 b){ vec2 d=b-a, q=p-a; return length(q-d*clamp(dot(q,d)/dot(d,d),0.,1.)); }
 // one character in a cell: a few of nine strokes. soft: the size of a pixel in the cell
 float mark(vec2 f, float seed, float soft){
@@ -75,7 +75,7 @@ void main(){
   vec4 src=texture2D(tColor,vUv); vec3 c=min(src.rgb,vec3(20.)); float depth=texture2D(tDepth,vUv).x;
   const vec3 G=vec3(.05,1.,.30), W=vec3(.62,1.,.76);
   vec3 v=viewAt(vUv), world=(camWorld*vec4(v,1.)).xyz, eye=camWorld[3].xyz, ray=normalize(world-eye);
-  if(depth>=.99999){
+  if(isSky(depth)){
     float low=1.-smoothstep(-.05,.55,ray.y); vec2 at=vec2(atan(ray.z,ray.x)*60.,ray.y*60.);
     vec2 s=stream(at,.62,pixel*60.,.34,9.)*smoothstep(1.,.45,ray.y);
     gl_FragColor=vec4(G*(.004+.020*low)+G*s.x*.13+W*s.y*.16,1.); return;
@@ -116,8 +116,8 @@ void main(){
   gl_FragColor=vec4(o,1.);
 }`;
 
-export function createCodePass(vertexShader) {
-  const material = new T.ShaderMaterial({ vertexShader, fragmentShader: FRAG, depthTest: false, depthWrite: false, toneMapped: false, uniforms: {
+export function createCodePass(vertexShader, depth) {
+  const material = new T.ShaderMaterial({ vertexShader, fragmentShader: depth + FRAG, depthTest: false, depthWrite: false, toneMapped: false, uniforms: {
     tColor: { value: null }, tDepth: { value: null }, invProj: { value: new T.Matrix4() }, camWorld: { value: new T.Matrix4() }, texel: { value: new T.Vector2() }, grain: { value: new T.Vector2(1, 0) }, lane: { value: new T.Vector2(1, 0) }, laneWas: { value: new T.Vector2(1, 0) }, turned: { value: 1 }, hero: { value: new T.Vector3() }, moved: { value: new T.Vector3() }, time: { value: 0 }, pixel: { value: 0.001 } } });
   const u = material.uniforms;
   return { material,

@@ -15,6 +15,8 @@ const BOOT = '<svg viewBox="0 0 560 150" aria-hidden="true"><path class="ghost" 
 const SITE = (process.env.PUBLIC_URL ?? '').replace(/\/+$/, ''); let outDir = '';
 /** The places whose tiles the site keeps itself (tools/live_tiles.ts makes them): served at /tiles here, and put in the built site. */
 const TILES = fileURLToPath(new URL('../.geo/live-tiles', import.meta.url));
+/** The makers and licences of the street view's models. */
+const ASSETS = fileURLToPath(new URL('./street/ASSETS.md', import.meta.url));
 /** The headers a static host should send and the feeds' address, kept where a build on Vercel reads them (live/vercel.json). */
 const HOST = JSON.parse(readFileSync(new URL('../live/vercel.json', import.meta.url), 'utf8')) as { headers: unknown[]; rewrites: unknown[] };
 const live: Plugin = {
@@ -24,7 +26,10 @@ const live: Plugin = {
   // the built page is a static site of its own: its pictures are of a place drawn this way, not the base city's film,
   // and it carries the headers a static host should send
   configResolved(c: { build: { outDir: string } }) { outDir = c.build.outDir; },
+  // who made the street view's people, animals and cars, and under which licences: linked from the foot of street.html
+  generateBundle() { this.emitFile({ type: 'asset', fileName: 'street-models.txt', source: readFileSync(ASSETS, 'utf8') }); },
   configureServer(s) {
+    s.middlewares.use('/street-models.txt', (_req, res) => { res.setHeader('Content-Type', 'text/plain; charset=utf-8'); res.end(readFileSync(ASSETS)); });
     // planes and ships: the providers are asked from here, as the function in live/api does on the built site
     const env = { ...loadEnv('', fileURLToPath(new URL('..', import.meta.url)), ''), ...process.env };
     s.middlewares.use('/feed', (req, res) => { const u = new URL(req.url ?? '/', 'http://x'); void answer(u.pathname.slice(1), u.searchParams, env).then((a) => { res.writeHead(a.status, a.headers); res.end(a.body); }); });

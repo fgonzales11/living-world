@@ -1,4 +1,7 @@
 import { finish } from './steps.js';
+import { OVER } from './style/depth.js';
+import { farFade } from './style/far-fade.js';
+import { paneVertex, paneVertexMain, paneFragment } from './style/pane-sky.js';
 import {facesStreet,serviceTrim} from './street-front.js';
 import {chilledCase} from './chilled-case.js';
 import {paneLight} from './style/pane-light.js';
@@ -29,12 +32,14 @@ import './landmarks/parliament.js';
 import './landmarks/bridge.js';
 import { JAPAN } from './landmarks/japan.js';
 registerLandmarks(JAPAN);
-import { ringArea, centroid, orientedBox, pointInRing, pointInPolygon, distToSegment, rng, hash2 } from './geo.js';
+import { ringArea, centroid, orientedBox, pointInRing, pointInPolygon, distToSegment, rng, hash2, tuck, ownHair } from './geo.js';
 import { Batch, FineBatch, CellQuads, addRoomDepth, cityBlockSteps } from './mesh.js';
 import { FACES } from './trades.js';
 import { mappedTrade, trades, oldTrades, officeTrades, words as localWords } from './dress.js';
 import { facadeTexture, roofTexture, signTexture, awningTexture, norenTexture, acUnitTexture, standBoardTexture, windowAtlasTexture, shopAtlasTexture, shade, HOUSE_WINDOWS, castleStoneTexture, brickTexture, ashlarTexture, patinaTexture, plasterTexture, grimeTexture, goldLeafTexture, timberTexture, lanternTexture, paintTexture, dragonTexture, tabletTexture, ruinTexture, mirrorGlassTexture, castConcreteTexture } from './textures.js';
 import { C } from './surface.js';
+import { footing } from './footing.js';
+import { standing } from './standing.js';
 
 const pick = (list, random) => list[Math.floor(random() * list.length)];
 
@@ -191,7 +196,7 @@ export function materialFactory() {
     else if (type === 'p') m = new THREE.MeshStandardMaterial({ ...base, roughness: 0.95, map: plasterTexture(a) });                                              // plaster
     else if (type === 'l') m = new THREE.MeshStandardMaterial({ ...base, color: a, roughness: 0.95 });   // paper with a lamp behind it: glows after dark (world.js)
     else if (type === 'x') m = new THREE.MeshStandardMaterial({ ...base, color: a, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide });   // a sheet of glass you can see through
-    else if (type === 'd') m = new THREE.MeshStandardMaterial({ ...base, roughness: 1, map: grimeTexture(a), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });   // dirt laid over a wall
+    else if (type === 'd') m = new THREE.MeshStandardMaterial({ ...base, roughness: 1, map: grimeTexture(a), transparent: true, depthWrite: false, ...OVER, polygonOffsetUnits: -2 });   // dirt laid over a wall
     else if (type === 'k') { const map = castleStoneTexture(a); m = new THREE.MeshStandardMaterial({ ...base, roughness: 0.95, map, normalMap: map.userData.normal, normalScale: new THREE.Vector2(1.4, 1.4) }); }   // castle stone wall
     else if (type === 'displayWall') m = displayWall(a, Number(b));
     else if (type === 'shopPrint') m=shopPrints();
@@ -358,26 +363,26 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
           }
         }
         if (!tall) { face('c|#7f8589', 0, L, top - 0.6, top + 0.12); continue; }                                   // the edge of a platform roof
-        face(wall, 0, L, deck - 0.5, top + 0.9); face('c|#8d9296', 0, L, deck - 0.5, deck);                                   // the wall of the storeys above, and the edge of the deck
+        face(wall, 0, L, deck, top + 0.9); face('c|#8d9296', 0, L, deck - 0.5, deck);                                   // the wall of the storeys above, and the edge of the deck
         const bays = Math.floor(L / 3.4), floors = Math.floor((top - deck - 1) / 3.8);
         for (let f = 0; f < floors; f++) for (let k = 0; k < bays; k++) { const t0 = (L - bays * 3.4) / 2 + k * 3.4 + 0.45, y0 = deck + 1.1 + f * 3.8; glaze(Q(t0, y0), Q(t0 + 2.5, y0), Q(t0 + 2.5, y0 + 2.1), Q(t0, y0 + 2.1), n, { sort: 'office', seed: hall.seed + f * 7 + k }); } }
       // columns, on a grid, kept clear of the tracks
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
       for (let x = x0 + 3; x < x1; x += 13) for (let z = z0 + 3; z < z1; z += 13) { if (!inRing(x, z, ring) || railPts.some(p => Math.abs(p[0] - x) < 3.6 && Math.abs(p[1] - z) < 3.6 && Math.hypot(p[0] - x, p[1] - z) < 3.6)) continue;
         const y = surface.heightAt(x, z), up = tall ? deck : top - 0.55; batch.box('c|#a9acae', x, (y + up) / 2, z, 1, 0, 0.32, (up - y) / 2, 0.32); surface.solids.as('pillar').circle(x, z, 0.45, up - y, y); } } }
-  const raise = (b, index) => {
+  const raise = (b, index) => { const own = ownHair(index), rings = tuck(b.rings, own);
     const hall=surface.courtBuildings?.get(b)?.hall;
     const style = b.style || {};
     if (style.hide || inTower.has(index)) return;
     if (arcades.has(index)) { drawArcade(b, arcades.get(index)); return; }
     const kind = style.kind || b.kind, spec = preset.kinds[kind] || preset.kinds.house, random = rng(b.seed + 1);
-    const outer = b.rings[0], [cx, cz] = centroid(outer), box = orientedBox(outer);
+    const outer = rings[0], [cx, cz] = centroid(outer), box = orientedBox(outer);
     const baseWall = style.wall || pick(spec.walls, random), roofColor = style.roof || b.roofSample || pick(spec.roofs, random);
     const hs = outer.map(([x, z]) => surface.heightAt(x, z)).sort((p, q) => p - q);
-    const low = hs[0], podium = spec.podium || 0;
-    const base = hs[Math.floor(hs.length / 2)] + podium;
+    const foot = footing(surface, outer, scene.roads[b.road]), low = foot.low + 0.5, podium = spec.podium || 0;
+    const base = foot.base + podium; if ((foot.deck === 'piles' || foot.deck === 'hull') && !podium) standing(foot, outer, { batch, fine, surface });
     const planes = !style.height && !style.roofShape && b.roofPlanes?.length ? b.roofPlanes : null;
-    const ridge = Math.max(2.2,style.height || b.height);
+    const ridge = Math.max(2.2,style.height || b.height)-own;
     const rise = planes ? -planes.reduce((y,face)=>face.reduce((m,p)=>Math.min(m,p[1]),y),0)+.085 : 0;
     const H = Math.max(2.2,ridge-rise), levels = Math.max(1, b.levels || 1);
     const g = Math.min(spec.ground || spec.floor, H), top = base + H;
@@ -412,7 +417,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
 
     // Roof shape. Gable and hip roofs go only on buildings that are close to a rectangle
     let shape = style.roofShape || pick(spec.roof, random);
-    const rectish = b.rings.length === 1 && box.area > 0 && Math.abs(ringArea(outer)) / box.area > 0.74 && box.short >= 3;
+    const rectish = rings.length === 1 && box.area > 0 && Math.abs(ringArea(outer)) / box.area > 0.74 && box.short >= 3;
     if (shape !== 'flat' && !rectish) shape = spec.parapet != null || H > 9 ? 'flat' : 'inset';
     if(planes)shape='surveyed';
     const parapet = shape === 'flat' ? (spec.parapet ?? 0.4) : 0;
@@ -435,11 +440,11 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
     const garage=surface.sites?.garages.has(b)&&!shopFront;
     if(garage)stats.garages++;
     let front = null, outerEdges = null, builtCourt = false, hasMeter = false;
-    b.rings.forEach((ring, ringIndex) => {
+    rings.forEach((ring, ringIndex) => {
       // check this ring's outward direction once
       const [x0, z0] = ring[0], [x1, z1] = ring[1], l0 = Math.hypot(x1 - x0, z1 - z0) || 1;
       const probe = [(x0 + x1) / 2 + (z1 - z0) / l0 * 0.05, (z0 + z1) / 2 - (x1 - x0) / l0 * 0.05];
-      const flip = pointInPolygon(probe[0], probe[1], b.rings) ? -1 : 1;
+      const flip = pointInPolygon(probe[0], probe[1], rings) ? -1 : 1;
       const edges = ring.map((p, i) => {
         const q = ring[(i + 1) % ring.length], len = Math.hypot(q[0] - p[0], q[1] - p[1]);
         return { a: p, b: q, len, dx: (q[0] - p[0]) / (len || 1), dz: (q[1] - p[1]) / (len || 1), nx: (q[1] - p[1]) / (len || 1) * flip, nz: -(q[0] - p[0]) / (len || 1) * flip };
@@ -472,7 +477,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
         // always use the original builder. Only a subset of houses is contemporary.
         if (!planes && detail && front && facade === 'house' && levels === 2 && H >= 5.7 && H <= 7.4 &&
             !b.minHeight && !Object.keys(style).length && b.seed % 3 === 1 && edges.length === 4 &&
-            b.rings.length === 1 && hs.at(-1)-low < .32 && front.len >= 7.4 && front.len <= 13 &&
+            rings.length === 1 && hs.at(-1)-low < .32 && front.len >= 7.4 && front.len <= 13 &&
             edges.every((a,i)=>Math.abs(a.dx*edges[(i+1)%4].dx+a.dz*edges[(i+1)%4].dz)<.002)) {
           const depth=Math.abs(ringArea(outer))/front.len;
           const {nx,nz,dx,dz,len}=front, mx=(front.a[0]+front.b[0])/2,mz=(front.a[1]+front.b[1])/2;
@@ -516,7 +521,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
         const eaveShade = shape !== 'flat' ? 0.8 : 0.93, toneY = y => { const u = (y - base) / Math.max(0.1, top - base); return (u < 0 ? 0.78 : u < 0.16 ? 0.8 + u / 0.16 * 0.13 : 0.93 + Math.min(1, (u - 0.16) / 0.84) * 0.07) * (y > top - 0.75 && y <= top + 0.01 ? eaveShade + (1 - eaveShade) * Math.min(1, (top - y) / 0.75) : 1); };
         const toneT = t => aged * (0.86 + 0.14 * Math.min(1, Math.min(t, e.len - t) / 0.55));
         const band = (matKey, t0, t1, y0, y1, u0, u1, v1, v0 = 0) => {
-          const ts = [t0, ...[0.55, e.len - 0.55].filter(t => t > t0 + 0.05 && t < t1 - 0.05), t1], ys = [y0, ...[base + (top - base) * 0.16, top - 0.75].filter(y => y > y0 + 0.05 && y < y1 - 0.05), y1];
+          const ts = [t0, ...[0.55, e.len - 0.55].filter(t => t > t0 + 0.05 && t < t1 - 0.05).sort((p, q) => p - q), t1], ys = [y0, ...[base + (top - base) * 0.16, top - 0.75].filter(y => y > y0 + 0.05 && y < y1 - 0.05).sort((p, q) => p - q), y1];   // (in order: on a wall shorter than 1.1 m, or a very low one, the two marks change places, and its pieces lay over one another)
           for (let i = 0; i + 1 < ts.length; i++) for (let j = 0; j + 1 < ys.length; j++) {
             const ta = ts[i], tb = ts[i + 1], ya = ys[j], yb = ys[j + 1], ua = u0 + (u1 - u0) * (ta - t0) / (t1 - t0), ub = u0 + (u1 - u0) * (tb - t0) / (t1 - t0), va = v0 + (v1 - v0) * (y1 - yb) / (y1 - y0), vb = v0 + (v1 - v0) * (y1 - ya) / (y1 - y0);
             batch.quad(matKey, P(ta, yb), P(tb, yb), P(tb, ya), P(ta, ya), [ua, va, ub, vb], [toneY(yb) * toneT(ta), toneY(yb) * toneT(tb), toneY(ya) * toneT(tb), toneY(ya) * toneT(ta)]);
@@ -526,7 +531,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
         // Not every wall is a grid of windows. The front has them; a wall that faces the building next door has none; other side and back walls
         // have a window here and there, or a column of small ones (a stair or the lavatories). Which it is depends on the wall, so no two buildings repeat.
         { const styled = ['shop', 'office', 'apartment', 'public', 'house', 'townhouse'].includes(facade), hw = hash2(Math.round(e.a[0] * 10) + b.seed % 97, Math.round(e.a[1] * 10)), mid = [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2];
-          const crowded = [1.2, 2.4, 3.6].some(d => { const x = mid[0] + e.nx * d, z = mid[1] + e.nz * d; return surface.classAt(x, z) === C.BUILDING && !pointInPolygon(x, z, b.rings); });
+          const crowded = [1.2, 2.4, 3.6].some(d => { const x = mid[0] + e.nx * d, z = mid[1] + e.nz * d; return surface.classAt(x, z) === C.BUILDING && !pointInPolygon(x, z, rings); });
           const homely = facade === 'house' || facade === 'townhouse', isFrontWall = e === front && ringIndex === 0;
           // (a long wall of a large building that looks out on open ground — a street, a square, the tracks — is a front in all but name: an office block or
           //  a station building does not turn a blank side forty metres long to the town)
@@ -563,21 +568,21 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
         // Two kinds of front are really cut into the wall, not drawn on it: a shop that stands open to the street (a room is built behind the opening),
         // and the front door of a house (the leaf stands back in a reveal).
         if (e === front && ringIndex === 0) { const fmx = (e.a[0] + e.b[0]) / 2, fmz = (e.a[1] + e.b[1]) / 2, fclear = surface.classAt(fmx + e.nx * 0.9, fmz + e.nz * 0.9) !== C.BUILDING;
-          if (shopFront && tradeRow && tradeRow.cell != null && fclear && e.len > 3.6 && g > 2.4) { const d = [3.2, 2.7, 2.2, 1.8, 1.4].find(dd => [0.3, e.len / 2, e.len - 0.3].every(t => pointInPolygon(e.a[0] + e.dx * t - e.nx * (dd + 0.35), e.a[1] + e.dz * t - e.nz * (dd + 0.35), b.rings))); if (d) e.open = { d, a0: 0.14, a1: e.len - 0.14, yo: base + g - 0.46, glazed: !openFront }; }   // (glazed: the same room, seen through plate glass)
+          if (shopFront && tradeRow && tradeRow.cell != null && fclear && e.len > 3.6 && g > 2.4) { const d = [3.2, 2.7, 2.2, 1.8, 1.4].find(dd => [0.3, e.len / 2, e.len - 0.3].every(t => pointInPolygon(e.a[0] + e.dx * t - e.nx * (dd + 0.35), e.a[1] + e.dz * t - e.nz * (dd + 0.35), rings))); if (d) e.open = { d, a0: 0.14, a1: e.len - 0.14, yo: base + g - 0.46, glazed: !openFront }; }   // (glazed: the same room, seen through plate glass)
           if (detail && shopFront && e.open && e.styled && !podium) {
             const depth=entryDepth(e,tradeRow,b.seed,g);
             if(depth && hs[hs.length-1]-low < .45) e.entryDepth=depth;
           }
-          if (!shopFront && facade === 'office' && fclear && e.len > 5 && g > 2.6) { const d = [3.4, 2.8, 2.2].find(dd => [0.5, e.len / 2, e.len - 0.5].every(t => pointInPolygon(e.a[0] + e.dx * t - e.nx * (dd + 0.35), e.a[1] + e.dz * t - e.nz * (dd + 0.35), b.rings))); if (d) e.open = { d, a0: 0.35, a1: e.len - 0.35, yo: base + g - 0.5, glazed: true, office: true }; }   // (an office block's lobby is built the same way)
+          if (!shopFront && facade === 'office' && fclear && e.len > 5 && g > 2.6) { const d = [3.4, 2.8, 2.2].find(dd => [0.5, e.len / 2, e.len - 0.5].every(t => pointInPolygon(e.a[0] + e.dx * t - e.nx * (dd + 0.35), e.a[1] + e.dz * t - e.nz * (dd + 0.35), rings))); if (d) e.open = { d, a0: 0.35, a1: e.len - 0.35, yo: base + g - 0.5, glazed: true, office: true }; }   // (an office block's lobby is built the same way)
           if (facade === 'house' && fclear) { const dw0 = Math.min(bay, e.len); e.recess = { hw: dw0 * 0.2, dh: g * 0.83, d: 0.15 }; } }
         band(podium ? 'c|#b1aca0' : plain, 0, e.len, low - 0.5, base, 0, 1, 1);                                      // plinth
         // Where a wall meets the ground it is never clean: rain splashes earth up it and damp darkens the foot. Every wall gets that band of grime
         // (the landmarks had it; ordinary houses stood on the ground like boxes set down on a table).
-        if (e.len > 1.2) { const G2 = (t, y) => [e.a[0] + e.dx * t + e.nx * 0.012, y, e.a[1] + e.dz * t + e.nz * 0.012], hG = 0.85 + ((b.seed >>> 5) % 5) * 0.12;
+        if (e.len > 1.2) { const G2 = (t, y) => [e.a[0] + e.dx * t + e.nx * 0.005, y, e.a[1] + e.dz * t + e.nz * 0.005], hG = 0.85 + ((b.seed >>> 5) % 5) * 0.12;
           const u0g = ((b.seed >>> 3) % 7) / 7, cut = e.open ? [e.open.a0, e.open.a1] : e.recess ? [e.len / 2 - e.recess.hw - 0.02, e.len / 2 + e.recess.hw + 0.02] : null;
           for (const [ga, gb] of cut ? [[0, cut[0]], [cut[1], e.len]] : [[0, e.len]]) if (gb - ga > 0.05) batch.quad('d|ground', G2(ga, base + hG), G2(gb, base + hG), G2(gb, base - 0.05), G2(ga, base - 0.05), [u0g + ga / 3.1, 0, u0g + gb / 3.1, 1]); }
         // And where water leaves a building it leaves its mark: under the coping of a flat roof, and under every sill, the wall is streaked.
-        const stained = !mirror && facade !== 'tower' && (b.seed >>> 7) % 4 !== 0, S3 = (t, y) => [e.a[0] + e.dx * t + e.nx * 0.016, y, e.a[1] + e.dz * t + e.nz * 0.016];
+        const stained = !mirror && facade !== 'tower' && (b.seed >>> 7) % 4 !== 0, S3 = (t, y) => [e.a[0] + e.dx * t + e.nx * 0.008, y, e.a[1] + e.dz * t + e.nz * 0.008];
         if (stained && e.len > 1.6 && shape === 'flat' && H > 3.2) { const hR = Math.min(H * 0.4, 1.3 + ((b.seed >>> 10) % 4) * 0.35), uo = ((b.seed >>> 12) % 9) / 9; batch.quad('d|cope', S3(0, top), S3(e.len, top), S3(e.len, top - hR), S3(0, top - hR), [uo, 0, uo + e.len / 3.4, 1]); }
         const sideGround = facade === 'shop' || facade === 'office' ? 'upper' : 'ground';
         if (e === front && ringIndex === 0) {
@@ -890,7 +895,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
       drawRoofPlanes(batch,planes,base+ridge,top,roofKey,'c|'+wall);
       stats.lod2=(stats.lod2||0)+1;
     } else if (shape === 'flat') {
-      const holes = b.rings.slice(1);
+      const holes = rings.slice(1);
       const tris = THREE.ShapeUtils.triangulateShape(outer.map(p => new THREE.Vector2(p[0], p[1])), holes.map(h => h.map(p => new THREE.Vector2(p[0], p[1]))));
       const all = outer.concat(...holes);
       for (const [i, j, k] of tris) batch.tri(roofKey, [all[i][0], top, all[i][1]], [all[j][0], top, all[j][1]], [all[k][0], top, all[k][1]], [all[i][0] / 4, all[i][1] / 4], [all[j][0] / 4, all[j][1] / 4], [all[k][0] / 4, all[k][1] / 4]);
@@ -919,8 +924,8 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
         for (const [i, j, k2] of THREE.ShapeUtils.triangulateShape(inner.map(p => new THREE.Vector2(p[0], p[1])), [])) batch.tri(roofKey, [inner[i][0], ty, inner[i][1]], [inner[j][0], ty, inner[j][1]], [inner[k2][0], ty, inner[k2][1]]);
       }
       // rooftop equipment
-      const inside = (x, z, r) => [[r, r], [-r, r], [r, -r], [-r, -r]].every(([dx, dz]) => pointInPolygon(x + dx, z + dz, b.rings));
-      const clearance=(x,z,r)=>pointInPolygon(x,z,b.rings) && b.rings.every(loop=>loop.every((a,i)=>{
+      const inside = (x, z, r) => [[r, r], [-r, r], [r, -r], [-r, -r]].every(([dx, dz]) => pointInPolygon(x + dx, z + dz, rings));
+      const clearance=(x,z,r)=>pointInPolygon(x,z,rings) && rings.every(loop=>loop.every((a,i)=>{
         const end=loop[(i+1)%loop.length];
         return distToSegment(x,z,a[0],a[1],end[0],end[1])>=r;
       }));
@@ -1693,8 +1698,8 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
                 const kind=k===0 && noodles?0:k===0 && tradeRow?.cell===3?2:1+2*((k+b.seed)&1);
                 const w=Math.min(.19,tall*.71);
                 boxAt('c|#d9d0bc',pt,.068,py,w,tall,.002);
-                printSheet(batch,(u,y)=>P(pt+sign*u,.071,y),0,py,w,tall,kind);
-                for(const side of [-1,1])boxAt('c|#d5cfb8',pt+side*(w-.027),.073,py+tall-.013,.022,.011,.001);
+                printSheet(batch,(u,y)=>P(pt+sign*u,.0735,y),0,py,w,tall,kind);
+                for(const side of [-1,1])boxAt('c|#d5cfb8',pt+side*(w-.027),.0755,py+tall-.013,.022,.011,.001);
                 continue;
               }
               boxAt(`c|${paper}`, pt, 0.07, py, 0.19, tall, 0.004); boxAt(`c|${head}`, pt, 0.075, py + tall - 0.045, 0.19, 0.045, 0.003); boxAt(`c|${pick(['#8fb7d9', '#e9b4a0', '#b7d9a0', '#f1dc8a'], random)}`, pt, 0.075, py + tall * 0.3, 0.15, tall * 0.28, 0.003);
@@ -1899,7 +1904,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
               put('c|#454749',mid,D-.085,y-.186,L2/2,.026,.073);
               put('c|#c2c3bb',mid,D+.042,y-.025,L2/2,.023,.036);
             }
-            if (kindB === 0 && (b.seed >>> 7) % 4 !== 0) { const S4 = (t, yy) => [w.a[0] + w.dx * t + w.nx * (D + 0.004), yy, w.a[1] + w.dz * t + w.nz * (D + 0.004)], uo = ((b.seed >>> 13) % 9 + lv * 2) / 9; batch.quad('d|cope', S4(0.15, y + 1.04), S4(w.len - 0.15, y + 1.04), S4(w.len - 0.15, y + 0.1), S4(0.15, y + 0.1), [uo, 0, uo + L2 / 3.4, 1]); }   // (the parapet is streaked under its cap)
+            if (kindB === 0 && (b.seed >>> 7) % 4 !== 0) { const S4 = (t, yy) => [w.a[0] + w.dx * t + w.nx * (D + 0.008), yy, w.a[1] + w.dz * t + w.nz * (D + 0.008)], uo = ((b.seed >>> 13) % 9 + lv * 2) / 9; batch.quad('d|cope', S4(0.15, y + 1.04), S4(w.len - 0.15, y + 1.04), S4(w.len - 0.15, y + 0.1), S4(0.15, y + 0.1), [uo, 0, uo + L2 / 3.4, 1]); }   // (the parapet is streaked under its cap)
             if (kindB === 0) { put(rail, mid, D - 0.045, y + 0.52, L2 / 2, 0.52, 0.045); put(alu, mid, D - 0.045, y + 1.06, L2 / 2 + 0.01, 0.022, 0.065);
               for (let i = 1; i < n; i++) put(`c|${shade(wall, -0.2)}`, i * step, D + 0.002, y + 0.52, 0.006, 0.5, 0.002); for (let i = 0; i < n; i++) put('c|#2b2d2f', (i + 0.5) * step, D + 0.002, y + 0.07, 0.05, 0.02, 0.002); }                     // joints; the weep holes
             else if (kindB === 1) { put(alu, mid, D - 0.03, y + 1.08, L2 / 2, 0.025, 0.035); put(alu, mid, D - 0.03, y + 0.12, L2 / 2, 0.018, 0.02); for (let t = 0.15, k = 0; t <= w.len - 0.14; t += Math.min(1.1, L2 / Math.max(1, Math.round(L2 / 1.0))), k++) put(alu, t, D - 0.03, y + 0.55, 0.02, 0.55, 0.02);
@@ -1938,7 +1943,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
       // its lamp), something stands on it (the water tank on its frame, the aerial on its mast, on a house the poles for the washing), and the water that
       // falls on it leaves by spouts through the parapet, each with its stain down the wall.
       if (shape === 'flat' && levels >= 2 && levels < 7 && facade !== 'tower' && facade !== 'shed' && box.short > 4.2 && !mirror) {
-        const kr = b.seed >>> 3, at = (u, v) => [box.cx + box.ux * u - box.uz * v, box.cz + box.uz * u + box.ux * v], onRoof = (u, v, r = 0.3) => [[r, r], [-r, r], [r, -r], [-r, -r]].every(([a, c]) => pointInPolygon(...at(u + a, v + c), b.rings));
+        const kr = b.seed >>> 3, at = (u, v) => [box.cx + box.ux * u - box.uz * v, box.cz + box.uz * u + box.ux * v], onRoof = (u, v, r = 0.3) => [[r, r], [-r, r], [r, -r], [-r, -r]].every(([a, c]) => pointInPolygon(...at(u + a, v + c), rings));
         const hl = box.long / 2, hs = box.short / 2, su = kr & 4 ? 1 : -1, sv = kr & 8 ? 1 : -1, steel = 'c|#8d9296';
         let headAt = null;
         if (levels >= 3 && kr % 2 === 0 && onRoof(su * (hl - 1.5), sv * (hs - 1.4), 1.3)) { const u = su * (hl - 1.5), v = sv * (hs - 1.4), q = at(u, v), hk = `c|${shade(wall, -0.05)}`; headAt = [u, v];     // the head of the stair
@@ -1966,7 +1971,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
       // --- Tall buildings, part by part --------------------------------------------------------------
       if (shape === 'flat' && rectish && levels >= 7 && facade !== 'shop') {
         const at = (u, v) => [box.cx + box.ux * u - box.uz * v, box.cz + box.uz * u + box.ux * v], hl = box.long / 2, hs = box.short / 2, ry = top + parapet;
-        const onRoof = (u, v) => pointInPolygon(...at(u, v), b.rings), along = (keyName, u, v, y, hx, hy, hz, lengthwise = true) => { const q = at(u, v); fine.box(keyName, q[0], y, q[1], lengthwise ? box.ux : -box.uz, lengthwise ? box.uz : box.ux, hx, hy, hz, { bottom: true }); };
+        const onRoof = (u, v) => pointInPolygon(...at(u, v), rings), along = (keyName, u, v, y, hx, hy, hz, lengthwise = true) => { const q = at(u, v); fine.box(keyName, q[0], y, q[1], lengthwise ? box.ux : -box.uz, lengthwise ? box.uz : box.ux, hx, hy, hz, { bottom: true }); };
         // the coping on the parapet, and a crown band under it
         for (const w of outerEdges) { const put = onEdge(w); put(`c|${shade(wall, -0.32)}`, w.len / 2, 0.02, ry + 0.05, w.len / 2 + 0.06, 0.05, 0.16); put(`c|${shade(wall, -0.2)}`, w.len / 2, 0.06, top - 0.5, w.len / 2 + 0.06, 0.07, 0.07); put(`c|${shade(wall, 0.1)}`, w.len / 2, 0.05, top - 0.75, w.len / 2 + 0.05, 0.03, 0.05); }
         // red aircraft warning lights on the corners, each on its little post, and a lightning rod
@@ -2017,7 +2022,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
         const fl = spec.floor || 3, nf = levels >= 8 && look % 2 ? 2 : 1, ch = nf * fl, L = box.long * (0.5 + (look % 3) * 0.12), S2 = box.short * (0.58 + (look % 2) * 0.16);
         const ou = (box.long - L) / 2 * (look % 2 ? 0.75 : -0.75), ov = (box.short - S2) / 2 * (look < 4 ? 0.6 : -0.6), y0 = top + 0.02, y1 = top + ch;
         const C4 = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, c]) => { const u = ou + a * L / 2, v = ov + c * S2 / 2; return [box.cx + box.ux * u - box.uz * v, box.cz + box.uz * u + box.ux * v]; });
-        if (C4.every(([x, z]) => pointInPolygon(x, z, b.rings))) {
+        if (C4.every(([x, z]) => pointInPolygon(x, z, rings))) {
           for (let i = 0; i < 4; i++) { const A = C4[i], B = C4[(i + 1) % 4], len = Math.hypot(B[0] - A[0], B[1] - A[1]);
             batch.quad(key('upper'), [A[0], y1, A[1]], [B[0], y1, B[1]], [B[0], y0, B[1]], [A[0], y0, A[1]], [0, 0, Math.max(1, Math.round(len / bay)), nf], [0.95 * aged, 0.95 * aged, 0.84 * aged, 0.84 * aged]);
             fine.box(`c|${shade(wall, -0.25)}`, (A[0] + B[0]) / 2, y1 + 0.12, (A[1] + B[1]) / 2, (B[0] - A[0]) / len, (B[1] - A[1]) / len, len / 2 + 0.12, 0.14, 0.12); }
@@ -2375,7 +2380,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
   const wallMaterial=materialFactory();
   const walls = yield* mergeFacades(yield* batch.meshSteps(key=>key.startsWith('shopFloor|') ? floors.material(Number(key.split('|')[1])) : wallMaterial(key)));
   for (const wall of walls) group.add(...(detail ? yield* cityBlockSteps(wall) : [wall]));
-  { const atlas = windowAtlasTexture(), room = name => { const m = new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }); m.name = name; return addRoomDepth(m, { depth: name === 'Shop rooms' ? 4.2 : 2.8, shop: name === 'Shop rooms', reveals:!!detail }); };
+  { const atlas = windowAtlasTexture(), room = (name, range) => { const m = new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, ...OVER }); m.name = name; addRoomDepth(m, { depth: name === 'Shop rooms' ? 4.2 : 2.8, shop: name === 'Shop rooms', reveals:!!detail }); return farFade(m, range); };
     // The pane: glass seen from the street is mostly a pale reflection of the sky across its upper part, fading down to clear, with a faint streak of light.
     // (A true mirror of the surroundings turned the lower half of every window a deep blue, because below the horizon there is nothing to mirror.)
     const sheen = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256);
@@ -2383,20 +2388,23 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
       if(detail){x.globalAlpha=.32;x.fillStyle=g;x.fillRect(0,0,64,256);x.globalAlpha=1;}
       const d = x.createLinearGradient(0, 40, 64, 150); d.addColorStop(0.35, 'rgba(255,255,255,0)'); d.addColorStop(0.5, 'rgba(255,255,255,0.16)'); d.addColorStop(0.62, 'rgba(255,255,255,0)'); x.fillStyle = d; x.fillRect(0, 0, 64, 256);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
-    const glass = new THREE.MeshStandardMaterial({ map: sheen, roughness: 0.25, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }); glass.name = 'Window glass';
+    const glass = new THREE.MeshStandardMaterial({ map: sheen, roughness: 0.25, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, ...OVER, polygonOffsetUnits: -8 }); glass.name = 'Window glass';
     const clear = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 256; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256);
       g.addColorStop(0, 'rgba(190,210,228,0.42)'); g.addColorStop(0.22, 'rgba(150,170,188,0.16)'); g.addColorStop(0.6, 'rgba(120,135,150,0.07)'); g.addColorStop(1, 'rgba(90,100,112,0.12)'); x.fillStyle = g; x.fillRect(0, 0, 64, 256);
       const d = x.createLinearGradient(0, 30, 64, 170); d.addColorStop(0.3, 'rgba(255,255,255,0)'); d.addColorStop(0.47, 'rgba(255,255,255,0.2)'); d.addColorStop(0.55, 'rgba(255,255,255,0.05)'); d.addColorStop(0.62, 'rgba(255,255,255,0.14)'); d.addColorStop(0.7, 'rgba(255,255,255,0)'); x.fillStyle = d; x.fillRect(0, 0, 64, 256);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
-    const glassClear = glass.clone(); glassClear.map = clear; glassClear.name = 'Window glass';
-    if(detail) for(const pane of [glass,glassClear]){
-      pane.customProgramCacheKey=()=> 'street-glazing-v4'+(pane===glassClear?'clear':'');
+    const glassClear = glass.clone(); glassClear.map = clear; glassClear.name = 'Window glass'; const glassFar = glass.clone();
+    if(detail) for(const pane of [glass,glassClear,glassFar]){
+      pane.customProgramCacheKey=()=> 'street-glazing-v6'+(pane===glassClear?'clear':'');
       pane.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,glazing.uniforms);
-        shader.fragmentShader='uniform sampler2D uStreet,uSurvey; uniform vec3 uSurveyInfo; uniform float uSurveyWeight; uniform mat4 uStreetProject; uniform vec4 uStreetPlane,uStreetBounds; uniform float uStreetOn;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+        shader.vertexShader=paneVertex+shader.vertexShader.replace('#include <project_vertex>',paneVertexMain);
+        shader.fragmentShader=paneFragment+'uniform sampler2D uStreet,uSurvey; uniform vec3 uSurveyInfo; uniform float uSurveyWeight; uniform mat4 uStreetProject; uniform vec4 uStreetPlane,uStreetBounds; uniform float uStreetOn;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
 // Schlick reflection of a sky gradient. Use view direction so the highlight moves with the camera.
 vec3 eyeDir=normalize(vViewPosition);
 vec3 ray=inverseTransformDirection(reflect(-eyeDir,normal),viewMatrix);
+vec2 belly=(vMapUv-.5)*.05;
+ray=normalize(ray+vLean+vec3(vBelly.x*belly.x,belly.y,vBelly.y*belly.x));
 float incidence=clamp(abs(dot(normal,eyeDir)),0.,1.);
 float grazing=pow(1.-incidence,5.);
 ${pane===glassClear?`
@@ -2405,18 +2413,17 @@ ${pane===glassClear?`
   diffuseColor.a=diffuseColor.a*.52+.105*border;
   outgoingLight*=mix(vec3(1.),vec3(.41,.65,.61),border);
 `:''}
-float skyWeight=smoothstep(-.08,.4,ray.y);
 float dayLight=clamp(length(reflectedLight.indirectDiffuse + reflectedLight.directDiffuse)*.26,0.,1.);
-vec3 skyLight=mix(vec3(.055,.061,.066),vec3(.46,.56,.68),skyWeight)*dayLight;
+vec3 skyLight=acrossTheWay(ray,dayLight);
 // The outer gasket shades the room through the glass. Use pane UVs,
 // independent of the atlas used to render the interior behind it.
 vec2 gasket=min(vMapUv,1.-vMapUv);
 float seal=(1.-smoothstep(.004,.047,min(gasket.x,gasket.y)))*(1.-smoothstep(18.,60.,length(vViewPosition)));
 diffuseColor.a=mix(diffuseColor.a,.81,seal);
 outgoingLight=mix(outgoingLight,vec3(.018,.024,.03)*dayLight,seal);
-float reflected=.07+.7*grazing;
+float reflected=.13+.7*grazing;
 ${paneLight}
-if(uStreetOn>.5){
+if(uStreetOn>0.){
   vec3 site=cameraPosition-inverseTransformDirection(eyeDir,viewMatrix)*length(vViewPosition);
   float alignment=abs(dot(inverseTransformDirection(normal,viewMatrix),uStreetPlane.xyz));
   float offset=dot(vec4(site,1.),uStreetPlane);
@@ -2424,9 +2431,12 @@ if(uStreetOn>.5){
   // Reproject onto the parallel, recessed door. Reuse the street pass,
   // approximating the opposite facade by a plane nine metres away.
   float shift=18.*offset/(9.+abs(dot(vec4(cameraPosition,1.),uStreetPlane)));
-  vec4 proj=uStreetProject*vec4(site-uStreetPlane.xyz*shift,1.);
+  // Between two pictures (one is used for up to three frames) the eye has moved: aim at what lies nine metres behind the glass on this frame's ray, so
+  // that the reflection holds still. For a picture of this frame it is the same point.
+  vec3 onPlane=site-uStreetPlane.xyz*shift, twin=cameraPosition-uStreetPlane.xyz*2.*dot(vec4(cameraPosition,1.),uStreetPlane);
+  vec4 proj=uStreetProject*vec4(onPlane+(onPlane-twin)*9./(.3+abs(dot(vec4(cameraPosition,1.),uStreetPlane))),1.);
   vec2 st=proj.xy/max(.001,proj.w);
-  weight*=smoothstep(.0,.04,min(min(st.x,st.y),min(1.-st.x,1.-st.y)));
+  weight*=uStreetOn*smoothstep(.0,.04,min(min(st.x,st.y),min(1.-st.x,1.-st.y)));
   // Subtle variations in pane angle along a long storefront.
   vec2 planeUV=vec2(dot(site.xz,uStreetPlane.zx*vec2(1.,-1.)),site.y);
   vec2 bend=sin(planeUV*vec2(4.3,2.1)+planeUV.yx*.4)*.00083;
@@ -2444,8 +2454,9 @@ diffuseColor.a=coverage;
 #include <opaque_fragment>`);
       };
     }
-    const shopMat = room('Shop rooms'); shopMat.map = shopAtlasTexture();
-    const units = [...yield* shopRooms.meshSteps(shopMat, 'Shop rooms'), ...yield* roomsDark.meshSteps(room('Window rooms'), 'Window rooms'), ...yield* roomsLit.meshSteps(room('Window rooms lit'), 'Window rooms lit'), ...yield* panes.meshSteps(glass, 'Window glass'), ...yield* shopPanes.meshSteps(glassClear, 'Window glass'), ...lmDark.meshes(room('Window rooms'), 'Window rooms'), ...lmLit.meshes(room('Window rooms lit'), 'Window rooms lit'), ...lmPanes.meshes(glass, 'Window glass')];
+    farFade(glass, 150); farFade(glassClear, 150); farFade(glassFar, 320);
+    const shopMat = room('Shop rooms', 170); shopMat.map = shopAtlasTexture();
+    const units = [...yield* shopRooms.meshSteps(shopMat, 'Shop rooms'), ...yield* roomsDark.meshSteps(room('Window rooms', 150), 'Window rooms'), ...yield* roomsLit.meshSteps(room('Window rooms lit', 150), 'Window rooms lit'), ...yield* panes.meshSteps(glass, 'Window glass'), ...yield* shopPanes.meshSteps(glassClear, 'Window glass'), ...lmDark.meshes(room('Window rooms', 520), 'Window rooms'), ...lmLit.meshes(room('Window rooms lit', 520), 'Window rooms lit'), ...lmPanes.meshes(glassFar, 'Window glass')];
     for (const m of units) { if (m.name === 'Window glass') { glazing?.meshes.push(m); m.receiveShadow = false; m.renderOrder = 2; } group.add(m); } }
   if(furnishings){
     const stock=yield* litFurnishings(furnishings);

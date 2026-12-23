@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { LEVELS, QUALITY, quality, setLevel, setVegetation, nextLevel } from '../src/style/quality.js';
+assert.equal(quality.level, 'ultra');
+for (const k of Object.keys(QUALITY.ultra)) for (let i = 1; i < LEVELS.length; i++) assert.ok(QUALITY[LEVELS[i]][k] >= QUALITY[LEVELS[i - 1]][k], `${k} does not shrink from ${LEVELS[i - 1]} to ${LEVELS[i]}`);
+assert.equal(nextLevel('ultra', 55), 'ultra'); assert.equal(nextLevel('ultra', 28), 'high'); assert.equal(nextLevel('high', 20), 'medium'); assert.equal(nextLevel('medium', 27), 'medium'); assert.equal(nextLevel('medium', 20), 'low'); assert.equal(nextLevel('low', 5), 'low');
+setVegetation(100); assert.equal(quality.trees, 100); assert.equal(quality.leaves, 100); setLevel('low'); assert.equal(quality.trees, 100); assert.equal(quality.leaves, 25);
+setVegetation(null); assert.equal(quality.trees, QUALITY.low.trees);
+setLevel('ultra', { lite: true }); assert.equal(quality.people, 4); assert.equal(quality.shadow, 1536); assert.equal(quality.trees, 350);
+setVegetation(800); assert.equal(quality.trees, 800); assert.equal(quality.leaves, 30);
+console.log('Quality levels, vegetation reach and automatic steps passed');
