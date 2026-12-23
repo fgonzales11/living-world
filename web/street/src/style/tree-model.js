@@ -123,7 +123,7 @@ function* grow(h, spec, seed, metres) {
     const limb = (p0, dir, len, r, order) => {
       const segs = order === 1 ? 6 : order === 2 ? 4 : 2, path = [p0.clone()], rr = [r], d = dir.clone(), p = p0.clone(), dirs = [d.clone()];
       for (let s = 1; s <= segs; s++) { d.y += (order === 1 ? h.rise : order === 2 ? h.rise * 0.5 : 0.1) / segs - (order >= 2 && h.hang ? h.hang / segs : 0); d.x += (random() - 0.5) * 0.22; d.z += (random() - 0.5) * 0.22; d.normalize(); p.addScaledVector(d, len / segs); path.push(p.clone()); dirs.push(d.clone()); rr.push(r * (1 - 0.8 * s / segs)); }
-      tube(W, path, rr, order === 1 ? 6 : order === 2 ? 4 : 3); if (order === 1) tube(Wm, path, rr, 4);
+      if (order < 3 || spec.bare) tube(W, path, rr, order === 1 ? 6 : order === 2 ? 4 : 3); if (order === 1) tube(Wm, path, rr, 4);                 // (the last twigs are in the leaves' own picture, but for a tree that stands bare)
       const at = t => { const i = Math.min(segs - 1, Math.floor(t * segs)), f = t * segs - i; return [path[i].clone().lerp(path[i + 1], f), dirs[i + 1], rr[i] + (rr[i + 1] - rr[i]) * f]; };
       if (order < 3) { const many = h.limbs > 12, n = order === 1 ? (many ? 4 : 6) + Math.floor(random() * (many ? 2 : 3)) : (many ? 3 : 4) + Math.floor(random() * 2); let phi = random() * TAU;
         for (let k = 0; k < n; k++) { const t = 0.28 + 0.7 * (k + random() * 0.6) / n, [q, qd, qr] = at(Math.min(0.98, t)), u = V().crossVectors(qd, UP).normalize(), v = V().crossVectors(u, qd), ang = (order === 1 ? 48 : 40) * (0.8 + random() * 0.4) * Math.PI / 180;
@@ -142,7 +142,7 @@ function* grow(h, spec, seed, metres) {
     if (h.leader) card(V(pts[8].x, top - twigSize * 0.5, pts[8].z), UP, twigSize * 1.2, true);
   }
   // the cards: whole, and one in five of them made larger for the middle distance
-  const bare = spec.bare ? Math.max(0.06, 1 - spec.bare * 1.15) : 1, full = { pos: [], nrm: [], col: [], uv: [] }, mid = { pos: [], nrm: [], col: [], uv: [] }, tile = TILE[h.fam] ?? 0, a = V(), b = V(), nrm = V(), q = V(), tint = new THREE.Color();
+  const bare = spec.bare ? Math.max(0.03, 1 - spec.bare * 1.3) : 1, full = { pos: [], nrm: [], col: [], uv: [] }, mid = { pos: [], nrm: [], col: [], uv: [] }, tile = TILE[h.fam] ?? 0, a = V(), b = V(), nrm = V(), q = V(), tint = new THREE.Color();
   const quad = (to, p0, p1, right, w, u0, u1, v0, v1, k, body) => { const P = [[p0, -1, u0, v1], [p0, 1, u1, v1], [p1, 1, u1, v0], [p0, -1, u0, v1], [p1, 1, u1, v0], [p1, -1, u0, v0]];
     for (const [p, s, u, v] of P) { q.copy(p).addScaledVector(right, s * w / 2); to.pos.push(q.x, q.y, q.z);
       nrm.set((q.x - C.x) / (R.x * R.x), (q.y - C.y) / (R.y * R.y) + 0.6, (q.z - C.z) / (R.z * R.z)).normalize().multiplyScalar(body).addScaledVector(b, 1 - body).normalize(); to.nrm.push(nrm.x, nrm.y, nrm.z); to.col.push(tint.r * k, tint.g * k, tint.b * k); to.uv.push(u, v); } };
@@ -152,7 +152,7 @@ function* grow(h, spec, seed, metres) {
     if (c.frond) { const side = V().crossVectors(c.dir, UP).normalize(), d = c.dir.clone(), p = c.p.clone(), w = c.len * (h.fan ? 0.95 : 0.42), t0 = (tile * 2 + (h.fan ? 1 : 0)), u0 = (t0 % 4) / 4, v0 = Math.floor(t0 / 4) / 4;
       for (let s = 0; s < 4; s++) { const p1 = p.clone().addScaledVector(d, c.len / 4); b.crossVectors(side, d).normalize(); for (const to of [full, mid]) quad(to, p, p1, side, w, u0, u0 + 0.25, v0 + 0.25 * (1 - (s + 1) / 4), v0 + 0.25 * (1 - s / 4), 0.8 + 0.25 * c.tone, 0.35); p.copy(p1); d.y -= c.droop * 0.3; d.normalize(); }
       continue; }
-    if (!c.tip && (hash2(i * 3.7, seed) % 1000) / 1000 > bare) continue; if (count++ % each) continue;
+    if ((hash2(i * 3.7, seed) % 1000) / 1000 > bare) continue; if (count++ % each) continue;
     const deep = Math.sqrt(((c.p.x - C.x) / R.x) ** 2 + ((c.p.y - C.y) / R.y) ** 2 + ((c.p.z - C.z) / R.z) ** 2), k = (0.5 + 0.52 * Math.min(1, Math.max(0, (deep - 0.3) / 0.6))) * (0.86 + 0.2 * Math.min(1, Math.max(0, (c.p.y - C.y) / R.y * 0.5 + 0.5)));   // darker within and below
     a.copy(c.axis).multiplyScalar(0.75).add(q.set(Math.cos(c.spin), h.hang ? -1.2 : 0.25, Math.sin(c.spin)).multiplyScalar(0.6)).normalize(); b.set(Math.sin(c.spin * 3), 0.7, Math.cos(c.spin * 3)); const right = V().crossVectors(a, b).normalize(); b.crossVectors(right, a);
     if (b.dot(q.set(c.p.x - C.x, c.p.y - C.y, c.p.z - C.z)) < 0) b.negate();
@@ -185,7 +185,7 @@ function materials(lod) {
         #endif`);
       shader.fragmentShader = 'varying float vTreeTint;\n' + shader.fragmentShader
         .replace('#include <map_fragment>', `#include <map_fragment>
-          { vec2 px = vMapUv * ${quality.lite ? 1024 : 2048}.0; float lod = max(0.0, 0.5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px))))); diffuseColor.a *= 1.0 + 0.2 * min(lod, 4.0); }   // the small copies keep as much leaf as the large one
+          { vec2 px = vMapUv * ${quality.lite ? 1024 : 2048}.0; float lod = max(0.0, 0.5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px))))); diffuseColor.a *= 1.0 + 0.38 * min(lod, 5.0); }   // the small copies keep as much leaf as the large one
           diffuseColor.rgb *= mix(vec3(0.9, 0.97, 1.04), vec3(1.13, 1.02, 0.84), vTreeTint);`)
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\n  normal *= faceDirection;\n#endif')
         .replace('#include <lights_fragment_begin>', 'vec3 leafSun = vec3(0.0);\n' + lights)
@@ -193,19 +193,19 @@ function materials(lod) {
     m.customProgramCacheKey = () => 'grown-leaf';
     return m; };
   const woody = () => addSway(new THREE.MeshStandardMaterial({ vertexColors: true, map: B.map, normalMap: B.normalMap, normalScale: new THREE.Vector2(1.6, 1.6), roughness: 0.95 }), { strength: 0.034, flutter: 0.004 });
-  const shadow = () => addSway(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafAtlas(), alphaTest: 0.5, side: THREE.DoubleSide }), { strength: 0.034, flutter: 0.02 });
+  const shadow = () => addSway(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafAtlas(), alphaTest: 0.3, side: THREE.DoubleSide }), { strength: 0.034, flutter: 0.02 });
   return { plainLeaf: lod.fade(leafy()), plainWood: lod.fade(woody()), plainDepth: lod.fade(shadow()), leaf: lod.fade(leafy(), 'near'), leafMid: lod.fade(leafy(), 'mid'), wood: lod.fade(woody(), 'near'), woodMid: lod.fade(woody(), 'mid'), depth: lod.fade(shadow(), 'near'), depthMid: lod.fade(shadow(), 'mid') };
 }
 
 /** Plants one kind of the presets as grown trees: three individuals, each whole, reduced and (through lod.kind) as a far picture. A generator; false when the kind is not a tree this grows. */
 export function* plantGrown(group, lod, name, sp, items, scene) {
   const h = habitOf(name, sp.shape, scene); if (!h || !items.length) return false;
-  const M = lod.grown || (lod.grown = materials(lod)), n = quality.lite ? 2 : items.length > 6 ? 3 : 1, metres = (sp.height[0] + sp.height[1]) / 2, sets = Array.from({ length: n }, () => []);
-  for (const t of items) sets[hash2(t.x * 1.3, t.z * 1.7) % n].push(t);
+  const M = lod.grown || (lod.grown = materials(lod)), n = quality.lite ? 2 : 3, metres = (sp.height[0] + sp.height[1]) / 2, sets = Array.from({ length: n }, () => []);
+  const o = scene?.origin || [0, 0]; for (const t of items) sets[hash2(Math.round(t.x + o[0]) * 1.3, Math.round(t.z + o[1]) * 1.7) % n].push(t);   // (by its place on the map: the same individual from whichever square it is seen)
   for (let v = 0; v < n; v++) { if (!sets[v].length) continue;
     const key = [name, v, h.fam, h.rx, h.ry, h.bole, sp.trunk, (sp.leaves || []).join(), sp.bare || 0, metres, quality.lite].join('|'); let g = kept.get(key);
     if (!g) { g = yield* grow(h, sp, hash2(name.length * 31 + name.charCodeAt(0), v * 17 + 5) % 9973 + v, metres); kept.set(key, g); if (kept.size > 60) kept.delete(kept.keys().next().value); }
-    const near = quality.lite ? null : 'near', add = (geometry, material, label, band, depth) => { for (const m of lod.split(geometry, material, sets[v], label, band)) { if (depth) m.customDepthMaterial = depth; group.add(m); } };
+    const near = quality.lite ? null : 'near', add = (geometry, material, label, band, depth) => { for (const m of lod.split(geometry, material, sets[v], label, band)) { if (depth) m.customDepthMaterial = depth; else if (band === 'mid') m.castShadow = false; group.add(m); } };
     if (near) { add(g.wood, M.wood, 'Trunk ' + name, 'near'); add(g.leaves, M.leaf, 'Leaves ' + name, 'near', M.depth); add(g.woodMid, M.woodMid, 'Trunk mid ' + name, 'mid'); add(g.leavesMid, M.leafMid, 'Leaves mid ' + name, 'mid', M.depthMid); }
     else { add(g.woodMid, M.plainWood, 'Trunk ' + name); add(g.leavesMid, M.plainLeaf, 'Leaves ' + name, '', M.plainDepth); }   // (a phone: the reduced tree is the tree)
     lod.kind(name + ' ' + v, near ? [[g.wood, M.wood], [g.leaves, M.leaf]] : [[g.woodMid, M.plainWood], [g.leavesMid, M.plainLeaf]], sets[v]); yield 'grown';

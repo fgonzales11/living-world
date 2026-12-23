@@ -12,7 +12,7 @@ import { chances, hash2 } from '../geo.js';
 import { instanced } from '../mesh.js';
 import { lifeTime, leafMark } from '../life.js';
 
-const COLS = 8, TILTS = [0.14, 0.96], SPAN = 1.34, CENTRE = 0.56, CELL = 80;
+const COLS = 8, TILTS = [0.14, 0.96], SPAN = 1.34, CENTRE = 0.56, CELL = 56;
 const IGN = 'fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))';
 const plans = new WeakMap();
 /** The green beyond this town's square, read once. */
@@ -47,7 +47,7 @@ export function treeLod() {
   /** A kind of tree: its three shapes and what they are drawn with, and where it stands in the square. */
   const kind = (name, parts, items) => { kinds.push({ name, parts, row: kinds.length }); for (const t of items) rows.push([t.x, t.y, t.z, t.rot || 0, t.sx, t.sy, kinds.length - 1 + 0.5, t.color ? (t.color.r + t.color.g + t.color.b) / 3 : 1]); };
 
-  let mesh = null, blobs = null, carpet = null, far = null, inside = 0, baked = 0, atlas = null, stage = null;
+  let nearest = [], mesh = null, blobs = null, carpet = null, far = null, inside = 0, baked = 0, atlas = null, stage = null;
   const group = new THREE.Group(); group.name = 'Trees far';
 
   /** Stands the trees beyond the square and makes the far picture of every tree. A generator: it yields often. */
@@ -57,7 +57,7 @@ export function treeLod() {
     if (plan && kinds.length) {
       const origin = scene.origin || [0, 0], here = chances(origin, 5), cell = 3, names = { 1: 'grass', 2: 'wood', 3: 'cemetery' }, most = quality.lite ? 5000 : 70000;
       const put = (name, x, z, size, d) => { const s = spec.species[name]; if (!s || index[name] == null) return; const random = here(x, z), h = (s.height[0] + random() * (s.height[1] - s.height[0])) * size, tone = 0.86 + random() * 0.24, wide = h * (0.9 + random() * 0.25);
-        out.push([x, ground(x, z), z, random() * Math.PI * 2, wide, h, index[name][hash2(x * 1.3, z * 1.7) % index[name].length], tone * 0.97, d]); };
+        out.push([x, ground(x, z), z, random() * Math.PI * 2, wide, h, index[name][hash2(Math.round(x + origin[0]) * 1.3, Math.round(z + origin[1]) * 1.7) % index[name].length], tone * 0.97, d]); };
       const away = (x, z) => Math.hypot(Math.max(0, Math.abs(x) - half), Math.max(0, Math.abs(z) - half));
       const lo = Math.ceil((-plan.extent + origin[0]) / cell), hi = Math.floor((plan.extent + origin[0]) / cell), lz = Math.ceil((-plan.extent + origin[1]) / cell), hz = Math.floor((plan.extent + origin[1]) / cell), per = plan.cell / cell;
       // the lattice of buildTrees (scatter.js), counted from the same point on the map, with the same dice: what stands here is what the next square plants
@@ -80,6 +80,7 @@ export function treeLod() {
       if (out.length > most) { const keep = most / out.length; for (let i = out.length - 1; i >= 0; i--) if ((hash2(out[i][0], out[i][2]) % 1000) / 1000 > keep) out[i] = null; }
     }
     yield 'trees beyond'; const list = out.filter(Boolean).sort((p, q) => p[8] - q[8]); far = Float32Array.from(list, t => t[8]);
+    nearest = list.slice(0, 300).map(t => ({ x: t[0], z: t[2], height: t[5], kind: kinds[Math.floor(t[6])]?.name.replace(/ \d$/, '') }));   // (for checking against the next square)
     const total = inside + list.length; if (!total || !kinds.length) return group;
     const pos = new Float32Array(total * 4), dim = new Float32Array(total * 4);
     rows.forEach((t, i) => { pos.set(t.slice(0, 4), i * 4); dim.set(t.slice(4, 8), i * 4); }); list.forEach((t, i) => { pos.set(t.slice(0, 4), (inside + i) * 4); dim.set(t.slice(4, 8), (inside + i) * 4); });
@@ -145,7 +146,7 @@ export function treeLod() {
       material: new THREE.ShaderMaterial({ vertexColors: true, side: THREE.DoubleSide, uniforms: { map: { value: null }, cut: { value: 0 }, way: { value: 0 } },
         vertexShader: 'varying vec3 vTone; varying vec2 vAt; varying vec3 vWay;\nvoid main() { vTone = color; vAt = uv; vWay = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: `uniform sampler2D map; uniform float cut; uniform float way; varying vec3 vTone; varying vec2 vAt; varying vec3 vWay;
-          void main() { vec4 t = texture2D(map, vAt); if (cut > 0.0 && t.a < cut) discard;
+          void main() { vec4 t = texture2D(map, vAt); if (cut > 0.0 && t.a * 2.4 < cut) discard;                     // (so small, a card shows the small copies of its picture, which are thin)
             if (way > 0.5) { gl_FragColor = vec4(normalize(vWay) * 0.5 + 0.5, 1.0); return; }
             gl_FragColor = vec4(vTone * t.rgb, 1.0);
             #include <colorspace_fragment>
@@ -175,7 +176,7 @@ export function treeLod() {
     for (const c of cells) { const d = Math.hypot(c.x - eye.x, c.z - eye.z); c.mesh.visible = c.band === 'near' ? d < whole + slack : d < leaves + slack && (c.band !== 'mid' || d > whole - band - slack); }
     if (mesh && far) { let lo = 0, hi = far.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (far[mid] <= trees) lo = mid + 1; else hi = mid; } mesh.geometry.instanceCount = blobs.geometry.instanceCount = inside + lo; }
   }
-  return { fade, split, kind, beyond, bake, update, group, get count() { return far ? far.length : 0; }, get ready() { return !mesh || baked >= kinds.length; } };
+  return { fade, split, kind, beyond, bake, update, group, get count() { return far ? far.length : 0; }, get nearest() { return nearest; }, get ready() { return !mesh || baked >= kinds.length; } };
 }
 
 /** The ground of the parks and woods beyond the square: the apron there is one plain tone, and trees on it stood on bare earth. */

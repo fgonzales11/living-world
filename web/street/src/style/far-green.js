@@ -22,7 +22,7 @@ function raster(extent, cell) {
   };
   /** A line, as wide as given: every cell within half the width of it. */
   const stroke = (points, width, value) => {
-    const r = width / 2 + cell * 0.5;
+    const r = width / 2 + cell * 0.25;
     for (let k = 1; k < points.length; k++) { const [ax, az] = points[k - 1], [bx, bz] = points[k], len = Math.hypot(bx - ax, bz - az), steps = Math.max(1, Math.ceil(len / (cell * 0.5)));
       if (Math.max(Math.abs(ax), Math.abs(az)) > extent + 50 && Math.max(Math.abs(bx), Math.abs(bz)) > extent + 50) continue;
       for (let s = 0; s <= steps; s++) { const x = ax + (bx - ax) * s / steps, z = az + (bz - az) * s / steps;
@@ -39,7 +39,7 @@ export function farCollector(half, reach = FAR_REACH, most = 24000) {
     extent,
     land(rings, cls) { const v = GREEN[cls]; if (v) { coarse.fill(rings, v); any = true; } },
     water(rings) { coarse.fill(rings, 255); fine.fill(rings, 1); },
-    road(points, width) { fine.stroke(points, width + 2, 1); },
+    road(points, width) { fine.stroke(points, width, 1); },
     building(rings) { fine.fill(rings, 1); },
     tree(x, z, species, height) { if (trees.length < most && Math.max(Math.abs(x), Math.abs(z)) >= half && Math.max(Math.abs(x), Math.abs(z)) < extent) { trees.push([Math.round(x * 10) / 10, Math.round(z * 10) / 10, species || '', height || 0]); any = true; } },
     finish: () => any ? { half, reach, coarse: { cell: 12, n: coarse.n, rle: rle(coarse.data) }, fine: { cell: 4, n: fine.n, rle: rle(fine.data) }, trees } : null,
