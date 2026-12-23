@@ -48,7 +48,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   // 'high-performance': on a laptop with two graphics chips (most Windows laptops with a GeForce or Radeon) the browser otherwise gives a page the
   // weak one built into the processor. This was written and tuned on one fast Mac; nothing in it is Mac-only, but it never asked for the fast chip.
   const renderer = new THREE.WebGLRenderer({ antialias: !lite, preserveDrawingBuffer: true, powerPreference: 'high-performance', reversedDepthBuffer: true });   // (depth: style/depth.js)
-  const sharpness = () => Math.min(window.devicePixelRatio, lite ? Math.min(1.5, quality.pixels) : quality.pixels);
+  const sharpness = () => Math.min(window.devicePixelRatio, lite ? 1.5 : quality.pixels);   // (a phone's own screen has three pixels to one; it starts at the lowest level for its memory's sake, not its speed)
   setLevel(lite ? 'low' : 'ultra', { lite });
   let reflections = true, lightOn = lite, qualityLock = false;                              // lightOn: the lowest level (style/quality.js); qualityLock: the highest, and it stays (setAuto)
   renderer.setPixelRatio(sharpness());
