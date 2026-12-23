@@ -108,4 +108,12 @@ describe('people and the roadway', () => {
       const s = p.v < 0.2 ? (slow.get(p) || 0) + 1 / 30 : 0; slow.set(p, s); worst = Math.max(worst, s); } });
     expect(worst).toBeLessThan(1); expect(deep).toBe(0);
   }, 60000);
+  it('walkers give those who stand, wait or sit a berth: ten minutes, every place taken, no pass under 0.45 m between middles', () => {
+    const t = makeTraffic({ ...TRAFFIC, people: 36, peopleNear: 0, peopleFar: 240, peopleGone: 400 }, dice(5)), where = town('right', { kind }), who = me(44, 40, { v: 0 }); t.enter(where, null, plan(where));
+    const places = placesIn(where, t.walks), cell = new Map<string, any[]>(); for (const p of places) { const k = `${Math.floor(p.x / 2)},${Math.floor(p.z / 2)}`; (cell.get(k) || cell.set(k, []).get(k)!).push(p); }
+    let close = 0, least = 9; const kinds: Record<string, number> = {};
+    run(t, 600, who, () => { for (const p of t.people) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of cell.get(`${Math.floor(p.x / 2) + a},${Math.floor(p.z / 2) + b}`) || []) { const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < 0.45) { close++; kinds[q.kind] = (kinds[q.kind] || 0) + 1; } least = Math.min(least, d); } });
+    console.log(`walkers and those who stand: ${places.length} places, ${close} moments under 0.45 m`, kinds, `nearest ${least.toFixed(2)} m`);
+    expect(close).toBe(0);
+  }, 120000);
 });
