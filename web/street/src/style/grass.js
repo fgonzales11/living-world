@@ -1,9 +1,9 @@
 // The grass that stands on the lawns: single blades, bent, tapered, dark at the root, lit through when the sun is behind them, with gusts running over them.
 // Nothing is planted. The land is a lattice of 2 m tiles counted from a point common to all squares (scene.origin), and a blade is worked out in the vertex
 // shader from its tile's and its own number: where it stands, how tall, how bent. So it is the same blade in every square, on every visit, and walking
-// costs nothing but choosing the tiles that are in view: three draw calls, blades of 4 bends, of 2, and single triangles, each set the first part of the
-// finer one. With distance blades sink away one after another (by their number) while those left grow wider, down to nothing at quality.grass metres, where
-// the ground (land.js), in the same colour from the same lines of shader, has taken over. Flowers, clover and fallen leaves are a fourth call.
+// costs nothing but choosing the tiles that are in view: four draw calls, blades of 4 bends, of 2, and twice of one triangle, each set the first part of
+// the finer one. With distance blades sink away one after another (by their number) while those left grow wider, down to nothing at quality.grass metres, where
+// the ground (land.js), in the same colour from the same lines of shader, has taken over. Flowers, clover and fallen leaves are a fifth call.
 import * as THREE from 'three';
 import { quality } from './quality.js';
 import { LAND_GLSL } from './land.js';
@@ -12,7 +12,7 @@ import { rng } from '../geo.js';
 
 export const TILE = 2;
 /** Blades to a tile of the finest set, and what share of them the plainer sets hold; by level, how many of them are drawn at all. */
-const MOST = 3600, MID = 0.36, FAR = 0.07, AMOUNT = { ultra: 1, high: 0.8, medium: 0.5, low: 0.3 };
+const MOST = 4800, MID = 0.34, OFF = 0.14, FAR = 0.05, AMOUNT = { ultra: 1, high: 0.7, medium: 0.4, low: 0.22 };
 const FULL = 3, FALL = 1.5;                                                          // metres to which they all stand, and how fast they thin out beyond
 /** The share of a full lawn that stands at a distance. The shader has the same line. */
 export const thinning = d => Math.min(1, (FULL / Math.max(d, 0.01)) ** FALL);
@@ -52,7 +52,7 @@ const BLADE = `
   float id = position.x, t = position.y, side = position.z; bool gone = true; vec3 bladeAt = vec3(0.0); vec3 objectNormal = vec3(0.0, 1.0, 0.0); vBlade = vec4(0.0); vLux = vec3(0.0);
   { uvec3 cell = uvec3(uint(int(aTile.x) + 1048576), uint(int(aTile.y) + 1048576), 7u), h1 = dice(uvec3(cell.xy, uint(id) + 64u)); vec3 r1 = unit(h1), r2 = unit(dice(h1)), rt = unit(dice(cell));
     vec2 w = (aTile + fract(vec2(id * 0.7548776662, id * 0.5698402910) + rt.xy + r1.xy * 0.03)) * ${TILE.toFixed(1)}, xz = w - uLandAt.yz;
-    vec4 land = TEX(uLand, xz / uLandAt.x + 0.5); float cover = land.r > 0.02 ? coverAt(land.r, w) : 0.0;
+    vec4 land = TEX(uLand, xz / uLandAt.x + 0.5); float cover = coverOf(land, w);
     if (cover > r2.z) { float y = groundAt(xz), away = distance(vec3(xz.x, y, xz.y), uLandEye.xyz), g = land.g, wild = smoothstep(0.3, 0.75, g);
       float share = min(1.0, pow(${FULL.toFixed(1)} / max(away, 0.01), ${FALL.toFixed(1)})), keep = uGrass.x * share * mix(1.0, 0.62, wild) * mix(1.0, 0.3, uLandAt.w * 1.25), rank = (id + 0.5) / ${MOST.toFixed(1)};
       float up = clamp((keep - rank) / (keep * 0.3), 0.0, 1.0) * (1.0 - smoothstep(0.7, 1.0, away / uLandEye.w));
@@ -64,21 +64,21 @@ const BLADE = `
         float lean = min(length(bend), 1.15), drop = 0.36 * lean * lean; bend *= lean / max(length(bend), 0.001);
         vec3 T = normalize(vec3(bend.x * 2.0 * t, 1.0 - drop * 2.0 * t, bend.y * 2.0 * t)), S = normalize(vec3(-bend.y, 0.0, bend.x) + vec3(-s, 0.0, c) * 0.35);
         // fewer blades, so wider ones; and never thinner than the screen can show, or they sparkle
-        float wide = mix(0.0026, 0.0042, wild) * (0.7 + 0.6 * r2.y) * min(11.0, pow(max(share, 0.004) * uGrass.x, -0.62)); wide = max(wide, away * 0.00052) * min(1.0, up * 1.6);
+        float wide = mix(0.0029, 0.0042, wild) * (0.7 + 0.6 * r2.y) * min(11.0, pow(max(share, 0.004) * uGrass.x, -0.62)); wide = max(wide, away * 0.00052) * min(1.0, up * 1.6);
         wide *= mix(1.0 - t * t * 0.85, 0.42 + 0.85 * smoothstep(0.7, 0.8, t), stalk);
         bladeAt = vec3(xz.x, y - 0.006, xz.y) + vec3(bend.x, 0.0, bend.y) * tall * t * t + vec3(0.0, tall * t * (1.0 - drop * t), 0.0) + S * side * wide;
-        vec3 N = cross(S, T); N *= sign(N.y + 0.0001); objectNormal = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.58) + S * side * 0.35);
+        vec3 N = cross(S, T); N *= sign(N.y + 0.0001); objectNormal = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.46) + S * side * 0.35);
         // its colour is the ground's at its foot, a little its own; the root stands in the shade of its neighbours
-        vec3 tone = lawnColour(w, g, land.a) * (0.72 + 0.56 * r1.y); float straw = max(step(0.955 - 0.1 * wild, r2.y), stalk) * (1.0 - uLandAt.w);
+        vec3 tone = lawnColour(w, g, land.a) * (0.95 + 0.7 * r1.y) * mix(1.0, 0.8, uLandAt.w) * rootShade(land.a); float straw = max(step(0.955 - 0.1 * wild, r2.y), stalk) * (1.0 - uLandAt.w);
         tone = mix(tone, uDry * vec3(1.5, 1.42, 1.25), straw * 0.7); tone *= mix(vec3(1.0), vec3(1.16, 1.09, 0.82), t * 0.6);
-        float shade = mix(mix(0.3, 0.22, wild), 1.52 + 0.12 * gust * wild, smoothstep(0.0, 0.95, t)); shade = mix(shade, 0.98, smoothstep(0.35, 0.9, away / uLandEye.w) * 0.85);
+        float shade = mix(mix(0.3, 0.22, wild), 1.66 + 0.12 * gust * wild, smoothstep(0.0, 0.95, t)); shade = mix(shade, 0.78, smoothstep(0.35, 0.9, away / uLandEye.w) * 0.85);
         vBlade = vec4(underSky(tone * shade, xz), t * (0.4 + 0.6 * up)); if (uLuxOn > 0.5) vLux = TEX(uLux, xz / uLandAt.x + 0.5).rgb * (0.35 + 0.65 * t); } } }
 `;
 /** Flat things among the blades: clover, daisies, dandelions, and in autumn the leaves that have come down. Each is one square of a small sheet of pictures. */
 const SCATTER = `
   float id = position.x; vec2 at = position.yz; bool gone = true; vec3 bladeAt = vec3(0.0); vec3 objectNormal = vec3(0.0, 1.0, 0.0); vBlade = vec4(0.0); vLux = vec3(0.0); vSheet = vec4(0.0);
   { uvec3 cell = uvec3(uint(int(aTile.x) + 1048576), uint(int(aTile.y) + 1048576), 11u), h1 = dice(uvec3(cell.xy, uint(id) + 9000u)); vec3 r1 = unit(h1), r2 = unit(dice(h1)), r3 = unit(dice(dice(h1)));
-    vec2 w = (aTile + r1.xy) * ${TILE.toFixed(1)}, xz = w - uLandAt.yz; vec4 land = TEX(uLand, xz / uLandAt.x + 0.5); float cover = land.r > 0.02 ? coverAt(land.r, w) : 0.0, wild = smoothstep(0.3, 0.75, land.g);
+    vec2 w = (aTile + r1.xy) * ${TILE.toFixed(1)}, xz = w - uLandAt.yz; vec4 land = TEX(uLand, xz / uLandAt.x + 0.5); float cover = coverOf(land, w), wild = smoothstep(0.3, 0.75, land.g);
     float leaf = uLeaf.x * (land.a * 1.3 + 0.05 * step(0.3, land.r)) * (0.5 + blotch(w, 0.13)), clover = uLeaf.y * smoothstep(0.62, 0.85, blotch(w.yx, 0.029)) * cover * (1.0 - wild), daisy = uLeaf.z * smoothstep(0.6, 0.9, blotch(w, 0.037)) * cover * 0.5, sun = uLeaf.w * smoothstep(0.55, 0.95, blotch(w + 7.0, 0.023)) * cover * 0.14;
     float kind = r2.x < leaf ? 4.0 + floor(r3.x * 3.999) : r2.y < clover ? 0.0 : r2.y < clover + daisy ? 1.0 : r2.y < clover + daisy + sun ? 2.0 + floor(r3.x * 1.999) : -1.0;
     if (kind >= 0.0) { float y = groundAt(xz), away = distance(vec3(xz.x, y, xz.y), uLandEye.xyz), up = 1.0 - smoothstep(0.55, 1.0, away / uGrass.y); if (up > 0.02) { gone = false; bool fallen = kind > 3.5;
@@ -126,9 +126,18 @@ export function* tileMap(field, surface) {
   return { i0, j0, m, on, y };
 }
 
-export function* grassSteps(scene, preset, surface, ground, lightField = null) {
+/** Under a plant lies a dark picture, a flat sheet over the ground (contactShadows in mesh.js). Where grass stands the slope cuts it off in a straight line and
+ *  blades stick out of it: those on a lawn are taken away, and returned as places for the ground's own shade. (Exported for the test.) */
+export function liftShade(sheets, { n, size, half, data }) {
+  const gone = []; if (!sheets?.isInstancedMesh) return gone; const e = sheets.instanceMatrix.array, k = n / size, cell = v => Math.min(n - 1, Math.max(0, Math.floor((v + half) * k))); let kept = 0;
+  for (let i = 0; i < sheets.count; i++) { const o = i * 16, x = e[o + 12], z = e[o + 14];
+    if (data[(cell(z) * n + cell(x)) * 4] > 100) gone.push({ x, z, crown: Math.hypot(e[o], e[o + 1], e[o + 2]) * 2 }); else { if (kept !== i) e.copyWithin(kept * 16, o, o + 16); kept++; } }
+  if (kept < sheets.count) { sheets.count = kept; sheets.visible = kept > 0; sheets.instanceMatrix.needsUpdate = true; } return gone;
+}
+
+export function* grassSteps(scene, preset, surface, ground, lightField = null, trees = null) {
   const field = ground?.land; if (!field) return null;
-  yield* field.shade(surface.treeList); const tiles = yield* tileMap(field, surface), high = heightPicture(surface.terrain); yield 'grass';
+  const roots = liftShade(trees?.getObjectByName('Contact shadows (plants)'), field); yield 'grass'; yield* field.shade([...(surface.treeList || []), ...roots]); const tiles = yield* tileMap(field, surface), high = heightPicture(surface.terrain); yield 'grass';
   const group = new THREE.Group(); group.name = 'Grass'; const c = preset.conditions || {}, night = preset.mood.night, snow = c.weather === 'snow', leafy = { spring: [0, 1, 1, 1], summer: [0, 1, 0.8, 0.35], autumn: [1, 0.55, 0.12, 0.05], winter: [0.35, 0.2, 0, 0] }[c.season] || [0, 1, 1, 1];
   const U = { ...field.uniforms, uDetail: { value: ground.landNoise }, uHeights: { value: high.t }, uHigh: { value: new THREE.Vector2(high.low, high.span) }, uGround: { value: new THREE.Vector4(field.half, surface.terrain.step, surface.terrain.n, 0) },
     uGrass: { value: new THREE.Vector4(1, 14, (c.season === 'winter' ? 0.78 : 1) * (snow ? 0.72 : 1), snow ? 0.4 : 1) }, uLifeTime: lifeTime, uNightDim: { value: night ? 1 : 0 }, uClouds: { value: ground.landClouds || 0 }, uLux: { value: lightField }, uLuxOn: { value: lightField ? 1 : 0 }, uLeafMark: leafMark, uLeaf: { value: new THREE.Vector4(...(snow ? [0, 0, 0, 0] : leafy)) }, uSheet: { value: null } };
@@ -147,22 +156,22 @@ export function* grassSteps(scene, preset, surface, ground, lightField = null) {
     // the pictures in the water and in wet streets do without: they are drawn from another place than the eye
     const l = { mesh, a, room, count: 0, tris: set.tris, per }; mesh.onBeforeRender = (renderer, scene3, camera) => { const e = field.uniforms.uLandEye.value; const own = camera.isPerspectiveCamera && Math.abs(camera.position.x - e.x) + Math.abs(camera.position.y - e.y) + Math.abs(camera.position.z - e.z) < 2; if (own) seen = camera; g.instanceCount = own ? l.count : 0; }; return l; };
   let seen = null; const lite = quality.lite;
-  const fine = layer('Grass near', setOf('fine', MOST, 4), blade, 260, MOST), mid = layer('Grass', setOf('mid', Math.round(MOST * MID), 2), blade, 900, Math.round(MOST * MID)), far = layer('Grass far', setOf('far', Math.round(MOST * FAR), 1), blade, 3400, Math.round(MOST * FAR));
+  const fine = layer('Grass near', setOf('fine', MOST, 4), blade, 260, MOST), mid = layer('Grass', setOf('mid', Math.round(MOST * MID), 2), blade, 900, Math.round(MOST * MID)), off = layer('Grass off', setOf('off', Math.round(MOST * OFF), 1), blade, 1400, Math.round(MOST * OFF)), far = layer('Grass far', setOf('far', Math.round(MOST * FAR), 1), blade, 3400, Math.round(MOST * FAR));
   let bits = null; if (!snow) { const N = lite ? 90 : 260, pos = new Float32Array(N * 12), index = new Uint16Array(N * 6); for (let i = 0; i < N; i++) { [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([x, z], v) => pos.set([i, x, z], (i * 4 + v) * 3)); index.set([0, 2, 1, 0, 3, 2].map(v => v + i * 4), i * 6); }
     U.uSheet.value = sheetOf(); bits = layer('Flowers and leaves', { pos, index, tris: 2 }, finish(SCATTER, 'uniform vec4 uLeaf; varying vec4 vSheet;\n'), 420, N); }
-  const planes = Array.from({ length: 5 }, () => new THREE.Vector4()), at = new THREE.Vector3(), view = new THREE.Matrix4(), all = [fine, mid, far, bits].filter(Boolean);
+  const planes = Array.from({ length: 5 }, () => new THREE.Vector4()), at = new THREE.Vector3(), view = new THREE.Matrix4(), all = [fine, mid, off, far, bits].filter(Boolean);
   const put = (l, i, j) => { if (l.count < l.room) { const a = l.a.array, k = l.count++ * 2; a[k] = i; a[k + 1] = j; } };
 
   /** Chooses the tiles in view and the set each is drawn with. eye: the camera's place. */
   group.userData.update = eye => {
-    if (!eye) return; const reach = Math.max(4, quality.grass), amount = AMOUNT[quality.level] ?? 1; field.uniforms.uLandEye.value.set(eye.x, eye.y, eye.z, reach); field.uniforms.uLandFine.value = quality.level === 'low' ? 0 : 1; U.uGrass.value.x = amount; U.uGrass.value.y = Math.min(16, reach * 0.8);
-    for (const l of all) l.count = 0; const d1 = reachOf(MID, amount) + 0.2, d2 = reachOf(FAR, amount) + 0.2, dF = U.uGrass.value.y, { i0, j0, m, on, y } = tiles, [ox, oz] = field.origin, r = reach + TILE * 0.71;
+    if (!eye) return; const reach = Math.max(4, quality.grass), amount = AMOUNT[quality.level] ?? 1; field.uniforms.uLandEye.value.set(eye.x, eye.y, eye.z, reach); field.uniforms.uLandFine.value = amount; U.uGrass.value.x = amount; U.uGrass.value.y = Math.min(16, reach * 0.8);
+    for (const l of all) l.count = 0; const d1 = reachOf(MID, amount) + 0.2, d2 = reachOf(OFF, amount) + 0.2, d3 = reachOf(FAR, amount) + 0.2, dF = U.uGrass.value.y, { i0, j0, m, on, y } = tiles, [ox, oz] = field.origin, r = reach + TILE * 0.71;
     let cut = false; if (seen && at.copy(seen.position).sub(eye).lengthSq() < 1) { cut = true; seen.updateMatrixWorld(); const e = view.multiplyMatrices(seen.projectionMatrix, seen.matrixWorldInverse).elements;
       for (let q = 0; q < 4; q++) { const s = q % 2 ? 1 : -1, o = q >> 1, p = planes[q].set(e[3] + s * e[o], e[7] + s * e[4 + o], e[11] + s * e[8 + o], e[15] + s * e[12 + o]); p.multiplyScalar(1 / Math.hypot(p.x, p.y, p.z)); } }
     const a0 = Math.max(0, Math.floor((eye.x - r + ox) / TILE) - i0), a1 = Math.min(m - 1, Math.floor((eye.x + r + ox) / TILE) - i0), b0 = Math.max(0, Math.floor((eye.z - r + oz) / TILE) - j0), b1 = Math.min(m - 1, Math.floor((eye.z + r + oz) / TILE) - j0);
     for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { const what = on[b * m + a]; if (!what) continue; const x = (i0 + a + 0.5) * TILE - ox, z = (j0 + b + 0.5) * TILE - oz, h = y[b * m + a], away = Math.hypot(x - eye.x, h - eye.y, z - eye.z) - TILE * 0.75; if (away > reach) continue;
       if (cut && away > 1) { let out = false; for (let q = 0; q < 4 && !out; q++) { const p = planes[q]; out = p.x * x + p.y * h + p.z * z + p.w < -2.6; } if (out) continue; }
-      if (what & 1) put(away >= d2 ? far : away >= d1 ? mid : fine, i0 + a, j0 + b); if (bits && away < dF) put(bits, i0 + a, j0 + b); }
+      if (what & 1) put(away >= d3 ? far : away >= d2 ? off : away >= d1 ? mid : fine, i0 + a, j0 + b); if (bits && away < dF) put(bits, i0 + a, j0 + b); }
     for (const l of all) { l.mesh.visible = l.count > 0; if (!l.count) continue; l.a.clearUpdateRanges(); l.a.addUpdateRange(0, l.count * 2); l.a.needsUpdate = true;
       // no blade beyond the level's own number stands anywhere: leave them out of the call altogether
       l.mesh.geometry.setDrawRange(0, (l === bits ? l.per : Math.min(l.per, Math.ceil(MOST * amount))) * l.tris * 3); }
@@ -173,6 +182,6 @@ export function* grassSteps(scene, preset, surface, ground, lightField = null) {
 
 /** Gives the green beyond the square (foliage.js) the lawn's own colours, so that a park runs on over the square's edge. */
 export function matchBeyond(root, preset) {
-  const carpet = preset.natural && root?.getObjectByName?.('Green beyond'); if (!carpet) return; const t = preset.natural, m = carpet.material, before = m.onBeforeCompile, tone = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), k).multiplyScalar(0.92).lerp(new THREE.Color('#1d211c'), t.wet).lerp(new THREE.Color('#e4e9ee'), t.snow);
+  const carpet = preset.natural && root?.getObjectByName?.('Green beyond'); if (!carpet) return; const t = preset.natural, m = carpet.material, before = m.onBeforeCompile, tone = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), k).lerp(new THREE.Color('#b9c8a6'), 0.12).multiplyScalar(0.9).lerp(new THREE.Color('#1d211c'), t.wet).lerp(new THREE.Color('#e4e9ee'), t.snow);
   m.onBeforeCompile = (shader, renderer) => { before.call(m, shader, renderer); if (shader.uniforms.uGrass) shader.uniforms.uGrass.value = tone(t.lush, t.dry, 0.3); if (shader.uniforms.uWood) shader.uniforms.uWood.value = tone(t.deep, t.litter, 0.4); };
 }

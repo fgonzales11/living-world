@@ -19,9 +19,9 @@ export const TONES = {
 export function naturalGround(look) {
   if (look.name === 'storybook') return look;
   const c = look.conditions || {}, t = TONES[c.season] || TONES.spring, G = look.ground = { ...look.ground };
-  const wet = look.mood.wet ? (c.weather === 'rain' ? 0.3 : 0.16) : 0, snow = c.weather === 'snow' ? 0.8 : 0, dress = hex => { const h = mixHex(hex, '#1d211c', wet); return snow ? mixHex(h, '#f1f4f6', snow) : h; };
+  const wet = look.mood.wet ? (c.weather === 'rain' ? 0.13 : 0.08) : 0, snow = c.weather === 'snow' ? 0.8 : 0, dress = hex => { const h = mixHex(hex, '#1d211c', wet); return snow ? mixHex(h, '#f1f4f6', snow) : h; };
   Object.assign(G, { grass: dress(mixHex(t.lush, t.dry, 0.24)), wood: dress(mixHex(t.deep, t.litter, 0.45)), farm: dress(mixHex(t.lush, t.dry, 0.55)), weed: dress(mixHex(t.lush, t.dry, 0.6)), soil: dress(t.soil) });
-  G.lot = mixHex(G.lot, dress('#7d7567'), 0.72); G.sand = mixHex(G.sand, dress('#c8b893'), 0.6); if (G.play) G.play = mixHex(G.play, dress('#a68a66'), 0.6);
+  G.lot = mixHex(G.lot, dress('#786d60'), 0.8); G.sand = mixHex(G.sand, dress('#c8b893'), 0.6); if (G.play) G.play = mixHex(G.play, dress('#a68a66'), 0.6);
   look.natural = { ...t, wet, snow }; return look;
 }
 
@@ -43,7 +43,7 @@ export function landField(scene, preset, surface) {
 
   function* draw() {
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = n; const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.fillStyle = mark(0, 0, 0.5); ctx.fillRect(0, 0, n, n); ctx.setTransform(k, 0, 0, k, n / 2, n / 2); ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.fillStyle = mark(0, 0, 0.72); ctx.fillRect(0, 0, n, n); ctx.setTransform(k, 0, 0, k, n / 2, n / 2); ctx.lineCap = ctx.lineJoin = 'round';
     const line = (points, width, style, alpha = 1) => { ctx.globalAlpha = alpha; ctx.strokeStyle = style; ctx.lineWidth = width; ctx.beginPath(); points.forEach(([x, z], i) => (i ? ctx.lineTo(x, z) : ctx.moveTo(x, z))); ctx.stroke(); ctx.globalAlpha = 1; };
     const trace = rings => { ctx.beginPath(); for (const ring of rings) { ring.forEach(([x, z], i) => (i ? ctx.lineTo(x, z) : ctx.moveTo(x, z))); ctx.closePath(); } };
     const fill = (rings, style) => { trace(rings); ctx.fillStyle = style; ctx.fill('evenodd'); };
@@ -62,12 +62,12 @@ export function landField(scene, preset, surface) {
     for (const a of scene.areas) { if (a.kind === 'grass' || a.kind === 'farm') { trace(a.rings); ctx.strokeStyle = mark(1, growth(a.was ?? a.kind) + 0.1, 0.8); for (const [w, al] of [[3.4, 0.25], [1.6, 0.35]]) { ctx.lineWidth = w; ctx.globalAlpha = al; ctx.stroke(); } ctx.globalAlpha = 1; } }
     for (const a of scene.areas) { yield 'land'; const g = growth(a.was ?? a.kind);
       if (a.finish === 'gravel') fill(a.rings, gravel); else if (a.kind === 'grass') fill(a.rings, mark(1, g, 0.6)); else if (a.kind === 'wood') fill(a.rings, mark(0.42, 0.5, 0.9)); else if (a.kind === 'farm') fill(a.rings, mark(0.9, 0.5, 0.9)); else if (a.kind === 'cemetery') fill(a.rings, mark(0.86, g, 0.7));
-      else if (a.kind === 'sand') { fill(a.rings, mark(0, 0, 1)); yield* dunes(ctx, a); } else if (a.kind === 'plaza') fill(a.rings, PAVED); else if (a.kind === 'play') fill(a.rings, a.was === 'pitch' && area(a.rings) > 2400 ? mark(0.95, 0.1, 0.8) : mark(0, 0, 0.6)); }   // (a pitch as big as a football field is turf; a small one is a hard court)
+      else if (a.kind === 'sand') { fill(a.rings, mark(0, 0, 1)); if (area(a.rings) > 3000) yield* dunes(ctx, a); } else if (a.kind === 'plaza') fill(a.rings, PAVED); else if (a.kind === 'play') fill(a.rings, a.was === 'pitch' && area(a.rings) > 2400 ? mark(0.95, 0.1, 0.8) : mark(0, 0, 0.6)); }   // (a pitch as big as a football field is turf; a small one is a hard court)
     const bank = mark(1, 0.5, 0.8); for (const w of scene.water) if (w.kind !== 'ocean') for (const r of w.rings) { line([...r, r[0]], 13, bank); line([...r, r[0]], 2.6, PAVED); }
     for (const s of scene.streams) { line(s.points, s.width + 7, bank); line(s.points, s.width + 1.6, PAVED); }
     // round the buildings: kept ground, and in some gardens a lawn or a bed (the same draw of lots as the painter's)
     let done = 0; const shown = scene.buildings.filter(b => !b.style?.hide && !surface.courtBuildings?.has(b)), ringOf = b => [...b.rings[0], b.rings[0][0]];
-    for (const b of shown) { if (++done % 60 === 0) yield 'land'; for (const r of b.rings) line([...r, r[0]], 9.5, mark(0, 0, 0.45)); }
+    for (const b of shown) { if (++done % 60 === 0) yield 'land'; for (const r of b.rings) line([...r, r[0]], 9.5, mark(0, 0, 0.62)); }
     for (const b of shown) { if (++done % 60 === 0) yield 'land'; const kind = b.style?.kind || b.kind; if (kind === 'shed' || kind === 'warehouse') continue; const loop = ringOf(b);
       if (kind === 'house') { const dense = b.seed % 100 < 34 && b.seed % 4 !== 0 && urban(b.rings[0][0][0], b.rings[0][0][1]) > 0.75, h = dense ? 40 + b.seed % 30 : b.seed % 100, w = 4.2 + (b.seed % 7) * 0.75;
         if (h < 34) { line(loop, w + 3, mark(1, 0.13, 0.6), 0.45); line(loop, w, mark(1, 0.13, 0.6), 0.85); } else if (h < 56 || h >= 86) line(loop, w, PAVED); else if (h < 70) line(loop, w, gravel); else line(loop, w * 0.45, mark(0.7, 0.4, 0.9), 0.7); }
@@ -100,12 +100,12 @@ export function landField(scene, preset, surface) {
     for (let j = Math.floor((z0 + oz) / cell); j * cell - oz < z1; j++) { yield 'dunes'; for (let i = Math.floor((x0 + ox) / cell); i * cell - ox < x1; i++) {
       const random = rng(hash2(i, j) + 3), x = (i + random()) * cell - ox, z = (j + random()) * cell - oz, roll = random(), drift = Math.sin(i * 0.21 + Math.sin(j * 0.13) * 2) + Math.sin(j * 0.17 + i * 0.06); if (roll > 0.72 || surface.classAt(x, z) !== C.SAND || near(x, z, v => v === C.WATER, [8, 18, 28])) continue;
       const inland = near(x, z, v => v !== C.SAND && v !== C.WATER, [5, 12, 20]); if (roll > (inland ? 0.3 + 0.22 * drift : 0.012)) continue;
-      const r = 0.45 + random() * 0.9; ctx.fillStyle = mark(1, 0.78 + random() * 0.2, 1); for (const [f, al] of [[1, 0.4], [0.72, 0.6]]) { ctx.globalAlpha = al; ctx.beginPath(); ctx.ellipse(x, z, r * f, r * f * (0.6 + random() * 0.4), random() * 3.1, 0, 6.2832); ctx.fill(); } ctx.globalAlpha = 1; } }
+      const r = 0.45 + random() * 0.9; ctx.fillStyle = mark(1, 0.78 + random() * 0.2, 1); for (const [f, al, off] of [[1.3, 0.3, 0.5], [1, 0.35, 0], [0.6, 0.5, -0.3]]) { ctx.globalAlpha = al; ctx.beginPath(); ctx.ellipse(x + (random() - 0.5) * r * off * 2, z + (random() - 0.5) * r * off * 2, r * f, r * f * (0.6 + random() * 0.4), random() * 3.1, 0, 6.2832); ctx.fill(); } ctx.globalAlpha = 1; } }
   }
   /** The ground under each tree: thinner grass and what has fallen from it. After the trees are planted. */
   function* shade(trees = []) {
     let q = 0; for (const t of trees) { if (++q % 40 === 0) yield 'land shade'; const r = Math.max(1, (t.crown || 3) * 0.62), c0 = Math.max(0, Math.floor((t.x - r + half) * k)), c1 = Math.min(n - 1, Math.ceil((t.x + r + half) * k)), r0 = Math.max(0, Math.floor((t.z - r + half) * k)), r1 = Math.min(n - 1, Math.ceil((t.z + r + half) * k));
-      for (let y = r0; y <= r1; y++) for (let x = c0; x <= c1; x++) { const d = Math.hypot((x + 0.5) / k - half - t.x, (y + 0.5) / k - half - t.z) / r; if (d >= 1) continue; const o = (y * n + x) * 4 + 3, v = 255 * (1 - d * d); data[o] = Math.max(data[o], v); const trunk = 1 - Math.min(1, d * r / 0.8); if (trunk > 0) data[o - 3] = Math.min(data[o - 3], 255 * (1 - trunk)); } }
+      for (let y = r0; y <= r1; y++) for (let x = c0; x <= c1; x++) { const d = Math.hypot((x + 0.5) / k - half - t.x, (y + 0.5) / k - half - t.z) / r; if (d >= 1) continue; const o = (y * n + x) * 4 + 3; data[o] = Math.max(data[o], 255 * (1 - d * d)); } }
     texture.needsUpdate = true;
   }
   return { n, size, half, origin, data, uniforms, draw, shade };
@@ -116,30 +116,35 @@ export const LAND_GLSL = `
   uniform sampler2D uLand; uniform vec4 uLandAt, uLandEye; uniform vec3 uLush, uDry, uDeep, uSoil, uLitter; uniform float uLandWet;
   float blotch(vec2 w, float s) { return clamp((TEX(uDetail, w * s).g - 0.5) * 3.2 + 0.5, 0.0, 1.0); }
   float tallness(float g) { return 0.026 + 0.09 * g + 0.62 * g * g; }
+  /* close to a trunk or under a shrub the sky is shut out */
+  float rootShade(float a) { return 1.0 - 0.58 * smoothstep(0.72, 1.0, a); }
   /* half-bare ground is grass here and earth there, not a thin green veil */
-  float coverAt(float c, vec2 w) { return smoothstep(0.24, 0.6, c + (blotch(w.yx, 0.093) * 0.6 + blotch(w, 0.41) * 0.4 - 0.5) * 0.6 * (1.0 - abs(2.0 * c - 1.0))); }
+  float coverAt(float c, vec2 w) { return smoothstep(0.24, 0.6, c + (blotch(w.yx, 0.093) * 0.55 + blotch(w, 0.83) * 0.45 - 0.5) * 0.6 * (1.0 - abs(2.0 * c - 1.0))); }
+  /* none grows against a trunk */
+  float coverOf(vec4 land, vec2 w) { return land.r > 0.02 ? coverAt(land.r, w) * (1.0 - smoothstep(0.95, 1.0, land.a + (blotch(w, 0.37) - 0.5) * 0.07)) : 0.0; }
   vec3 lawnColour(vec2 w, float g, float tree) {
     float a = blotch(w, 0.0017), b = blotch(mat2(0.8, 0.6, -0.6, 0.8) * w, 0.0113), c = blotch(mat2(0.6, -0.8, 0.8, 0.6) * w, 0.071);
     vec3 col = mix(uLush, uDry, 0.72 * smoothstep(0.46, 1.05, a * 0.42 + b * 0.38 + c * 0.24 + g * 0.24));
     col = mix(col, uDeep, 0.62 * smoothstep(0.62, 0.12, a * 0.3 + b * 0.4 + c * 0.3));
     col = mix(col, uDeep, tree * 0.3) * (0.88 + 0.24 * c);
-    col = mix(col, uLitter * (0.7 + 0.5 * c), tree * smoothstep(0.35, 0.8, blotch(w, 0.19) * 0.7 + tree * 0.35) * 0.6);
+    col = mix(col, uLitter * (0.7 + 0.5 * c), tree * smoothstep(0.35, 0.8, blotch(w, 0.19) * 0.7 + tree * 0.35) * 0.48);
     return mix(col, vec3(0.8, 0.84, 0.9), uLandAt.w * 1.12);
   }`;
 
 /** For the ground's own shader, in the place where its colour has been read from the painted pictures. */
 export const LAND_COLOUR = `
       vec4 land = TEX(uLand, vGroundXZ / uLandAt.x + 0.5); vec2 landW = vGroundXZ + uLandAt.yz; vec3 landRelief = vec3(0.0);
-      landK = land.r > 0.02 ? coverAt(land.r, landW) : 0.0; looseK = land.b * (1.0 - landK);
+      landK = coverOf(land, landW); float lawn = max(smoothstep(0.08, 0.3, land.r), smoothstep(0.02, 0.07, diffuseColor.g - diffuseColor.r)) * (1.0 - smoothstep(0.92, 0.98, land.b)) * (1.0 - uLandAt.w), worn = lawn * (1.0 - landK); looseK = max(land.b * (1.0 - landK), worn);   // (a lawn without grass is earth, though the painter went on with green; between tufts in sand there is sand)
       { float away = length(vViewPosition), close = 1.0 - smoothstep(12.0, 90.0, away); vec2 dx = dFdx(landW), dy = dFdy(landW);
-        if (looseK > 0.02) { float soft = smoothstep(0.24, 0.5, diffuseColor.g), broad = blotch(landW, 0.0063), mid = blotch(landW.yx, 0.047);   // pale ground is sand, darker is earth and stone
-          vec3 bare = diffuseColor.rgb * (0.82 + 0.2 * broad + 0.16 * mid); bare = mix(bare, uSoil * (0.75 + 0.5 * mid), smoothstep(0.004, 0.03, diffuseColor.g - diffuseColor.r) * (1.0 - uLandAt.w));   // (where the painter went on with green the grass is worn away)
-         
+        if (max(looseK, lawn) > 0.02) { float soft = smoothstep(0.75, 0.95, land.b) * smoothstep(0.24, 0.5, diffuseColor.g) * smoothstep(0.05, 0.14, diffuseColor.r - diffuseColor.b), broad = blotch(landW, 0.0063), mid = blotch(landW.yx, 0.047);   // what is all loose, pale and yellow is sand; the rest earth and stone
+          vec3 bare = diffuseColor.rgb * (0.82 + 0.2 * broad + 0.16 * mid); bare = mix(bare, mix(uSoil, uLitter, land.a * 0.6) * (0.75 + 0.5 * mid), lawn);
           vec4 grain = mix(landDetail(landW / 1.7, 1.0, dx / 1.7, dy / 1.7), landDetail(landW / 2.6, 2.0, dx / 2.6, dy / 2.6), soft);
-          bare *= mix(1.0, 0.42 + 1.16 * grain.b, close * (1.0 - 0.45 * soft)); landRelief += vec3(grain.r - 0.5, grain.a, grain.g - 0.5) * looseK * close * (1.0 - 0.8 * uLandAt.w); diffuseColor.rgb = mix(diffuseColor.rgb, bare, looseK); }
+          bare *= mix(1.0, 0.42 + 1.16 * grain.b, close * (1.0 - 0.45 * soft)); landRelief += vec3(grain.r - 0.5, grain.a, grain.g - 0.5) * looseK * close * (1.0 - 0.8 * uLandAt.w); diffuseColor.rgb = mix(diffuseColor.rgb, bare, max(looseK, lawn)); }
         if (landK > 0.01) { vec3 turf = lawnColour(landW, land.g, land.a); vec4 blades = landDetail(landW / 1.13, 0.0, dx / 1.13, dy / 1.13);
-          float under = (1.0 - smoothstep(0.3, 0.95, distance(vec3(vGroundXZ.x, vGroundY, vGroundXZ.y), uLandEye.xyz) / uLandEye.w)) * (1.0 - uLandAt.w);   // between standing blades it is dark
-          turf *= mix(1.0, 0.36 + 1.28 * blades.b, close * (1.0 - 0.75 * uLandAt.w)) * (1.0 - 0.5 * under); landRelief = mix(landRelief, vec3(blades.r - 0.5, blades.a, blades.g - 0.5) * close * (1.0 - 0.7 * uLandAt.w), landK); diffuseColor.rgb = mix(diffuseColor.rgb, turf, landK); }
+          float under = (1.0 - smoothstep(0.3, 0.95, distance(vec3(vGroundXZ.x, vGroundY, vGroundXZ.y), uLandEye.xyz) / uLandEye.w)) * (1.0 - uLandAt.w) * (0.45 + 0.55 * uLandFine);   // between standing blades it is dark, and the more so the more of them there are
+          turf *= mix(1.0, 0.36 + 1.28 * blades.b, close * (1.0 - 0.75 * uLandAt.w) * (1.0 - 0.45 * under)) * mix(0.88, 1.0, max(uLandAt.w, uLandWet)) * (1.0 - 0.34 * under);   // (a lawn seen whole is half shade: as dark as blades and ground are together)
+          landRelief = mix(landRelief, vec3(blades.r - 0.5, blades.a, blades.g - 0.5) * close * (1.0 - 0.7 * uLandAt.w), landK); diffuseColor.rgb = mix(diffuseColor.rgb, turf, landK); }
+        diffuseColor.rgb *= mix(1.0, rootShade(land.a), max(landK, worn));
         landBump = landRelief.xz * (1.0 - smoothstep(6.0, 40.0, away)); }`;
 export const LAND_HEAD = `#define LAND_GREEN
   #define TEX(t, u) texture2D(t, u)
