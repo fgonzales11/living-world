@@ -7,13 +7,15 @@
 // planted foot stays where it is whatever the pace.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { quality } from './style/quality.js';
 import { helmet } from './rider.js';
 
 const file = name => new URL(`../models/people/${name}`, import.meta.url).href;
 const NB = 22, STRIDE = 3 + NB * 4, SIZES = { body: 1024, body_n: 1024, head: 1024, head_n: 512, hair: 512 }, PLAYER = 'm08';
 const frac = v => v - Math.floor(v), clamp01 = v => Math.min(1, Math.max(0, v)), smooth = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
-export const peopleStats = { bodies: 0, failed: 0, bytes: 0 };
+/** For checks: bodies loaded, loads that failed, bytes fetched and bytes on the graphics card (pictures with their smaller copies, and shapes), how many are drawn at each level of detail, and the time update takes (ms, smoothed). */
+export const peopleStats = { bodies: 0, failed: 0, bytes: 0, gpu: 0, drawn: [0, 0, 0], standing: 0, calls: 0, ms: 0 };
 
 let library = null;
 /** The list of bodies and the clips: { people, clips: { name: { frames, seconds, speed, data } }, stand: { m, f } }. */
@@ -27,27 +29,48 @@ export function loadLibrary() {
 async function picture(name, size, srgb) {
   const blob = await fetch(file(name)).then(r => r.ok ? r.blob() : Promise.reject(new Error(name + ' ' + r.status))); peopleStats.bytes += blob.size;
   const bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...(size ? { resizeWidth: size, resizeHeight: size, resizeQuality: 'high' } : {}) });
-  const t = new THREE.Texture(bitmap); t.flipY = false; t.premultiplyAlpha = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; return t;
+  const t = new THREE.Texture(bitmap); t.flipY = false; t.premultiplyAlpha = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; peopleStats.gpu += Math.round(bitmap.width * bitmap.height * 4 * 4 / 3); return t;
 }
 // The normal maps hold roughness in blue (the normal's z follows from x and y); the body's picture holds in alpha where it is cloth, and only cloth takes the tint.
 const NORMAL = THREE.ShaderChunk.normal_fragment_maps.replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', 'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0; mapN.z = sqrt( saturate( 1.0 - dot( mapN.xy, mapN.xy ) ) );');
 const ROUGH = 'float roughnessFactor = roughness;\n#ifdef USE_NORMALMAP\n  roughnessFactor *= texture2D( normalMap, vNormalMapUv ).b;\n#endif', CLOTH = '#ifdef USE_MAP\n  vec4 sampledDiffuseColor = texture2D( map, vMapUv );\n  diffuseColor.rgb = sampledDiffuseColor.rgb * mix( vec3( 1.0 ), diffuse, sampledDiffuseColor.a );\n#endif';
-function surface(map, normalMap, cloth) {
-  const m = new THREE.MeshStandardMaterial({ map, normalMap, roughness: 1, metalness: 0, envMapIntensity: 0.7 });
-  m.onBeforeCompile = shader => { shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', ROUGH).replace('#include <normal_fragment_maps>', NORMAL); if (cloth) shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', CLOTH); };
-  m.customProgramCacheKey = () => cloth ? 'people-cloth' : 'people-skin'; return m;
+// Skin lets light through: a warm band where the sun's light turns to shade, which cloth does not have.
+const SKIN = k => `#include <lights_fragment_end>
+#if NUM_DIR_LIGHTS > 0
+  { float toSun = dot( normal, directionalLights[ 0 ].direction ); reflectedLight.directDiffuse += ( ${k} ) * diffuseColor.rgb * directionalLights[ 0 ].color * vec3( 1.0, 0.42, 0.3 ) * saturate( 1.0 - abs( toSun + 0.08 ) * 3.2 ) * 0.045; }
+#endif`;
+// By night the street is lit by a picture of its lamps and windows (style/street-light.js), not by lights: people take the same picture where they stand, as the
+// ground does, and the cool fill a character of one's own gets there (characterFill), so that person and pavement agree.
+const light = { peopleNight: { value: 0 }, peopleLux: { value: null }, peopleLuxSize: { value: 1 } };
+const NIGHT = `if ( peopleNight > 0.5 ) {
+    vec3 placeW = cameraPosition - inverseTransformDirection( normalize( vViewPosition ), viewMatrix ) * length( vViewPosition ), upW = inverseTransformDirection( normal, viewMatrix );
+    vec3 lux = texture2D( peopleLux, placeW.xz / peopleLuxSize + 0.5 ).rgb;
+    outgoingLight += diffuseColor.rgb * ( lux * 1.42 + vec3( 0.82, 0.88, 1.0 ) * 0.1 ) * ( 0.68 + 0.32 * upW.y );
+  }
+  #include <opaque_fragment>`;
+/** Whether it is night in a town, and the picture of its lamps. */
+export function lightPeople(world) { const on = world?.look === 'night' && world.lightField; light.peopleNight.value = on ? 1 : 0; light.peopleLux.value = on ? world.lightField : null; light.peopleLuxSize.value = world?.scene?.size || 1; }
+function lit(m, kind) {
+  m.onBeforeCompile = shader => { Object.assign(shader.uniforms, light); let f = shader.fragmentShader.replace('#include <opaque_fragment>', NIGHT);
+    if (kind !== 'hair') f = f.replace('#include <roughnessmap_fragment>', ROUGH).replace('#include <normal_fragment_maps>', NORMAL).replace('#include <lights_fragment_end>', SKIN(kind === 'cloth' ? '1.0 - sampledDiffuseColor.a' : '1.0'));
+    if (kind === 'cloth') f = f.replace('#include <map_fragment>', CLOTH);
+    shader.fragmentShader = 'uniform float peopleNight, peopleLuxSize; uniform sampler2D peopleLux;\n' + f; };
+  m.customProgramCacheKey = () => 'people-' + kind; return m;
 }
+// (a normal map's green is bright on what faces the top of its picture; with the flipped v of a glTF that is y turned over, as GLTFLoader does itself)
+const surface = (map, normalMap, cloth) => { const k = cloth ? 0.85 : 0.7; return lit(new THREE.MeshStandardMaterial({ map, normalMap, normalScale: new THREE.Vector2(k, -k), roughness: 1, metalness: 0, envMapIntensity: 0.7 }), cloth ? 'cloth' : 'skin'); };
 
 const bodies = new Map();
 /** One body: its three shapes, its bones at rest and its pictures (half the size on a phone). Asked for twice, it is loaded once. */
 export function loadBody(lib, id, lite = false) {
   if (!bodies.has(id)) bodies.set(id, (async () => {
     const info = lib.people.find(p => p.id === id), size = k => lite ? SIZES[k] / 2 : 0, url = file(id + '.glb');
-    const [gltf, body, bodyN, head, headN, hair] = await Promise.all([new GLTFLoader().loadAsync(url), picture(id + '_body.webp', size('body'), true), picture(id + '_body_n.webp', size('body_n')), picture(id + '_head.webp', size('head'), true), picture(id + '_head_n.webp', size('head_n')), info.hair ? picture(id + '_hair.webp', size('hair'), true) : null]);
+    const [gltf, body, bodyN, head, headN, hair] = await Promise.all([new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url), picture(id + '_body.webp', size('body'), true), picture(id + '_body_n.webp', size('body_n')), picture(id + '_head.webp', size('head'), true), picture(id + '_head_n.webp', size('head_n')), info.hair ? picture(id + '_hair.webp', size('hair'), true) : null]);
     const person = gltf.scene.getObjectByName('Person') || gltf.scene, lods = [], skinned = []; person.updateMatrixWorld(true);
     for (let i = 0; i < 3; i++) { const parts = []; person.getObjectByName('LOD' + i)?.traverse(o => { if (o.isSkinnedMesh) { parts.push({ geometry: o.geometry, kind: o.material.name }); skinned.push(o); } }); lods.push(parts); }
     const skeleton = skinned[0].skeleton, pelvis = skeleton.bones[0];
-    const materials = { head: surface(head, headN, false), hair: hair ? new THREE.MeshStandardMaterial({ map: hair, alphaTest: 0.38, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.62, metalness: 0, envMapIntensity: 0.5 }) : null };
+    const materials = { head: surface(head, headN, false), hair: hair ? lit(new THREE.MeshStandardMaterial({ map: hair, alphaTest: 0.3, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.6, metalness: 0, envMapIntensity: 0.4 }), 'hair') : null };
+    for (const l of lods) for (const p of l) for (const a of [...Object.values(p.geometry.attributes), p.geometry.index]) peopleStats.gpu += a.count * a.itemSize * (a.array ?? a.data.array).BYTES_PER_ELEMENT;
     peopleStats.bodies++;
     return { info, lods, pelvis, names: skeleton.bones.map(b => b.name), inverses: skeleton.boneInverses, materials, cloth: () => surface(body, bodyN, true), tall: info.hip / lib.stand[info.sex] };
   })());
@@ -60,9 +83,10 @@ function makeRig(body, { shadow = true, first = 0 } = {}) {
   const root = new THREE.Group(), pelvis = body.pelvis.clone(true), byName = {}; pelvis.traverse(b => { byName[b.name] = b; }); root.add(pelvis);
   const bones = body.names.map(n => byName[n]), skeleton = new THREE.Skeleton(bones, body.inverses), cloth = body.cloth(), hair = [];
   const lods = body.lods.map((parts, i) => { if (i < first) return null; const g = new THREE.Group(); g.visible = false;
-    for (const p of parts) { const material = p.kind === 'body' ? cloth : body.materials[p.kind]; if (!material) continue; const m = new THREE.SkinnedMesh(p.geometry, material); m.bind(skeleton, IDENTITY); m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = true; if (p.kind === 'hair') hair.push(m); g.add(m); }
+    for (const p of parts) { const material = p.kind === 'body' ? cloth : body.materials[p.kind]; if (!material) continue; const m = new THREE.SkinnedMesh(p.geometry, material); m.bind(skeleton, IDENTITY); m.frustumCulled = false; m.castShadow = shadow && i < 2; m.receiveShadow = true; if (p.kind === 'hair') hair.push(m); g.add(m); }
     root.add(g); return g; });
-  const rig = { body, root, bones, pelvis, lods, hair, tint: cloth.color, rest: pelvis.position.clone(), byName, lod: -1,
+  const legs = ['L', 'R'].map(k => [byName[k + '_Thigh'], byName[k + '_Calf'], byName[k + '_Foot']]), parts = lods.map(g => g ? g.children.length : 0);
+  const rig = { body, root, bones, pelvis, lods, hair, legs, parts, tint: cloth.color, rest: pelvis.position.clone(), byName, lod: -1,
     show(i) { i = Math.max(first, i); if (i !== rig.lod) { for (let k = 0; k < 3; k++) if (lods[k]) lods[k].visible = k === i; rig.lod = i; } } };
   return rig;
 }
@@ -89,6 +113,8 @@ export function pose(rig, p) {
 }
 /** Metres covered by one cycle of a clip, for a body. */
 const reach = (clip, rig) => clip.speed * clip.seconds * rig.body.tall;
+/** How fast the ground goes by under the standing foot at a phase of a clip, against the clip's average (make-people.py): a clip advanced by ground / (reach * rate) keeps that foot still. */
+export function rate(clip, phase) { const p = clip.pace; if (!p) return 1; const f = frac(phase) * p.length, i = Math.min(p.length - 1, Math.floor(f)); return p[i] + (p[(i + 1) % p.length] - p[i]) * (f - i); }
 
 /** The dark under someone's feet: the sun's shadow map is spread over the whole town, far too coarse for a person a street away. */
 function shade(count) {
@@ -97,55 +123,10 @@ function shade(count) {
   const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#05070a', map, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), count);
   m.name = 'Shade under people'; m.count = 0; m.frustumCulled = false; m.renderOrder = 1; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); return m;
 }
-// ------------------------------------------------------------------ those who walk the pavements
-/** lite: a phone. Returns { group, has(o), most(cap), update(dt, people, camera, frustum) }: see street-life.js. */
-export function createPeople({ lite = false } = {}) {
-  const group = new THREE.Group(); group.name = 'People'; const states = new Map(), spare = new Map(), loaded = [], failed = new Set(), A = hold(), B = hold(), ball = new THREE.Sphere(new THREE.Vector3(), 1.6);
-  const shades = shade(64), spot = new THREE.Matrix4(), turn = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), wide = new THREE.Vector3(); group.add(shades);
-  let lib = null, loading = false, off = false, serial = 0; loadLibrary().then(l => { lib = l; cast = l.people.filter(p => p.id !== PLAYER); }, () => { off = true; });
-  let cast = [];                                                             // the bodies there are to choose from: all but the one who is played
-  const want = () => Math.min(cast.length, lite ? 3 : Math.max(5, quality.people)), wish = o => cast[Math.floor(frac(o.look * 7.13) * want())].id;
-  function fetchNext(people, eye) {   // the body of whoever is nearest and has none yet
-    if (loading || off || !lib || loaded.length + failed.size >= want()) return; let id = null, near = Infinity;
-    for (const o of people) { const w = wish(o), d = Math.hypot(o.x - eye.x, o.z - eye.z); if (d < near && !failed.has(w) && !loaded.some(b => b.info.id === w)) { near = d; id = w; } }
-    id ??= cast.slice(0, want()).find(p => !failed.has(p.id) && !loaded.some(b => b.info.id === p.id))?.id; if (!id) return;
-    loading = true; loadBody(lib, id, lite).then(b => { loaded.push(b); }, () => { failed.add(id); peopleStats.failed++; }).finally(() => { loading = false; });
-  }
-  function retire(s) { group.remove(s.rig.root); if (!spare.has(s.rig.body)) spare.set(s.rig.body, []); spare.get(s.rig.body).push(s.rig); }
-  function enlist(o) {
-    if (!loaded.length) return null; const w = wish(o), body = loaded.find(b => b.info.id === w) || loaded[Math.floor(frac(o.look * 91.7) * loaded.length)], rig = spare.get(body)?.pop() || makeRig(body, { shadow: !lite, first: lite ? 1 : 0 });
-    const sex = body.info.sex, walks = ['stroll', 'walk', 'brisk'].map(k => lib.clips[`${sex}_${k}`]), walk = walks.reduce((best, c) => Math.abs(c.speed * body.tall - o.pace) < Math.abs(best.speed * body.tall - o.pace) ? c : best);
-    rig.tint.setHSL(frac(o.look * 29.3), 0.08 + 0.3 * frac(o.look * 53.1), 0.74 + 0.24 * frac(o.look * 71.9)); rig.root.scale.setScalar(1 + ((o.tall ?? 1) - 0.99) * 0.45); group.add(rig.root);
-    return { rig, wish: w, bodies: loaded.length, far: 0, walk, idle: lib.clips[`${sex}_${frac(o.look * 17.7) < 0.5 ? 'idle' : 'look'}`], phase: frac(o.look * 37.9), still: frac(o.look * 11.3), move: o.v > 0.3 ? 1 : 0, seen: 0 };
-  }
-  return { group, get bodies() { return loaded.length; }, get states() { return states; },
-    /** Whether this one is drawn here (then street-life.js leaves it out). */
-    has: o => states.has(o.id),
-    /** How many may be about: as the level says once a body is there; until then no more than the simple figures can show. */
-    most: cap => loaded.length ? quality.people : Math.min(cap, quality.people),
-    update(dt, people, camera, frustum) {
-      if (off) return; fetchNext(people, camera.position); serial++; const near = quality.near, eye = camera.position; let dark = 0;
-      for (const o of people) {
-        let s = states.get(o.id);
-        if (s && s.bodies !== loaded.length && s.rig.body.info.id !== s.wish && (!s.rig.root.visible || s.far > 25)) { s.bodies = loaded.length; if (loaded.some(b => b.info.id === s.wish)) { retire(s); s = null; } }   // whoever stood in for a body that has now come gives way, where it is not noticed
-        if (!s) { s = enlist(o); if (!s) continue; states.set(o.id, s); }
-        s.seen = serial; const rig = s.rig, size = rig.root.scale.x; rig.root.position.set(o.x, o.y, o.z); rig.root.rotation.y = o.heading;
-        s.move += (smooth(0.05, 0.45, o.v) - s.move) * (1 - Math.exp(-dt * 7)); s.phase = frac(s.phase + dt * o.v / (reach(s.walk, rig) * size)); s.still = frac(s.still + dt / s.idle.seconds);
-        ball.center.set(o.x, o.y + 1, o.z); const d = s.far = eye.distanceTo(ball.center), seen = frustum.intersectsSphere(ball); rig.root.visible = seen || d < 30;          // (near by, its shadow may still fall into the picture)
-        if (!rig.root.visible) continue; if (d < 70 && dark < 64) shades.setMatrixAt(dark++, spot.compose(va.set(o.x, o.y + 0.03, o.z), turn.setFromAxisAngle(UP, o.heading), wide.set(0.62 * size, 1, (0.62 + 0.3 * s.move) * size)));
-        rig.show(d < near ? 0 : d < near * 2.2 ? 1 : 2);
-        sample(s.walk, s.phase, A); if (s.move < 0.995) blend(A, sample(s.idle, s.still, B), 1 - s.move); pose(rig, A);
-      }
-      shades.count = dark; shades.instanceMatrix.needsUpdate = true;
-      for (const [id, s] of states) if (s.seen !== serial) { states.delete(id); retire(s); }
-    } };
-}
-
-// ------------------------------------------------------------------ the one who is played
-const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3(), vt = new THREE.Vector3(), vh = new THREE.Vector3(), vd = new THREE.Vector3(), vp = new THREE.Vector3(), ve = new THREE.Vector3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qr = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), T = new THREE.Vector3(), H = new THREE.Vector3();
+const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3(), vt = new THREE.Vector3(), vh = new THREE.Vector3(), vd = new THREE.Vector3(), vp = new THREE.Vector3(), ve = new THREE.Vector3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qr = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), T = new THREE.Vector3(), H = new THREE.Vector3(), F = [new THREE.Vector3(), new THREE.Vector3()], rise = [0, 0];
 /** Turns a bone by a rotation given in the world, whatever its parents are doing. */
 function turnWorld(bone, r) { bone.parent.getWorldQuaternion(qa); bone.quaternion.premultiply(qb.copy(qa).invert().multiply(r).multiply(qa)); bone.updateWorldMatrix(false, true); }
-/** Bends a limb of two bones so that its end comes to `target` (as far as it reaches), the joint towards `hint`. All in the world. */
+/** Bends a limb of two bones so that its end comes to `target` (as far as it reaches; a target out of reach is no error), the joint towards `hint`. All in the world. */
 function reachFor(upper, lower, end, target, hint) {
   upper.getWorldPosition(va); lower.getWorldPosition(vb); end.getWorldPosition(vc); const l1 = va.distanceTo(vb), l2 = vb.distanceTo(vc);
   vd.subVectors(target, va); const far = vd.length(), d = Math.min(l1 + l2 - 0.004, Math.max(Math.abs(l1 - l2) + 0.004, far)); vd.divideScalar(far || 1);
@@ -155,18 +136,130 @@ function reachFor(upper, lower, end, target, hint) {
   end.getWorldPosition(vc); lower.getWorldPosition(vb); vt.copy(va).addScaledVector(vd, d).sub(vb).normalize(); turnWorld(lower, qr.setFromUnitVectors(vc.sub(vb).normalize(), vt));
 }
 /**
- * The walker of play.js as a person. fallback: what makeHelmeted gives (it is shown until the body is there, and it keeps being moved: where its hands,
- * feet and hips are when it sits is where this body's are brought, so a seat is described once, in SEATS of walker.js).
+ * Sets the feet on the ground that is under each of them, not under the middle of the body: on a kerb, a step or a slope one foot is higher than the other.
+ * ground(x, z, y): the height there; base: the height the body was placed at. The hips go down with the lower foot and the knees bend for the rest.
+ * (A difference of more than a step is a wall's foot or a drop, not somewhere to put a foot.)
  */
-export function makePlayer(fallback, { lite = false, id = PLAYER } = {}) {
+function plant(rig, ground, base) {
+  rig.root.updateMatrixWorld(true); let need = false;
+  for (let i = 0; i < 2; i++) { rig.legs[i][2].getWorldPosition(F[i]); const g = ground(F[i].x, F[i].z, base + 0.3); rise[i] = Number.isFinite(g) && Math.abs(g - base) < 0.32 ? g - base : 0; if (Math.abs(rise[i]) > 0.012) need = true; }
+  if (!need) return; const low = Math.min(rise[0], rise[1], 0); rig.pelvis.position.y += low / rig.root.scale.y; rig.root.updateMatrixWorld(true); rig.root.getWorldDirection(vh);
+  for (let i = 0; i < 2; i++) { const [thigh, calf, foot] = rig.legs[i]; calf.getWorldPosition(H).addScaledVector(vh, 0.3); reachFor(thigh, calf, foot, T.copy(F[i]).setY(F[i].y + rise[i]), H); }
+}
+
+// ------------------------------------------------------------------ those who walk the pavements, and those who stand about
+const TINTS = [[1, 1, 1], [0.68, 0.77, 1], [1, 0.8, 0.66], [0.7, 0.92, 0.75], [0.56, 0.56, 0.6], [1, 0.92, 0.6], [0.9, 0.68, 0.84]], STAND = 0.75, BUSY = 1.5;   // standing and walking people for each one of quality.people
+/**
+ * The pavements' edges where someone may stand, from the routes people walk (traffic.js walkRoutes: the road is on the right of each): every few metres one
+ * place, by the houses; at a route's end, by the crossing. A place is taken or not, and by whom, by its own coordinates, so a town has the same people each time.
+ */
+export function standingPlaces(walks, town) {
+  const out = [], hash = (x, z, k) => frac(Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453);
+  for (const w of walks) { const pts = w.pts; let along = 0, next = 3;
+    for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], b = pts[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 1e-3) continue; const ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len;
+      while (next < along + len) { const t = next - along, cx = a[0] + ux * t, cz = a[1] + uz * t, h = hash(cx, cz, 1), last = w.length - next < 4 && w.next; next += 6 + hash(cx, cz, 2) * 5;
+        if (h > 0.62 && !last) continue; const side = last ? -0.35 : 1.0 + hash(cx, cz, 3) * 0.5, x = cx + uz * side, z = cz - ux * side;                        // (+: away from the road)
+        if (Math.max(Math.abs(x), Math.abs(z)) > town.half - 4 || !town.walkable(x, z, null)) continue; const along0 = Math.atan2(ux, uz), k = hash(cx, cz, 4);
+        if (last) out.push({ x, z, heading: along0, kind: 'wait', look: hash(cx, cz, 5) });                                                                        // at the corner, looking across
+        else if (k < 0.38) { const dx = ux * 0.42, dz = uz * 0.42; out.push({ x: x - dx, z: z - dz, heading: along0, kind: 'talk', look: hash(cx, cz, 5) }, { x: x + dx, z: z + dz, heading: along0 + Math.PI, kind: 'listen', look: hash(cx, cz, 6) }); }   // two, face to face
+        else out.push({ x, z, heading: along0 + (k < 0.66 ? -Math.PI / 2 : (hash(cx, cz, 7) - 0.5) * 2.4 - Math.PI / 2), kind: k < 0.66 ? 'phone' : k < 0.84 ? 'look' : 'idle', look: hash(cx, cz, 5) }); }   // back to the wall
+      along += len; } }
+  return out;
+}
+/** lite: a phone. Returns { group, has(o), most(cap), enter(town, walks, shift), blocks(x, z, y, from, body), update(dt, people, camera, frustum, me) }: see street-life.js. */
+export function createPeople({ lite = false } = {}) {
+  const group = new THREE.Group(); group.name = 'People'; const states = new Map(), spare = new Map(), loaded = [], failed = new Set(), A = hold(), B = hold(), ball = new THREE.Sphere(new THREE.Vector3(), 1.6);
+  const shades = shade(96), spot = new THREE.Matrix4(), turn = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), wide = new THREE.Vector3(); group.add(shades);
+  const phones = new THREE.InstancedMesh(new THREE.BoxGeometry(0.068, 0.14, 0.009), new THREE.MeshStandardMaterial({ color: '#15171a', roughness: 0.25, metalness: 0.3 }), 24); phones.count = 0; phones.frustumCulled = false; phones.name = 'Phones in hand'; group.add(phones);
+  let lib = null, loading = false, off = false, serial = 0, town = null, places = [], standing = [], tick = 0, names = 0;
+  let cast = [];                                                             // the bodies there are to choose from: all but the one who is played
+  loadLibrary().then(l => { lib = l; cast = l.people.filter(p => p.id !== PLAYER); }, () => { off = true; });
+  const want = () => Math.min(cast.length, lite ? 3 : Math.max(6, quality.people)), wish = o => cast[Math.floor(frac(o.look * 7.13) * want())].id;
+  function fetchNext(people, eye) {   // the body wished for by whoever is nearest and has not got it
+    if (loading || off || !lib || loaded.length + failed.size >= want()) return; let id = null, near = Infinity;
+    for (const list of [people, standing]) for (const o of list) { const w = wish(o), d = Math.hypot(o.x - eye.x, o.z - eye.z); if (d < near && !failed.has(w) && !loaded.some(b => b.info.id === w)) { near = d; id = w; } }
+    id ??= cast.slice(0, want()).find(p => !failed.has(p.id) && !loaded.some(b => b.info.id === p.id))?.id; if (!id) return;
+    loading = true; loadBody(lib, id, lite || quality.people <= 10).then(b => { loaded.push(b); }, () => { failed.add(id); peopleStats.failed++; }).finally(() => { loading = false; });
+  }
+  function retire(s) { group.remove(s.rig.root); if (!spare.has(s.rig.body)) spare.set(s.rig.body, []); spare.get(s.rig.body).push(s.rig); }
+  /** The body for someone: the one wished for unless another of it is within sight, otherwise the one whose nearest wearer is furthest; and a tint no wearer near by has. */
+  function choose(o, self = null) {
+    let best = null, most = -1, tints = 0; const w = wish(o);
+    for (const b of loaded) { let near = 80; for (const s of states.values()) if (s !== self && s.rig.body === b) near = Math.min(near, Math.hypot(s.o.x - o.x, s.o.z - o.z)); const score = Math.min(near, 45) + (b.info.id === w ? 0.5 : 0) + frac(o.look * 3.3 + b.info.height * 7) * 0.3; if (score > most) { most = score; best = b; } }
+    for (const s of states.values()) if (s !== self && s.rig.body === best && Math.hypot(s.o.x - o.x, s.o.z - o.z) < 60) tints |= 1 << s.tint;
+    let tint = Math.floor(frac(o.look * 29.3) * TINTS.length); for (let k = 0; k < TINTS.length && tints & (1 << tint); k++) tint = (tint + 1) % TINTS.length;
+    return { body: best, tint };
+  }
+  function enlist(o, self = null) {
+    if (!loaded.length) return null; const { body, tint } = choose(o, self), rig = spare.get(body)?.pop() || makeRig(body, { shadow: !lite, first: lite ? 1 : 0 }), sex = body.info.sex, C = lib.clips;
+    const walks = ['stroll', 'walk', 'brisk'].map(k => C[`${sex}_${k}`]), high = 1 + (frac(o.look * 3.71) - 0.5) * 0.12, build = high * (1 + (frac(o.look * 9.17) - 0.5) * 0.1);          // six in a hundred taller or shorter, and broader or slighter
+    const walk = walks.reduce((best, c) => Math.abs(c.speed * body.tall * high - (o.pace || 1.2)) < Math.abs(best.speed * body.tall * high - (o.pace || 1.2)) ? c : best);
+    rig.tint.setRGB(...TINTS[tint]); rig.root.scale.set(build, high, build); group.add(rig.root);
+    const idle = C[`${sex}_${o.kind || (frac(o.look * 17.7) < 0.5 ? 'idle' : 'look')}`] || C[`${sex}_idle`];
+    return { o, rig, tint, bodies: loaded.length, far: 0, walk, idle, phone: o.kind === 'phone', phase: frac(o.look * 37.9), still: frac(o.look * 11.3), move: o.v > 0.3 ? 1 : 0, seen: 0 };
+  }
+  /** Who stands about now: the nearest places, as many as there may be; someone new comes only out of sight or far off, and stays until left well behind. */
+  function gather(me, frustum) {
+    const most = off || !loaded.length ? 0 : Math.round(quality.people * (lite ? 0.25 : STAND));
+    for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i], d = Math.hypot(o.x - me.x, o.z - me.z); if (d > 100 || (standing.length > most && (d > 60 || !frustum.intersectsSphere(ball.set(va.set(o.x, o.y + 1, o.z), 1.6))))) { o.place.taken = false; standing.splice(i, 1); } }
+    if (standing.length >= most) return; let tries = 0;
+    for (const p of places) { if (p.taken) continue; const d = Math.hypot(p.x - me.x, p.z - me.z); if (d > 80 || d < 5) continue; const y = town.ground(p.x, p.z, me.y); if (!Number.isFinite(y) || Math.abs(y - me.y) > 12) continue;
+      if (d < 55 && frustum.intersectsSphere(ball.set(va.set(p.x, y + 1, p.z), 1.6))) continue; if (standing.some(o => Math.hypot(o.x - p.x, o.z - p.z) < 0.6)) continue;
+      p.taken = true; standing.push({ id: 'at' + (++names), x: p.x, y, z: p.z, heading: p.heading, look: p.look, kind: p.kind, v: 0, place: p }); if (standing.length >= most || ++tries > 6) break; }
+  }
+  return { group, get bodies() { return loaded.length; }, get states() { return states; }, get standing() { return standing; }, get places() { return places; },
+    /** Whether this one is drawn here (then street-life.js leaves it out). */
+    has: o => states.has(o.id),
+    /** How many may walk about: as the level says once a body is there; until then no more than the simple figures can show. (About half as many again stand: STAND.) */
+    most: cap => loaded.length ? Math.round(quality.people * (lite ? 1 : BUSY)) : Math.min(cap, quality.people),
+    /** Into a town (see enter in street-life.js). With a shift, those who stand go on standing where they are until they are left behind. */
+    enter(next, walks, shift = null) {
+      town = next; places = standingPlaces(walks, next);
+      if (!shift) { standing.length = 0; return; }
+      for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i]; o.x += shift[0]; o.z += shift[1]; o.y += shift[2] || 0; o.place = { taken: true }; if (Math.max(Math.abs(o.x), Math.abs(o.z)) > next.half - 3) standing.splice(i, 1); }
+    },
+    /** Whether someone who stands is in the way at (x, z); one may always move away. */
+    blocks(x, z, y, from, body = 0.3) { for (const o of standing) { if (!states.has(o.id) || Math.abs(o.x - x) > 2 || Math.abs(o.z - z) > 2 || (y != null && Math.abs(y - o.y) > 1.8)) continue; const d = Math.hypot(o.x - x, o.z - z); if (d < body + 0.22 && !(from && d >= Math.hypot(o.x - from.x, o.z - from.z))) return true; } return false; },
+    update(dt, people, camera, frustum, me = camera.position) {
+      if (off || !town) return; const t0 = performance.now(), near = quality.near, eye = camera.position, drawn = peopleStats.drawn; fetchNext(people, eye); serial++; let dark = 0, held = 0, calls = 0; drawn[0] = drawn[1] = drawn[2] = 0;
+      if ((tick -= dt) <= 0) { tick = 0.3; gather(me, frustum); }
+      for (const list of [people, standing]) for (const o of list) {
+        let s = states.get(o.id);
+        if (s && s.bodies !== loaded.length && (!s.rig.root.visible || s.far > 25)) { s.bodies = loaded.length; if (choose(o, s).body !== s.rig.body) { retire(s); states.delete(o.id); s = null; } }   // a body that has come since may suit better: changed where it is not noticed
+        if (!s) { s = enlist(o); if (!s) continue; states.set(o.id, s); }
+        s.seen = serial; const rig = s.rig, size = rig.root.scale.y; rig.root.position.set(o.x, o.y, o.z); rig.root.rotation.y = o.heading;
+        s.move += (smooth(0.05, 0.45, o.v) - s.move) * (1 - Math.exp(-dt * 7)); s.phase = frac(s.phase + dt * o.v / (reach(s.walk, rig) * size * rate(s.walk, s.phase))); s.still = frac(s.still + dt / s.idle.seconds);
+        ball.center.set(o.x, o.y + 1, o.z); const d = s.far = eye.distanceTo(ball.center), seen = frustum.intersectsSphere(ball); rig.root.visible = seen || d < 30;          // (near by, its shadow may still fall into the picture)
+        if (!rig.root.visible) continue; if (d < 70 && dark < 96) shades.setMatrixAt(dark++, spot.compose(va.set(o.x, o.y + 0.03, o.z), turn.setFromAxisAngle(UP, o.heading), wide.set(0.62 * size, 1, (0.62 + 0.3 * s.move) * size)));
+        const lod = d < near ? 0 : d < near * 2.2 ? 1 : 2; rig.show(lod); drawn[rig.lod]++; calls += rig.parts[rig.lod] * (rig.lod < 2 && !lite ? 2 : 1);
+        sample(s.walk, s.phase, A); if (s.move < 0.995) blend(A, sample(s.idle, s.still, B), 1 - s.move); pose(rig, A);
+        if (d < 14 && seen) plant(rig, town.ground, o.y);
+        if (s.phone && d < 40 && held < 24) {          // what is looked at: in the higher hand, its face to the eyes
+          rig.root.updateMatrixWorld(true); const hands = [rig.byName.L_Hand, rig.byName.R_Hand], h = hands[0].getWorldPosition(va).y > hands[1].getWorldPosition(vb).y ? hands[0] : hands[1];
+          h.getWorldPosition(va); h.parent.getWorldPosition(vb); va.addScaledVector(vb.subVectors(va, vb).normalize(), 0.1); rig.byName.Head.getWorldPosition(vc); vc.y += 0.06;
+          phones.setMatrixAt(held++, spot.lookAt(va, vc, UP).setPosition(va)); }
+      }
+      shades.count = dark; shades.instanceMatrix.needsUpdate = true; phones.count = held; phones.instanceMatrix.needsUpdate = true;
+      for (const [id, s] of states) if (s.seen !== serial) { states.delete(id); retire(s); }
+      peopleStats.standing = standing.length; peopleStats.calls = calls; peopleStats.ms += (performance.now() - t0 - peopleStats.ms) * 0.1;
+    } };
+}
+
+// ------------------------------------------------------------------ the one who is played
+/**
+ * The walker of play.js as a person. fallback: what makeHelmeted gives (it is shown until the body is there, and it keeps being moved: where its hands,
+ * feet and hips are when it sits is where this body's are brought, so a seat is described once, in SEATS of walker.js, and may change there).
+ * ground(x, z, y): the height of the ground, for setting each foot on it.
+ */
+export function makePlayer(fallback, { lite = false, id = PLAYER, ground = null } = {}) {
   const group = new THREE.Group(); group.add(fallback.group); const A = hold(), B = hold(), J = fallback.joints, lid = helmet(); lid.visible = false;
-  let rig = null, lib = null, asked = false, phase = 0, still = 0, move = 0, run = 0, brisk = 0, up = 0, capped = false; const sides = [];
+  let rig = null, lib = null, asked = false, phase = 0, still = 0, move = 0, run = 0, brisk = 0, sprint = 0, up = 0, capped = false; const sides = [];
   function begin() {
     asked = true; loadLibrary().then(l => { lib = l; return loadBody(l, l.people.some(p => p.id === id) ? id : l.people[0].id, lite); }).then(body => {
       rig = makeRig(body, { first: lite ? 1 : 0 }); rig.show(0); group.add(rig.root); fallback.group.visible = false; rig.root.updateMatrixWorld(true);
       const head = rig.byName.Head, at = new THREE.Matrix4().makeTranslation(0, body.info.height - 0.118, 0.012).scale(new THREE.Vector3(0.93, 0.93, 0.93));          // the helmet: upright on the head as it is at rest
       head.add(lid); new THREE.Matrix4().copy(head.matrixWorld).invert().multiply(rig.root.matrixWorld).multiply(at).decompose(lid.position, lid.quaternion, lid.scale);
-      for (const s of ['L', 'R']) { const b = n => rig.byName[`${s}_${n}`], left = b('UpperArm').getWorldPosition(va).x > 0, pick = list => list.find(l => (l.s > 0) === left);   // (the simple figure's left is its +x)
+      for (const s of ['L', 'R']) { const b = n => rig.byName[`${s}_${n}`], left = rig.root.worldToLocal(b('UpperArm').getWorldPosition(va)).x > 0, pick = list => list.find(l => (l.s > 0) === left);   // (the simple figure's left is its +x)
         sides.push({ arm: [b('UpperArm'), b('Forearm'), b('Hand')], leg: [b('Thigh'), b('Calf'), b('Foot')], to: { arm: pick(J.arms), leg: pick(J.legs) } }); }
       api.helmetOn(capped);
     }, () => { peopleStats.failed++; });
@@ -176,14 +269,16 @@ export function makePlayer(fallback, { lite = false, id = PLAYER } = {}) {
     /** As update of walker.js. */
     update(dt, speed, air = false, seat = 0, steer = 0, seatPose) {
       fallback.update(dt, speed, air, seat, steer, seatPose); if (!asked && dt > 0) begin(); if (!rig) return;
-      if (seat) speed *= 1 - seat; const sex = rig.body.info.sex, C = lib.clips, walk = C[sex + '_walk'], fast = C[sex + '_brisk'], jog = C[sex + '_run'], ease = 1 - Math.exp(-dt * 9);
-      move += (smooth(0.05, 0.5, speed) - move) * ease; brisk += (smooth(walk.speed, fast.speed, speed) - brisk) * ease; run += (smooth(1.9, 3.1, speed) - run) * ease; up += ((air ? 1 : 0) - up) * (1 - Math.exp(-dt * 12)); still = frac(still + dt / C[sex + '_idle'].seconds);
-      // one cycle covers what the clips cover, so the feet hold; beyond a run's own pace the stride lengthens too (legs cannot turn over three times as fast)
-      const stride = (reach(walk, rig) * (1 - brisk) + reach(fast, rig) * brisk) * (1 - run) + reach(jog, rig) * run * Math.max(1, speed / (jog.speed * rig.body.tall)) ** 0.55;
-      phase = frac(phase + dt * speed / stride);
-      sample(walk, phase, A); if (brisk > 0.005) blend(A, sample(fast, phase, B), brisk); if (run > 0.005) blend(A, sample(jog, phase, B), run);
+      if (seat) speed *= 1 - seat; const sex = rig.body.info.sex, C = lib.clips, walk = C[sex + '_walk'], fast = C[sex + '_brisk'], jog = C[sex + '_run'], dash = C[sex + '_sprint'], ease = 1 - Math.exp(-dt * 9), tall = rig.body.tall;
+      move += (smooth(0.05, 0.5, speed) - move) * ease; brisk += (smooth(walk.speed * tall, fast.speed * tall, speed) - brisk) * ease; run += (smooth(1.9, 2.9, speed) - run) * ease; sprint += (smooth(jog.speed * tall, 4.2, speed) - sprint) * ease;   // (from a jog on, the long stride alone: two gaits mixed would slip)
+      up += ((air ? 1 : 0) - up) * (1 - Math.exp(-dt * 12)); still = frac(still + dt / C[sex + '_idle'].seconds);
+      // a cycle covers what the clips in the blend cover, at the rate the ground goes by under the standing foot: the feet hold at any pace up to the fastest clip's
+      const b = brisk * (1 - run), j = run * (1 - sprint), d = run * sprint, w = 1 - b - j - d, stride = reach(walk, rig) * w + reach(fast, rig) * b + reach(jog, rig) * j + reach(dash, rig) * d, pace = rate(walk, phase) * w + rate(fast, phase) * b + rate(jog, phase) * j + rate(dash, phase) * d;
+      phase = frac(phase + dt * speed / (stride * pace));
+      sample(walk, phase, A); if (brisk > 0.005) blend(A, sample(fast, phase, B), brisk); if (run > 0.005) { sample(jog, phase, B); if (sprint > 0.005) blend(B, sample(dash, phase, hold3), sprint); blend(A, B, run); }
       if (move < 0.995) blend(A, sample(C[sex + '_idle'], still, B), 1 - move); if (up > 0.005) blend(A, sample(jog, 0.42, B), up * 0.85);
-      if (seat > 0.001) blend(A, sample(C[sex + '_sit'], 0, B), seat); pose(rig, A); if (seat <= 0.001) return;
+      if (seat > 0.001) blend(A, sample(C[sex + '_sit'], 0, B), seat); pose(rig, A);
+      if (seat <= 0.001) { if (ground && !air && up < 0.2) { group.updateWorldMatrix(true, false); plant(rig, ground, group.getWorldPosition(ve).y); } return; }
       // in the saddle: hips where the simple figure's are, leaning as it leans, then hands and feet brought to where its are
       group.updateWorldMatrix(true, true); rig.pelvis.position.lerp(vt.copy(J.hips.position).setY(J.hips.position.y + 0.02), seat); rig.root.updateMatrixWorld(true);
       rig.root.getWorldQuaternion(qa); const lean = (seatPose?.chest ?? 0) * seat, axis = vh.copy(X).applyQuaternion(qa);
@@ -194,3 +289,4 @@ export function makePlayer(fallback, { lite = false, id = PLAYER } = {}) {
     } };
   return api;
 }
+const hold3 = hold();
