@@ -89,7 +89,7 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
     park(items = []) { parked = items.map(c => { const h = Math.abs(Math.sin(c.x * 12.9898 + c.z * 78.233) * 43758.5453) % 1, kind = kindFor(h, c.bay || 'sedan'), at = new THREE.Matrix4();
       q.setFromAxisAngle(up, c.rot || 0); if (c.up) q.premultiply(tilt.setFromUnitVectors(up, v.set(c.up[0], c.up[1], c.up[2]))); at.compose(p.set(c.x, c.y - 0.015, c.z), q, s.set(1, 1, 1));
       return { kind, at, paint: new THREE.Color(paintFor(kind, (h * 97) % 1)), o: { lod: null, steer: ((h * 31) % 1 - 0.5) * 0.5 * ((h * 7) % 1 < 0.3 ? 1 : 0), head: 0, brake: 0.05 } }; }); },
-    begin(camera) { eye = camera.position; frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); for (const b of batches.values()) b.n = 0; },
+    begin(camera) { eye = camera.position; frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), undefined, camera.reversedDepth); for (const b of batches.values()) b.n = 0; },
     /** night: 0 to 1, for the tail lamps of the parked. */
     end(night = 0) { if (ready) for (const c of parked) { c.o.brake = night ? 0.0 : 0.05; add(c.kind, c.at, c.paint, c.o); }
       const paint = quality.level === 'ultra' || quality.level === 'high' ? M.fine : M.plain;
