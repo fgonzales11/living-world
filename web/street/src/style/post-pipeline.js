@@ -19,6 +19,9 @@ export const FINISH_LOOK = {
   crisp: { sunny: { exposure: 1.1, contrast: 1.12, saturation: 1.16, ao: 1.25, tint: [1.045, 1.0, 0.94] } },
 };
 // Looks are tuned per weather skin; `exposure` reproduces the v6 exposure values.
+/** How dim the daylight is, 0 to 1, for an eye that has got used to it: a sky full of rain or snow, or the sun near the horizon. A finish that is drawn has none of it. */
+const DIM = { real: { sunny: 0, rain: 0.9, snow: 0.35 }, crisp: { sunny: 0, rain: 0.9, snow: 0.35 } };
+export const dimness = (sky, height = 1) => sky < 0 ? 0 : Math.max(sky, 0.95 * Math.min(1, Math.max(0, (0.42 - height) / 0.3)));
 export const WEATHER_LOOK = {
   sunny: { exposure: 1.06, bloom: 0.24, threshold: 0.9, ao: 0.74, saturation: 1.07, contrast: 1.05, tint: [1.03, 1.0, 0.955], vignette: 0.16 },   // a warm, gathered daylight: the greens lean to yellow, the shadows stay soft
   rain:  { exposure: 1.05, bloom: 0.26, threshold: 0.85, ao: 0.70, saturation: 0.90, contrast: 1.03, tint: [0.97, 1.0, 1.03], vignette: 0.24 },
@@ -170,7 +173,7 @@ uniform sampler2D tAO;
 uniform sampler2D tDepth;
 uniform float air;
 uniform vec3 skyElevation;
-uniform float exposure, bloomStrength, aoStrength, saturation, contrast, vignette;
+uniform float exposure, bloomStrength, aoStrength, saturation, contrast, vignette, dimLight;
 uniform vec3 tint;
 // v8.18: depth of field, for the opening movie only (strength 0 everywhere else: one test and the plain texture read).
 uniform float dofStrength, dofFocus, dofRange, camNear, camFar;
@@ -254,7 +257,10 @@ void main() {
   }
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(luma), c, saturation);
-  c = max((c - 0.5) * contrast + 0.5, c * 0.45);   // contrast, with a floor: the plain formula sent every dark colour in shade below zero, so dark things in shadow (a manhole, a tree trunk, a charcoal wall) came out as flat black shapes
+  /* Under a grey sky or a low sun the brightest thing in view is not bright, and an eye opens up to what lies in the shade: under a tree in rain it still sees leaves and
+     earth. (A film's curve closes there and leaves them black.) Only what is dark is lifted, and the darker it is the more, so the rest of the picture stays as it is. */
+  if (dimLight > 0.0 && !sky) c *= 1.0 + dimLight * 1.25 * 0.045 / (0.045 + luma);
+  c = max((c - 0.5) * contrast + 0.5, c * mix(0.45, 0.88, dimLight));   // contrast, with a floor: the plain formula sent every dark colour in shade below zero, so dark things in shadow (a manhole, a tree trunk, a charcoal wall) came out as flat black shapes
   if (air > 0.0 && !sky) {
     // Keep the foreground clear and separate successive blocks with distance.
     float distanceM = max(0.0, toonDepth(vUv) - 14.0);
@@ -294,12 +300,12 @@ export function createPostPipeline(renderer, { code = false } = {}) {
   const final = pass(FINAL_FRAG, { skyElevation:{value:new T.Vector3()}, air: { value: 0 }, toon: { value: 0 }, toonTexel: { value: new T.Vector2() }, toonWidth: { value: 1.6 }, toonInk: { value: 0.85 }, toonPx: { value: 0.001 }, camNearT: { value: 0.2 }, camFarT: { value: 6000 }, sunScreen: { value: new T.Vector2(0.5, 0.5) }, shaftStrength: { value: 0 }, shaftColor: { value: new T.Vector3(1, 0.8, 0.55) }, dofStrength: { value: 0 }, dofFocus: { value: 10 }, dofRange: { value: 5 }, camNear: { value: .1 }, camFar: { value: 350 }, dofTexel: { value: new T.Vector2() },
     tColor: { value: null }, tBloom: { value: black }, tAO: { value: white }, tDepth: { value: null },
     exposure: { value: 1.05 }, bloomStrength: { value: 0.2 }, aoStrength: { value: 0.6 },
-    saturation: { value: 1 }, contrast: { value: 1 }, vignette: { value: 0.15 }, tint: { value: new T.Vector3(1, 1, 1) },
+    saturation: { value: 1 }, contrast: { value: 1 }, dimLight: { value: 0 }, vignette: { value: 0.15 }, tint: { value: new T.Vector3(1, 1, 1) },
   }, depth);
 
   const edge = pass(EDGE_FRAG, { tColor: { value: null }, texel: { value: new T.Vector2() } }); let edgeTarget = null;
   let settings = { post: false, ao: false, bloom: false, msaa: 0, edges: false };
-  let base = WEATHER_LOOK.sunny, look = base;
+  let base = WEATHER_LOOK.sunny, look = base, dim = null;
   let outline = 0.6;
   let sceneTarget = null, aoTarget = null, aoBlurTarget = null, downTargets = [], upTargets = [];
   const BLOOM_LEVELS = 5;
@@ -342,7 +348,7 @@ export function createPostPipeline(renderer, { code = false } = {}) {
   return {
     get active() { return settings.post; },
     configure(next) { settings = { ...settings, ...next }; build(); },
-    setWeather(weather, finish) { base = { ...(WEATHER_LOOK[weather] || WEATHER_LOOK.sunny), ...(FINISH_LOOK[finish]?.[weather] || {}), ...(writing ? CODE_GRADE : {}) }; },
+    setWeather(weather, finish, sun) { dim = writing ? null : { sun, sky: DIM[finish]?.[weather] ?? -1 }; base = { ...(WEATHER_LOOK[weather] || WEATHER_LOOK.sunny), ...(FINISH_LOOK[finish]?.[weather] || {}), ...(writing ? CODE_GRADE : {}) }; },
     /** Where the character is, the seconds that have gone by and the way the streets and the nearest one run, for the 'code' style. */
     setCode(...where) { writing?.place(...where); },
     shiftCode(by) { writing?.shift(by); },
@@ -414,7 +420,7 @@ export function createPostPipeline(renderer, { code = false } = {}) {
       u.tColor.value = picture; u.tDepth.value = sceneTarget.depthTexture; u.tBloom.value = bloomTexture; u.tAO.value = aoTexture;
       u.exposure.value = look.exposure; u.bloomStrength.value = settings.bloom ? look.bloom / BLOOM_LEVELS * 2.2 : 0;
       u.aoStrength.value = settings.ao ? look.ao : 0;
-      u.saturation.value = look.saturation; u.contrast.value = look.contrast; u.vignette.value = look.vignette;
+      u.saturation.value = look.saturation; u.contrast.value = look.contrast; u.dimLight.value = dim ? dimness(dim.sky, dim.sun?.y) : 0; u.vignette.value = look.vignette;
       u.tint.value.fromArray(look.tint);
       u.toonTexel.value.set(1 / sceneTarget.width, 1 / sceneTarget.height); u.toonWidth.value = (0.8 + 1.5 * outline) * Math.max(1, sceneTarget.height / Math.max(1, renderer.domElement.clientHeight || sceneTarget.height)); u.toonInk.value = Math.min(1, outline * 1.45); u.toonPx.value = 2 * Math.tan((camera.fov || 50) * Math.PI / 360) / sceneTarget.height; u.camNearT.value = camera.near; u.camFarT.value = camera.far;
       u.dofStrength.value = focus ? focus.strength * sceneTarget.height / 1080 : 0; if (focus) { u.dofFocus.value = focus.distance; u.dofRange.value = focus.range; u.camNear.value = camera.near; u.camFar.value = camera.far; u.dofTexel.value.set(1 / sceneTarget.width, 1 / sceneTarget.height); }

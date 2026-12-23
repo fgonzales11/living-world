@@ -231,7 +231,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       world.sun.intensity *= key / (world.sun.userData.scale ?? 1); world.sun.userData.scale = key;
       world.hemi.userData.bounce = L.bounce || null; world.hemi.userData.skyMix = L.skyMix || null; { const h = world.hemi; h.userData.baseSky ??= h.color.clone(); h.color.copy(h.userData.baseSky); if (L.skyMix) h.color.lerp(new THREE.Color(L.skyMix[0]), L.skyMix[1]); }   // (the light in the shade: a pale sky, not a blue one)
       if (L.bounce) world.hemi.groundColor.set(L.bounce);
-      pipeline.setWeather(world.look, finishMode);
+      pipeline.setWeather(world.look, finishMode, world.sunDirection);
     } else { scene3.environment = null; world.hemi.intensity /= (world.hemi.userData.scale ?? 1); world.hemi.userData.scale = 1; world.sun.intensity /= (world.sun.userData.scale ?? 1); world.sun.userData.scale = 1; world.hemi.userData.bounce = null; world.hemi.userData.skyMix = null; if (world.hemi.userData.baseSky) world.hemi.color.copy(world.hemi.userData.baseSky); }
   }
   let backdropOn = null;                                              // The backdrop is off by default (the page's checkbox turns it on). While null, the preset decides
