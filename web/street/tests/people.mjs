@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three';
-import { sample, blend, pose, hold, rate, standingPlaces, stepGait } from '../src/people.js';
+import { sample, blend, pose, hold, rate, standingPlaces, stepGait, afoot } from '../src/people.js';
 
 const dir = new URL('../models/people/', import.meta.url), info = JSON.parse(fs.readFileSync(new URL('people.json', dir), 'utf8')), bin = fs.readFileSync(new URL('clips.bin', dir));
 const data = new Int16Array(bin.buffer, bin.byteOffset, bin.length / 2), STRIDE = 3 + info.bones.length * 4, clips = {}; for (const c of info.clips) clips[c.name] = { ...c, data: data.subarray(c.at, c.at + c.frames * STRIDE) };
@@ -66,4 +66,6 @@ for (const [v, hz, most] of [[1.2, 60, 0.1], [2.4, 60, 0.15], [4.6, 60, 0.15], [
   assert.ok(mid < most, `played at ${v} m/s the standing toe slips ${mid.toFixed(2)} m/s`);
   console.log(`  played at ${v} m/s: the standing toe moves ${mid.toFixed(2)} m/s; ${(cycles * 2 / 8 * 60).toFixed(0)} steps a minute of ${(v * 8 / cycles / 2).toFixed(2)} m`);
 }
+// nobody stands in the road: a place counts only if it and half a metre round it is pavement, plaza, path or park (a road west of x = 0 here)
+{ const town = { kind: (x, z) => x < 0 ? 16 : 12 }; assert.ok(!afoot(town, -1, 0)); assert.ok(!afoot(town, 0.3, 0)); assert.ok(afoot(town, 0.45, 0, 0.4)); assert.ok(afoot(town, 0.6, 0)); assert.ok(afoot({}, -5, 0)); }
 console.log(`People: ${info.people.length} bodies, ${Object.keys(clips).length} clips, ${(total / 1e6).toFixed(1)} MB; clips close, feet hold`);

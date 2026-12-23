@@ -98,7 +98,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     mount = mounts[kind]; mount.group.visible = true;
   }
   // the few people and cars that are about (street-life.js)
-  const life = withAnimals(createStreetLife({ lite, code, warm: g => renderer.compileAsync(g, camera, scene3) }), { lite, code, warm: g => renderer.compileAsync(g, camera, scene3) }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group);
+  const life = withAnimals(createStreetLife({ lite, code, warm: g => { const t = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), into = renderer.getRenderTarget(); renderer.setRenderTarget(t); try { return renderer.compileAsync(g, camera, scene3).finally(() => t.dispose()); } finally { renderer.setRenderTarget(into); } } }), { lite, code, warm: g => renderer.compileAsync(g, camera, scene3) }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group);
 
   let world = null, policy = 'free', spawn = null, following = true;
   let mixer = null, actions = {}, active = null, mode = null, model = null, modelTurn = 0, loadVersion = 0;

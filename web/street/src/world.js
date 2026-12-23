@@ -23,6 +23,7 @@ import { buildHung } from './hung-bridges.js';
 import { backdropTexture } from './textures.js';
 import { claimBridges } from './landmarks.js';
 import { beyondField } from './beyond.js';
+import { cutBeyond } from './style/water.js';
 import { buildQuays } from './quays.js';
 import { buildFlights } from './stairs.js';
 import { buildingSteps } from './buildings.js';
@@ -234,10 +235,13 @@ export function* townSteps(scene, preset, options = {}) {
     }
     // The sea beyond is the town's own sea carried on: the same water (its material, so the same colour, glints and reflection at every hour) over
     // a bed of sand at the depth it has in the town. A plain blue sheet never matched it: lighter from one side, darker from the other.
-    if (seaIdx.length && water?.material) { const bedPos = pos.slice(), top = pos.slice(), uv = [], flow = []; for (let k = 0; k < pos.length; k += 3) { bedPos[k + 1] -= 1.8; top[k + 1] += 0.06; uv.push(pos[k] / 9, pos[k + 2] / 9); flow.push(0, 0); }
+    if (wetV.some(Boolean) && water?.material) { const bedPos = pos.slice(), top = pos.slice(), uv = [], flow = [];
+      // (where the map knows the water round about, the land gives way along the mapped shore and the sea lies level under every face that touches water: style/water.js)
+      if (cutBeyond(apron.material, water)) { seaIdx.length = 0; for (let r = 0; r + 1 < rings.length; r++) for (let i = 0; i < m; i++) { const a = r * m + i, b = r * m + (i + 1) % m, c = a + m, e = b + m; for (const q of [[a, b, c], [b, e, c]]) if (rings[r + 1] < out.reach - 20 || q.every(wetAt)) seaIdx.push(...q); } }   /* (every face as far as the map of the water reaches: the water's own picture of the shore cuts it) */
+      for (let k = 0; k < pos.length; k += 3) { const wy = wetV[k / 3] ? pos[k + 1] : out.level(pos[k], pos[k + 2]) - 0.06; bedPos[k + 1] = wy - 1.8; top[k + 1] = wy + 0.06; uv.push(pos[k] / 9, pos[k + 2] / 9); flow.push(0, 0); }
       const gb = new THREE.BufferGeometry(); gb.setAttribute('position', new THREE.Float32BufferAttribute(bedPos, 3)); gb.setIndex(seaIdx); gb.computeVertexNormals();
       const bed = new THREE.Mesh(gb, new THREE.MeshLambertMaterial({ color: G.sand || G.lot, side: THREE.DoubleSide })); bed.name = 'Sea bed beyond'; bed.frustumCulled = false; environment.add(bed);
-      const gs = new THREE.BufferGeometry(); gs.setAttribute('position', new THREE.Float32BufferAttribute(top, 3)); gs.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gs.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 2)); gs.setIndex(seaIdx); gs.computeVertexNormals();
+      const gs = new THREE.BufferGeometry(); gs.setAttribute('position', new THREE.Float32BufferAttribute(top, 3)); gs.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gs.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 2)); gs.setAttribute('aDepth', new THREE.Float32BufferAttribute(new Float32Array(top.length / 3).fill(1.8), 1));   /* (its bed lies 1.8 m down: style/water.js colours by depth) */ gs.setIndex(seaIdx); gs.computeVertexNormals();
       const seaMesh = new THREE.Mesh(gs, water.material); seaMesh.name = 'Sea beyond'; seaMesh.frustumCulled = false; seaMesh.renderOrder = 1; seaMesh.receiveShadow = false; environment.add(seaMesh); water.userData.seaBeyond=seaMesh.uuid; }
   }
   if (trees.userData.lod) environment.add(yield* trees.userData.lod.beyond(scene, preset, surface, trees.userData.spec)), matchBeyond(environment, preset);   // trees beyond the square, and the far form of all of them
@@ -462,7 +466,7 @@ export function* disposeSteps(world, after = null) {
   // Reflection targets, in contrast, belong to the player and are reused.
   world.sun?.shadow?.dispose(); world.environment.getObjectByName('Fine shadows')?.shadow.dispose();
   for (const level of world.ground?.userData.levels ?? []) level.texture.dispose();
-  world.water?.userData.reflection?.uWetMask.value.dispose(); world.water?.userData.reflection?.uShore?.value.dispose();
+  world.water?.userData.reflection?.uWetMask.value.dispose(); world.water?.userData.reflection?.uShore?.value.dispose(); world.water?.userData.reflection?.uFar?.value.dispose();
   world.skyAccess?.map.dispose();
   world.skyAccess?.survey.dispose();
   world.lightField?.dispose();

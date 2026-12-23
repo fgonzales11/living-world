@@ -142,23 +142,28 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
   }
 
   // ------------------------------------------------------------------ people
+  /** Whether a place is on a roadway or a track (the classes of surface.js: rail 9, alley 14, lane 15, street 16, arterial 17). */
+  const kerbside = (x, z) => { for (let k = 0; k < 8; k++) if (!roadway(x + Math.sin(k * Math.PI / 4) * 1.3, z + Math.cos(k * Math.PI / 4) * 1.3)) return true; return false; };
+  const roadway = (x, z) => { const k = town.kind?.(x, z); return k === 9 || (k >= 14 && k <= 17); };
   /** The next stretch of pavement for someone who is at `from`, as far as it can be walked. */
   function stretch(way, from = null, y = level(way, ...(from ? from.at(-1) : way.pts[0]))) {
     const t = track(from ? [from.at(-1), ...way.pts] : way.pts), out = [];
-    for (let d = 0; d <= t.length; d += 1.2) { const p = placeOn(t, d), u = unit(p, placeOn(t, d + 0.2)); let ok = null; for (const o of [0, 0.45, -0.45, 0.9, -0.9, 1.4]) { const q = [p[0] + u[1] * o, p[1] - u[0] * o]; if (Math.abs(q[0]) < town.half - 2 && Math.abs(q[1]) < town.half - 2 && town.walkable(q[0], q[1], y)) { ok = q; break; } } if (!ok) break; y = town.ground(ok[0], ok[1], y); out.push(ok); }
+    for (let d = 0; d <= t.length; d += 1.2) { const p = placeOn(t, d), u = unit(p, placeOn(t, d + 0.2)); let ok = null; for (const o of [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 2, -2, 2.8, -2.8]) { const q = [p[0] + u[1] * o, p[1] - u[0] * o]; if (Math.abs(q[0]) < town.half - 2 && Math.abs(q[1]) < town.half - 2 && town.walkable(q[0], q[1], y) && (!roadway(q[0], q[1]) ? (ok = q) : (ok ??= Math.abs(o) < 1 && kerbside(q[0], q[1]) ? q : null)) && !roadway(ok[0], ok[1])) break; }          /* (the pavement first; the roadway only along its very edge, where a street has no pavement; a way that would lead down the middle of a road ends here) */ if (!ok) break; y = town.ground(ok[0], ok[1], y); out.push(ok); }
     return out;
   }
   function setWay(p, way, from) { const pts = stretch(way, from, p.y ?? undefined); if (pts.length < 4) return false; p.way = way; p.track = track(pts); p.s = 0; p.whole = p.track.length > way.length * 0.8; return true; }
-  function newPerson(way, s) { const p = { id: ++serial, look: random(), pace: 1.05 + random() * 0.55, tall: 0.93 + random() * 0.12, side: (random() - 0.3) * way.wide * 2, dx: 0, dz: 0, v: 0, rest: 0, turn: 0, y: null }; if (!setWay(p, way)) return null; p.s = Math.min(p.track.length - 2, Math.max(0, s)); putPerson(p, 1); return p; }
+  function newPerson(way, s) { const p = { id: ++serial, look: random(), pace: 1.05 + random() * 0.55, tall: 0.93 + random() * 0.12, side: (random() - 0.3) * way.wide * 2, dx: 0, dz: 0, v: 0, rest: 0, turn: 0, y: null }; if (!setWay(p, way)) return null; p.s = Math.min(p.track.length - 2, Math.max(0, s)); putPerson(p, 1); if (roadway(p.x, p.z)) { p.side = 0; p.heading = null; putPerson(p, 1); } return p; }
   function putPerson(p, k) { const a = placeOn(p.track, p.s), b = placeOn(p.track, p.s + 0.6), u = unit(a, b); p.x = a[0] + u[1] * p.side + p.dx; p.z = a[1] - u[0] * p.side + p.dz; const h = headingOf(a, b); p.heading = p.heading == null ? h : p.heading + turnBy(p.heading, h) * k; let y = town.ground(p.x, p.z, p.y ?? level(p.way, p.x, p.z)); if (p.y != null && y < p.y - 0.5) { const on = town.ground(a[0], a[1], p.y); if (on > y + 0.3) { y = on; p.x = a[0]; p.z = a[1]; } }   /* (not over the edge of a narrow bridge) */ p.y = p.y == null ? y : p.y + (y - p.y) * Math.max(0.3, k); }
   function walk(p, dt, me) {
-    let pace = p.pace; if ((p.rest -= dt) > 0) pace = 0; else if (random() < dt * 0.012) p.rest = 2 + random() * 6;
+    const out = roadway(p.x, p.z);          // on the roadway (a street without a pavement, the mouth of a side street): nobody stops there, for a rest, a red light or someone in the way
+    let pace = p.pace; if (out) p.rest = 0; else if ((p.rest -= dt) > 0) pace = 0; else if (random() < dt * 0.012) p.rest = 2 + random() * 6;
     // step aside for the one who plays, sooner when they come fast; and do not walk into someone's back
     let ax = 0, az = 0; if (me && !(Math.abs(me.y - p.y) > 2.5)) { const lead = Math.min(1, Math.abs(me.v) * 0.12), sin = Math.sin(me.heading), cos = Math.cos(me.heading), dx = p.x - me.x, dz = p.z - me.z, f = dx * sin + dz * cos, r = dx * cos - dz * sin, reach = me.long + 0.7 + Math.max(0, me.v) * lead;
       if (f > -me.long - 0.7 && f < reach && Math.abs(r) < me.half + 0.95) { const by = (r < 0 ? -1 : 1) * (me.half + 1.05 - Math.abs(r)); ax = cos * by; az = -sin * by; if (f > 0) pace = Math.min(pace, Math.abs(me.v) > 2.5 ? 0 : 0.5); p.rest = Math.min(p.rest, 0); } }
     const want = [ax ? p.dx + ax : 0, az ? p.dz + az : 0], fast = ax || az ? Math.min(1, dt * (3 + Math.abs(me?.v || 0))) : Math.min(1, dt * 0.8), nx = p.dx + (want[0] - p.dx) * fast, nz = p.dz + (want[1] - p.dz) * fast;
-    if (hyp(nx, nz) < 2.2 && town.walkable(p.x + nx - p.dx, p.z + nz - p.dz, p.y)) { p.dx = nx; p.dz = nz; }
+    if (hyp(nx, nz) < 2.2 && town.walkable(p.x + nx - p.dx, p.z + nz - p.dz, p.y) && (out || !roadway(p.x + nx - p.dx, p.z + nz - p.dz))) { p.dx = nx; p.dz = nz; }          // (nor steps off the pavement to let someone by)
     for (const o of people) if (o !== p) { const dx = o.x - p.x, dz = o.z - p.z; if (hyp(dx, dz) < 1.1 && dx * Math.sin(p.heading) + dz * Math.cos(p.heading) > 0.2 && Math.cos(o.heading - p.heading) > 0.5) pace = Math.min(pace, o.v * 0.9); }
+    if (out) pace = Math.max(pace, p.pace * 0.7);
     p.v += (pace - p.v) * Math.min(1, dt * 5); p.s += p.v * dt;
     if (p.s > p.track.length - 0.7) { const from = p.track.pts, next = p.whole && p.way.next; if (!(next && setWay(p, next, from))) { p.way = p.way.back || p.way; p.track = track(from.slice().reverse()); p.s = 0.7; p.side = -p.side; p.whole = false; } }
     putPerson(p, Math.min(1, dt * 7));
