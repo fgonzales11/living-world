@@ -6,6 +6,7 @@ import { Grid, fillPolygon, strokeLine, walkPolyline, polylineLength, pointInPol
 import { distanceSteps, refine, stillWater, pierCells, pierLevels, keepDry, splitShore } from './waterline.js';
 import { findRaised, metres, raise } from './elevated.js';
 import { shareClimb } from './climb.js';
+import { underDecks } from './underdeck.js';
 import { findFlights, planFlights } from './flights.js';
 import { footing } from './footing.js';
 import { gradeTracks } from './trackbed.js';
@@ -542,6 +543,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
         const points = p.sm.map((q, k) => [q[0], q[1], ys[k]]).filter((q, k, all) => k === 0 || k === all.length - 1 || k % 3 === 0 || Math.abs(ys[k + 1] - 2 * ys[k] + ys[k - 1]) > 0.02 || Math.abs((q[0] - all[k - 1][0]) * (all[k + 1][1] - q[1]) - (q[1] - all[k - 1][1]) * (all[k + 1][0] - q[0])) > 0.1), width = Math.max(2, p.road.width);   /* a point every 3 m, and wherever the slope changes */
         bridges.push({ points, width, kind: p.road.kind, road: p.roadIndex, deck: true, join: joined, level }); strokeDeck(points, width, bridges.length); } } }
   // Around the railway (under viaducts too): the zone where no trees or poles are placed
+  yield* underDecks(bridges, [heights, land === heights ? null : land], { n, step, half }, i => held[i], i => grid.at(vx(i % n), vx(Math.floor(i / n))) === C.BUILDING);
   const railZone = new Grid(size, cell, Uint8Array);
   for (const r of scene.roads) if (r.kind === 'rail') strokeLine(railZone, r.points, r.tram ? 3.4 : 6.6, 1);
   for (const v of scene.viaducts || []) strokeLine(railZone, v.points, 8.4, 1);

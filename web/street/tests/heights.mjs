@@ -53,4 +53,10 @@ for (const terrain of [null, land(() => 5)]) { // one road over another: clear o
   const { surface } = town({ terrain: land((x, z) => 60 + Math.max(-20, Math.min(20, z * 0.4))), roads: [road([[0, -40], [0, 40]], 'path'), road([[-140, 100], [140, 100]], 'path')] });
   assert.ok(surface.flights.length > 0 && surface.flights.every(f => f.points.every(p => Math.abs(p[0]) < 3 && Math.abs(p[1]) < 60)), 'steps on the steep path only');
 }
-console.log('Heights: flyover, ways up, four levels, steps, hillside, footing, shore and beyond passed');
+{ // a hill in the way of a bridge: the earth stays below the deck in all of its outline, and meets it at both ends
+  const { surface } = town({ terrain: land((x, z) => 12 + 6 * Math.exp(-((x - 40) ** 2 + (z - 6) ** 2) / 500) - 5 * Math.exp(-(x * x) / 700)), roads: [road([[-140, 0], [-50, 0]], 'motorway'), road([[-50, 0], [60, 0]], 'motorway', { brunnel: 'bridge', layer: 1 }), road([[60, 0], [140, 0]], 'motorway'), road([[0, -140], [0, 140]], 'secondary')] });
+  const b = surface.bridges[0]; assert.ok(b, 'there is a bridge'); let cut = 0;
+  for (let x = Math.ceil(b.points[0][0]); x <= b.points.at(-1)[0]; x++) for (let z = -b.width / 2; z <= b.width / 2; z += 0.5) { const id = surface.deck.at(x, z); if (!id) continue; const over = surface.heightAt(x, z) - surface.deckHeight(id, x, z); assert.ok(over < 0.05, `earth above the deck at ${x},${z}: ${over.toFixed(2)}`); if (over > -1.3) cut++; }
+  assert.ok(cut > 40, 'the hill comes up to the deck'); for (const [x, z, y] of [b.points[0], b.points.at(-1)]) assert.ok(Math.abs(surface.heightAt(x, z) - y) < 0.1, 'the bank meets the end of the deck');
+}
+console.log('Heights: flyover, ways up, four levels, steps, hill under a bridge, hillside, footing, shore and beyond passed');
