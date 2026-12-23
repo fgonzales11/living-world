@@ -86,7 +86,7 @@ g.HAKONIWA_START = {
     async fetchRaw(ask: Ask) {
       const name = ask.name || (start.at && Math.abs(ask.lat - start.at.lat) < 1e-6 && Math.abs(ask.lon - start.at.lon) < 1e-6 ? start.name : '');
       placeName(name || `${ask.lat.toFixed(4)}, ${ask.lon.toFixed(4)}`); say('Reading the map');
-      try { const raw = await town({ ...ask, name, log: say }); say('Building the streets'); return raw; } catch (e) { fail(e); throw e; }
+      try { const raw = await town({ ...ask, name, log: say, near: touch }); say('Building the streets'); return raw; } catch (e) { fail(e); throw e; }
     },
     async geocode(q: string) {
       const near = start.at ?? { lat: 0, lon: 0 }, hits = await search(q, near, () => false, AbortSignal.timeout(12000));
@@ -110,7 +110,7 @@ function where() {
 async function bring(mine: Ahead, name: string, size: number, f: ReturnType<typeof makeFrame>, center: [number, number]) {
   const began = performance.now();
   try {
-    const lat = toLat(f, -mine.at[1]), lon = toLon(f, mine.at[0]), raw = await town({ lat, lon, size, name }), to = makeFrame(lat, lon, 1);
+    const lat = toLat(f, -mine.at[1]), lon = toLon(f, mine.at[0]), raw = await town({ lat, lon, size, name, near: touch }), to = makeFrame(lat, lon, 1);
     if (ahead !== mine) return;
     mine.shift = [toX(to, center[1]), -toN(to, center[0])];
     // what stands along the streets is counted from the middle of the first square, so that it does not move when one crosses into this one

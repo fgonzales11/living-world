@@ -215,10 +215,10 @@ export function scannedSurface(material, wall, roadMask, cladding = 0) {
             // Opposing lips of the same recessed joint catch different light.
             vec2 lip=(1.-smoothstep(gap,gap*2.6+px,edge))*(1.-joint*.86);
             bevel=(fract(cell)-.5)*lip*.52*visible*weight;
-            float tone=wallHash(floor(cell)+floor(vTint.rg*61.))-.5;
+            float tone=wallHash(floor(cell)+floor(vTint.rg*61.+.5))-.5;
             // Adjacent replacement tiles share a batch colour. Keep repairs
             // aligned to the grout, tapering with the same filter as seams.
-            vec2 repairCell=floor((floor(cell)+floor(vTint.rg*43.))/vec2(5.,3.));
+            vec2 repairCell=floor((floor(cell)+floor(vTint.rg*43.+.5))/vec2(5.,3.));
             float replacement=wallHash(repairCell+floor(dot(vWallP,wn)*.5+.08));
             float repair=tiles*step(.946,replacement)*visible*weight;
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.44,.415,.37),repair*.14);

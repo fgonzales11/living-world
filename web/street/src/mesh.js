@@ -4,6 +4,7 @@ import { finish, flatNormals } from './steps.js';
 // Helpers for building meshes grouped by material.
 // One Mesh per building would be slow to draw, so faces that share a material are collected into one geometry.
 import * as THREE from 'three';
+import { farFade } from './style/far-fade.js';
 
 // A typed array that grows as it is written to (see ColourBatch below for why). It doubles while it is small; past that it is kept in pieces, because
 // copying what is there into a larger one took longer than a frame each time. `a` and `n` are the piece being written.
@@ -20,6 +21,12 @@ class Grow {
   write(out, at = 0) { for (const p of this.full) { out.set(p, at); at += p.length; } out.set(this.a.subarray(0, this.n), at); return out; }
   done() { return this.write(new this.Type(this.size)); }
 }
+
+// Parts of a building are boxes put together by eye, and many share a face: a sill and the pillar it runs into, a kerb and its footing. Where the two colours differ, which of
+// them is seen would change from one frame to the next. So every box stands a hair further out than the ones made just before it, a twenty-fifth of a millimetre to nearly
+// one: too little to see, and enough for the depth buffer (style/depth.js) to have one answer.
+let turn = 0;
+export const hair = () => 0.00004 * (1 + (turn = (turn + 7) % 23));
 
 export class Batch {
   constructor() { this.parts = new Map(); }
@@ -58,6 +65,7 @@ export class Batch {
   }
   // Oriented box. Centre (x,y,z), half-length hx along (dx,dz), half-height hy, half-depth hz
   box(key, x, y, z, dx, dz, hx, hy, hz, { bottom = false, uvScale = null } = {}) {
+    if (key !== 'fine') { const h = hair(); hx += h; hy += h; hz += h; }
     const px = -dz, pz = dx;
     const corner = (sx, sy, sz) => [x + dx * hx * sx + px * hz * sz, y + hy * sy, z + dz * hx * sx + pz * hz * sz];
     const face = (a, b, c, d, w, h) => this.quad(key, a, b, c, d, uvScale ? [0, 0, w / uvScale, h / uvScale] : [0, 1, 1, 0]);
@@ -160,7 +168,7 @@ export class FineBatch {
   box(key, x, y, z, dx, dz, hx, hy, hz, options) {
     const [s0, s1] = [hx, hy, hz].sort((p, q) => q - p);
     if (!key.startsWith('c|') || !((s1 <= 0.125 && s0 <= 1.5) || s0 <= 0.25)) return this.main.box(key, x, y, z, dx, dz, hx, hy, hz, options);
-    this.target(key, x, z).box('fine', x, y, z, dx, dz, hx, hy, hz, options);
+    const h = hair(); this.target(key, x, z).box('fine', x, y, z, dx, dz, hx + h, hy + h, hz + h, options);
   }
   prism(key, x, y0, y1, z, radius, sides, topRadius) {
     if (!key.startsWith('c|') || radius > 0.3 || y1 - y0 > 1.4) return this.main.prism(key, x, y0, y1, z, radius, sides, topRadius);
@@ -168,7 +176,7 @@ export class FineBatch {
   }
   meshes() { return finish(this.meshSteps()); }
   *meshSteps() {
-    const material = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide, vertexColors: true }), out = [];
+    const material = farFade(new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide, vertexColors: true }), this.range), out = [];
     for (const b of this.cells.values()) { for (const m of yield* b.meshSteps(() => material)) { m.name = 'Fine detail'; m.castShadow = false; m.userData.cull = { x: b.centre[0], z: b.centre[1], range: this.range + this.cell * 0.71 }; out.push(m); } yield 'fine cell'; }
     return out;
   }

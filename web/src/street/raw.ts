@@ -17,8 +17,9 @@ import { makeFrame, lonToTx, latToTy, txToLon, tyToLat, toX, toN } from '../stre
 import { terrain } from './terrain.ts';
 import { regionOf, type Region } from './region.ts';
 import { hungAbout } from './cables.ts';
+import { buildingsAround } from './around.ts';
 
-export interface Ask { lat: number; lon: number; size?: number; name?: string; log?: (s: string) => void }
+export interface Ask { lat: number; lon: number; size?: number; name?: string; log?: (s: string) => void; /** a phone or a tablet: no more tiles than the square itself needs */ near?: boolean }
 type Props = Record<string, any>;
 type Read = (theme: string, z: number, x: number, y: number) => Promise<Uint8Array | null>;
 
@@ -113,11 +114,12 @@ export function oneway(access: unknown): number {
 }
 
 // ---------------------------------------------------------------- the town
-export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {} }: Ask, read: Read = direct) {
+export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {}, near = false }: Ask, read: Read = direct) {
   const f = makeFrame(lat, lon, 1), half = size / 2, X = (lo: number) => toX(f, lo), Z = (la: number) => -toN(f, la);
   const raw = { buildings: [] as any[], roads: [] as any[], rails: [] as any[], water: [] as any[], waterways: [] as any[], areas: [] as any[], pois: [] as any[], trees: [] as any[] };
   const osm = { ways: [] as any[], nodes: [] as any[], towers: [] as any[], powerLines: [] as any[], businesses: [] as any[], buildingDetails: [] as any[], sites: [] as any[], source: 'Overture Maps (OpenStreetMap)', licence: 'ODbL', fetched: new Date().toISOString().slice(0, 10) };
   const fringe = fringeCollector(half), countries: Record<string, number> = {}, seen = new Set<string>();
+  const about = buildingsAround(half, near ? 260 : 620, near ? 1100 : 5200);
   // a polygon cut at a tile's edge comes in pieces that share its id: they are cut to their own tiles and joined again
   const joined = new Map<string, { q: Props; kind: string; parts: Pt[][][] }>();
 
@@ -167,7 +169,9 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
 
   const themes: Record<string, { z: number; layers: string[]; need: boolean; take: (t: Tile, layers: ReturnType<typeof decodeTile>, x: number, y: number, z: number) => void | Promise<void> }> = {
     buildings: { z: 14, need: true, layers: ['building', 'building_part'], take(t, L, tx, ty, z) {
-      const a = t.at([0, 0], 1), b = t.at([1, 1], 1), outside = L.building ? fringe.tile(a[0], a[1], Math.min(b[0] - a[0], b[1] - a[1])) : null;
+      const a = t.at([0, 0], 1), b = t.at([1, 1], 1), outside = L.building ? fringe.tile(a[0], a[1], Math.min(b[0] - a[0], b[1] - a[1])) : null, off = t.box[0] >= t.box[2] || t.box[1] >= t.box[3]; about.tile(a[0], a[1], b[0], b[1]);
+      for (const l of [L.building, L.building_part]) for (const ft of l?.features ?? []) if (ft.type === 3 && !ft.props.is_underground) for (const g of ft.geom as [number, number][][][]) about.take(g.map((r) => r.map((p) => t.at(p, l.extent))), ft.props, l === L.building_part);
+      if (off) return;                                                                                                   // (a tile beside the square: only for what stands round about)
       for (const ft of L.building?.features ?? []) {
         if (ft.type !== 3 || ft.props.is_underground) continue;
         for (const g of ft.geom as [number, number][][][]) { const rings = g.map((r) => r.map((p) => t.at(p, L.building.extent))); if (outside && !clipPolygonRect(rings, ...t.box)) outside(rings, num(ft.props.height) ?? (num(ft.props.num_floors) ?? 0) * 3.2); }
@@ -245,6 +249,12 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
   const [ground, hung] = await Promise.all([
     terrain(f, size).catch(() => null),
     read === direct ? hungAbout(lat, lon, size).catch((e) => { console.warn('[street] bridges', e); return null; }) : null,
+    // the buildings round about, where they lie in other tiles than the square's own: the town can do without them
+    near ? null : (async () => {
+      const at = (r: number) => [lonToTx(lon - r / f.mLon, 14), lonToTx(lon + r / f.mLon, 14), latToTy(lat + r / f.mLat, 14), latToTy(lat - r / f.mLat, 14)].map(Math.floor), [x0, x1, y0, y1] = at(about.far), own = at(half), jobs: Promise<void>[] = [];
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) if (x < own[0] || x > own[1] || y < own[2] || y > own[3]) jobs.push(read('buildings', 14, x, y).then((b) => { if (b) void themes.buildings.take(tile(14, x, y), decodeTile(b, themes.buildings.layers), x, y, 14); }).catch((e) => console.warn('[street] round about', e)));
+      await Promise.race([Promise.all(jobs), new Promise((ok) => setTimeout(ok, 4000))]);
+    })(),
     ...Object.entries(themes).map(async ([theme, d]) => {
       const reach = half, la0 = lat - reach / f.mLat, la1 = lat + reach / f.mLat, lo0 = lon - reach / f.mLon, lo1 = lon + reach / f.mLon, jobs: Promise<void>[] = [];
       for (let x = Math.floor(lonToTx(lo0, d.z)); x <= Math.floor(lonToTx(lo1, d.z)); x++) for (let y = Math.floor(latToTy(la1, d.z)); y <= Math.floor(latToTy(la0, d.z)); y++)
@@ -281,10 +291,10 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
   const boxed = raw.buildings.map((b) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of b.rings[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } return { b, x0, x1, z0, z1 }; });
   raw.trees = raw.trees.filter(([x, z]) => !boxed.some((q) => x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && pointInPolygon(x, z, q.b.rings)));
 
-  const edge = fringe.finish(), country = Object.entries(countries).sort((a, b) => b[1] - a[1])[0]?.[0] ?? (await countryAt(lat, lon, read).catch(() => null)), region: Region = regionOf(country);
+  const edge = fringe.finish(), nearby = about.finish(), country = Object.entries(countries).sort((a, b) => b[1] - a[1])[0]?.[0] ?? (await countryAt(lat, lon, read).catch(() => null)), region: Region = regionOf(country);
   if (!raw.buildings.length && !raw.roads.length && !raw.water.length && !raw.areas.length && !raw.rails.length) return null;
   const credits = [{ text: 'Overture Maps Foundation · © OpenStreetMap contributors', link: 'https://www.openstreetmap.org/copyright' }]; if (ground) credits.push({ text: ground.source, link: ground.link });
-  const town = { format: 'hakoniwa-raw-v1', name: name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`, center: [lat, lon], size, credits, ...raw, ...(edge ? { fringe: edge } : {}), ...(hung ? { hung: hung.mesh } : {}), terrain: ground, osm, country, region };
+  const town = { format: 'hakoniwa-raw-v1', name: name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`, center: [lat, lon], size, credits, ...raw, ...(edge ? { fringe: edge } : {}), ...(nearby ? { around: { buildings: nearby } } : {}), ...(hung ? { hung: hung.mesh } : {}), terrain: ground, osm, country, region };
   Object.defineProperty(town, 'osmReady', { enumerable: false, value: Promise.resolve(osm) });   // nothing is still to come, as it is from the Overpass API
   return town;
 }
