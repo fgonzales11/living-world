@@ -57,5 +57,5 @@ export function makeWalker({ colors = {}, pack = true, dress = null } = {}) {
     for (const { shoulder, elbow, s } of arms) { to(shoulder.rotation, 'x', pose.shoulder - s * steer * 0.22); shoulder.rotation.z = s * (0.1 + pose.arms * seat); to(elbow.rotation, 'x', pose.elbow + s * steer * 0.2); }
     if (seat) { to(chest.rotation, 'x', pose.chest); to(chest.rotation, 'y', 0); to(head.rotation, 'x', pose.head); }
   }
-  update(0, 0); return { group, update };
+  update(0, 0); return { group, update, joints: { hips, chest, head, legs, arms } };
 }
