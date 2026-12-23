@@ -67,4 +67,4 @@ meshes thinned and joined by material; textures made 1024 px WebP; meshopt compr
 Not shipped: openx-assets (bounverif, MPL-2.0 AND CC-BY-4.0). `tools/convert-openx.py` turns one of its .blend files into a file of the fleet when they are there;
 add its authors here from its .xoma then. MPL-2.0 is not among the licences the brief allows without asking, and most of its models are named for real makes.
 
-Rebuild with `/home/user/bpyenv/bin/python web/street/tools/make-vehicles.py [kind ...]`; look at them alone with `node web/street/tools/vehicle-shot.mjs out.png '[{"kind":"sedan"}]'`, path traced with `python web/street/tools/render-vehicle.py sedan.glb out.png`.
+Rebuild with `python web/street/tools/make-vehicles.py [kind ...]` (Blender as a Python module: `pip install bpy`, and Pillow); look at them alone with `node web/street/tools/vehicle-shot.mjs out.png '[{"kind":"sedan"}]'`, path traced with `python web/street/tools/render-vehicle.py sedan.glb out.png`.

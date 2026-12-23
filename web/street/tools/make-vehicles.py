@@ -1,4 +1,4 @@
-# Models the street's vehicles in Blender's Python API and writes them as GLB: /home/user/bpyenv/bin/python web/street/tools/make-vehicles.py [kind ...]
+# Models the street's vehicles in Blender's Python API and writes them as GLB: python web/street/tools/make-vehicles.py [kind ...]  (needs Blender as a Python module: pip install bpy; and Pillow)
 # All of it is this project's own work: generic, brandless shapes. A body is a cage of cross-sections (front to rear) under a subdivision surface with
 # creased edges; wheel arches are cut out of it; lamps, grille, shut lines, seals and trim are laid on the surface by ray casting; the cabin has a floor,
 # seats, a dashboard and a steering wheel behind the glass. Three levels of detail per vehicle, parts split by material (see vehicles.js).
@@ -264,8 +264,8 @@ def stations2(S):
     full.append(out[-1]); return full
 
 def ring2(S, z, cab):
-    w = S['wf'](z); bot = S['botf'](z); belt = S['beltf'](z); top = S['topf'](z); fl = S['flare'] * sum(math.exp(-((z - a) / 0.4) ** 2) for a in S['axles']); k = w / S['w']
-    low = [(0, bot + 0.02), (w * 0.7, bot + 0.02), (w * 0.9, bot), (w * 0.955 + fl * 0.3, bot + 0.09), (w * 0.992 + fl, bot + (belt - bot) * 0.38), (w + fl, bot + (belt - bot) * 0.72), (w * 0.985 + fl * 0.6, belt - 0.035), (w * 0.935, belt)]
+    w = S['wf'](z); bot = S['botf'](z); belt = S['beltf'](z); top = S['topf'](z); fl = S['flare'] * sum(math.exp(-((z - a) / 0.34) ** 2) for a in S['axles']); k = w / S['w']
+    low = [(0, bot + 0.02), (w * 0.7, bot + 0.02), (w * 0.9, bot), (w * 0.95 + fl * 0.3, bot + 0.1), (w * 0.968 + fl, bot + (belt - bot) * 0.3), (w + fl, bot + (belt - bot) * 0.62), (w * 0.988 + fl * 0.7, belt - 0.085), (w * 0.925, belt)]   # sill, the line above it, the widest, the shoulder, the belt
     if cab: r = S['rail'] * k; up = [(r, top - S.get('d8', 0.085)), (r - 0.055, top - 0.03), (r * 0.5, top - 0.006), (0, top)]
     else: up = [(w * 0.86, belt + 0.002), (w * 0.76, belt + (top - belt) * 0.45), (w * 0.42, belt + (top - belt) * 0.9), (0, top)]
     return low + up
@@ -293,10 +293,10 @@ def cage2(S, level):
             if st[ki][3] and min(band(pi), band(pj)) >= 7: e[cl] = st[ki][3]
         elif pi == pj:
             r = pi if pi <= 11 else 22 - pi; zm = (st[ki][0] + st[kj][0]) / 2; fade = max(0.0, 1 - (abs(zm) / (h * 0.86)) ** 4)
-            if r == 6: e[cl] = S.get('shoulder', 0.55) * fade
+            if r == 6: e[cl] = S.get('shoulder', 0.88) * fade
             if r == 7: e[cl] = 0.45 * fade
             if r == 2: e[cl] = 0.6 * fade
-            if r == 4: e[cl] = S.get('lowline', 0.25) * fade
+            if r == 4: e[cl] = S.get('lowline', 0.7) * fade
             if r in (8, 9) and st[ki][1] and st[kj][1]: e[cl] = 0.35
     bm.to_mesh(me); bm.free()
     for _ in range(9): me.materials.append(bpy.data.materials.new('m'))
@@ -325,7 +325,7 @@ class Cutter:
         self.M += [mat] * (len(self.F) - len(self.M)); return True
     def quad(self, v, corners, depth, mat, nu=6, nv=3, skew=0.0):
         c = np.array(corners, float); return self.slab(v, [[tuple((c[0] * (1 - i / nu) + c[1] * i / nu) * (1 - j / nv) + (c[3] * (1 - i / nu) + c[2] * i / nu) * j / nv) for j in range(nv + 1)] for i in range(nu + 1)], depth, mat, skew)
-    def groove(self, v, line, width=0.006, depth=0.012, mat=7, step=0.07):
+    def groove(self, v, line, width=0.012, depth=0.016, mat=7, step=0.07):
         pts = np.array(line, float); fine = []
         for a, b in zip(pts[:-1], pts[1:]):
             k = max(1, int(np.linalg.norm(b - a) / step)); fine += [a + (b - a) * i / k for i in range(k)]
@@ -380,6 +380,7 @@ def details2(S, lod, surf, cut, out):
             for line in S.get('shut', []): cut.groove(v, line)
         for line in S.get('toplines', []): cut.groove('top', line)
         for line in r.get('lines', []): cut.groove('rear', line)
+        for v, corners, depth, mat in S.get('cuts', []): cut.quad(v, corners, depth, mat, 6, 8)   # such as the bed of a pickup
         return
     lamp = lambda v, c, mat, col, a=1.0, o=off, n=(8, 3), sk=0.35: (lambda p: (p.update(a=a) or p) if p is not None else None)(surf.patch(v, c, mat, col, n[0] if fine else 2, n[1] if fine else 1, o, sk))
     for s in (1, -1):
@@ -421,7 +422,7 @@ def details2(S, lod, surf, cut, out):
                 for a in np.linspace(-0.25, math.pi + 0.25, 30):
                     hit = surf.view(v, z + (Ra + 0.03) * math.cos(a), S['R'] + 0.01 + (Ra + 0.03) * math.sin(a))
                     if hit is None or abs(hit[0][0]) < w * 0.6: continue
-                    x = hit[0][0]; lipw = S.get('lip', 0.03); rows.append([(x + s * dx, S['R'] + 0.01 + (Ra + dr) * math.sin(a), z + (Ra + dr) * math.cos(a)) for dr, dx in ((lipw + 0.012, -0.004), (lipw, 0.009), (0.008, 0.011), (-0.002, 0.004), (-0.004, -0.03))])
+                    x = hit[0][0]; lipw = S.get('lip', 0.03); rows.append([(x + s * dx, S['R'] + 0.01 + (Ra + dr) * math.sin(a), z + (Ra + dr) * math.cos(a)) for dr, dx in ((lipw + 0.014, -0.004), (lipw, 0.02), (0.008, 0.024), (-0.002, 0.008), (-0.004, -0.03))])
                 if len(rows) > 3:
                     p = grid(rows, 'trim' if S.get('clad') else 'paint', (0.05, 0.05, 0.055) if S.get('clad') else WHITE, angle=50)
                     if np.mean(p['N'][:, 0]) * s < 0: p['N'] = -p['N']; p['T'] = p['T'][:, ::-1]
@@ -652,8 +653,8 @@ def car(L, W, H, wb, R, tw, clear, nose, cowl, header, rear, tail, deck=None, ho
 def car2(L, W, H, wb, R, tw, fo, ny, hc, cowl, header, rear, deck, ty, cl=0.17, peak=None, hatch=False, **more):
     """A car of the second manner from its main measures. ny: height of the bonnet's leading edge; hc: of its rear edge, at the foot of the screen (cowl); header, rear: z of the
     head of the windscreen and of the rear screen; deck: z of the rear screen's foot; ty: height of the tail's upper edge; cl: ground clearance."""
-    w = W / 2; h = L / 2; fa = h - fo; ra = fa - wb; S = dict(v2=True, L=L, W=W, H=H, w=w, R=R, tw=tw, axles=[round(fa, 3), round(ra, 3)], cowl=cowl, header=header, rearz=rear, deck=deck, gap=0.055, flare=0.022, clear=cl)
-    S.update(more); end = (0, 0.03, 0.085, 0.17, 0.3); ft = (-0.075, -0.036, -0.012, 0, 0.022); fb = (0.015, 0.02, 0.025, 0.03, 0.035); bb = (0.11, 0.075, 0.048, 0.028, 0.012); dk = more.get('deckh', ty + 0.07)
+    w = W / 2; h = L / 2; fa = h - fo; ra = fa - wb; S = dict(v2=True, L=L, W=W, H=H, w=w, R=R, tw=tw, axles=[round(fa, 3), round(ra, 3)], cowl=cowl, header=header, rearz=rear, deck=deck, gap=0.04, flare=0.04, clear=cl)
+    S.update(more); end = (0, 0.03, 0.085, 0.17, 0.3); ft = (-0.055, -0.025, -0.008, 0, 0.015); fb = (0.015, 0.02, 0.025, 0.03, 0.035); bb = (0.11, 0.075, 0.048, 0.028, 0.012); dk = more.get('deckh', ty + 0.07)
     top = [(h - d, ny + t) for d, t in zip(end, ft)] + ([(fa, ny + (hc - ny) * 0.8)] if fa < h - 0.45 and fa > cowl + 0.3 else []) + [(cowl, hc), (header, H - 0.045), (peak if peak is not None else (header + rear) / 2 - 0.1, H), (rear, H - 0.055), (deck, dk)] + [(-h + d, ty + t * 0.9) for d, t in zip(end[::-1], ft[::-1])]
     bcab = more.get('beltc', hc - 0.02); brear = more.get('beltr', bcab + 0.045)
     belt = [(h - d, ny + t - b) for d, t, b in zip(end, ft, fb)] + ([(fa, ny + (hc - ny) * 0.8 - 0.035)] if fa < h - 0.45 and fa > cowl + 0.3 else []) + [(cowl, bcab), (rear, brear), (deck, min(brear + 0.01, dk - 0.02))] + [(-h + d, ty + t * 0.9 - b) for d, t, b in zip(end[::-1], ft[::-1], fb[::-1])]
@@ -710,6 +711,7 @@ def bus_extra(S, lod, surf):
         for s in (1, -1): add(box((0.3, 0.13, S['L'] * 0.55), (s * (w - 0.45), S['H'] + 0.02, -0.5), 'trim', (0.75, 0.76, 0.78), (0, 0, 0), 0.03 if lod == 0 else 0))
         add(box((1.5, 0.2, 2.2), (0, S['H'] + 0.05, -h + 2.2), 'trim', (0.7, 0.71, 0.73), (0, 0, 0), 0.05 if lod == 0 else 0))                               # the air conditioning on the roof
         iw = w - 0.12
+        for sx in (-0.55, 0.55): add(box((0.16, 0.03, S['L'] - 2.4), (sx, S['H'] - 0.2, -0.3), 'lampF', (0.42, 0.4, 0.34)))                       # the lights along the ceiling, on when the head lamps are
         if lod == 0:                                                       # rows of seats and the rails to hold on to
             for z in np.arange(S['cabin'][1] + 0.9, S['cabin'][0] - 1.6, 0.82):
                 for sx in (-iw + 0.5, iw - 0.5): add(box((0.86, 0.1, 0.42), (sx, 0.82, z), 'trim', (0.12, 0.2, 0.32), (0, 0, 0), 0.03, 1)); add(box((0.86, 0.5, 0.07), (sx, 1.12, z - 0.2), 'trim', (0.12, 0.2, 0.32), (-0.1, 0, 0), 0.03, 1))
@@ -718,14 +720,14 @@ def bus_extra(S, lod, surf):
 
 def designs():
     D = {}
-    D['sedan'] = car2(4.72, 1.83, 1.45, 2.78, 0.335, 0.225, 0.92, 0.8, 0.985, 0.98, 0.22, -0.98, -1.66, 1.01, pillars=[-0.32], bright=True, plate='LW 2041', options=dict(sign=taxi_sign))
-    D['hatch'] = car2(4.08, 1.77, 1.48, 2.58, 0.32, 0.205, 0.82, 0.81, 1.0, 1.02, 0.32, -1.36, -1.74, 1.02, cl=0.16, pillars=[-0.2], hatch=True, deckh=1.06, plate='KT 705', tipr=0.84, doorend=-1.0)
-    D['suv'] = car2(4.62, 1.88, 1.68, 2.72, 0.375, 0.24, 0.88, 0.93, 1.13, 1.0, 0.3, -1.62, -2.0, 1.2, cl=0.21, pillars=[-0.22, -1.16], hatch=True, deckh=1.2, seaty=0.62, gap=0.07, flare=0.03, clad=True, lip=0.05, plate='RN 3186', tipr=0.86, tumble=0.36, doorend=-1.02)
+    D['sedan'] = car2(4.7, 1.83, 1.45, 2.76, 0.34, 0.225, 0.88, 0.84, 1.0, 1.06, 0.28, -0.98, -1.66, 1.01, pillars=[-0.32], bright=True, plate='LW 2041', options=dict(sign=taxi_sign))
+    D['hatch'] = car2(4.08, 1.77, 1.48, 2.58, 0.325, 0.205, 0.8, 0.86, 1.02, 1.02, 0.32, -1.36, -1.74, 1.02, cl=0.16, pillars=[-0.2], hatch=True, deckh=1.06, plate='KT 705', tipr=0.84, doorend=-1.0)
+    D['suv'] = car2(4.62, 1.88, 1.68, 2.72, 0.385, 0.24, 0.86, 0.99, 1.15, 1.0, 0.3, -1.62, -2.0, 1.2, cl=0.21, pillars=[-0.22, -1.16], hatch=True, deckh=1.2, seaty=0.62, gap=0.05, flare=0.03, clad=True, lip=0.05, plate='RN 3186', tipr=0.86, tumble=0.36, doorend=-1.02)
     D['van'] = car2(5.2, 1.98, 2.0, 3.2, 0.35, 0.225, 0.98, 0.98, 1.16, 1.98, 1.3, -2.26, -2.4, 1.2, cl=0.19, pillars=[0.42], solid=[(0.3, -2.2)], hatch=True, deckh=1.22, lampy=1.2, beltc=1.16, beltr=1.18, seaty=0.74, back=False, doors=2, cabend=0.5, steel=True, tumble=0.14, d8=0.12,
                     plate='DL 5520', tipf=0.86, tipr=0.92, rc=0.4, barrel=0.01, gloss=False, peak=-0.5, cowlcr=0.7)
-    p = car(5.3, 1.92, 1.8, 3.25, 0.39, 0.25, 0.24, 0.92, 1.25, 0.6, -0.72, 1.12, deck=-0.98, belt=1.14, hood=1.1, seaty=0.66, gap=0.08, fo=0.92, back=False, doors=2, cabend=-0.62, extra=bed, strips=[[(-2.6, 0.34), (2.6, 0.34)]])
-    k = next(i for i, s in enumerate(p['stations']) if s[0] == -0.98); p['stations'][k] = st(-0.98, 0.96, 0.24, 1.15, 1.16, 0, crall=0.8, seg='open'); p['stations'][k + 1:] = [st(-2.5, 0.96, 0.26, 1.15, 1.16, 0, crall=0.8), st(-2.62, 0.93, 0.3, 1.12, 1.13, 0, crall=0.5), st(-2.65, 0.8, 0.42, 0.9, 0.92, crall=0.3)]
-    p['bed'] = (-1.05, -2.45); p['rear'] = dict(lamp=(0.72, 0.92, 0.72, 1.08), plate=0.62, dark=(0.9, 0.34, 0.5)); p['fin'] = 0.0; p['toplines'] = p['toplines'][:1]; p['shut'] += [[(-1.0, 0.36), (-1.0, 1.12)]]; D['pickup'] = p
+    p = car2(5.3, 1.92, 1.8, 3.25, 0.395, 0.25, 0.92, 1.06, 1.24, 1.2, 0.62, -0.56, -0.78, 1.16, cl=0.25, pillars=[-0.1], hatch=True, deckh=1.17, beltc=1.16, beltr=1.16, seaty=0.66, back=False, doors=2, cabend=-0.45, gap=0.06, flare=0.05, lip=0.05,
+             clad=True, tumble=0.3, tipr=0.93, rc=0.3, barrel=0.01, plate='HB 6614', doorend=-0.6)
+    p['cuts'] = [('top', [(-0.83, -0.95), (0.83, -0.95), (0.83, -2.5), (-0.83, -2.5)], 0.46, 2)]; p['fin'] = 0.0; p['shut'].append([(-0.86, 0.4), (-0.86, 1.14)]); D['pickup'] = p
     # the bus: a long box with a deep screen, low floor, doors on the kerb side
     w = 1.26; Lb = 10.6; h = Lb / 2; zs = [h - 1.3 - 1.45 * k for k in range(6)]
     s = [st(h, w * 0.86, 0.5, 0.9, 0.95, crall=0.3), st(h - 0.06, w * 0.97, 0.33, 1.02, 1.06, cr=0.8, seg='ws'), st(h - 0.26, w, 0.3, 1.05, 3.0, 1, cr=0.6, seg='cab')]
