@@ -19,7 +19,7 @@ void main() {
   gl_FragColor = vec4(fresh > 0.5 ? want : was + off * (1.0 - exp(-seconds * 2.6 * smoothstep(0.06, 0.3, abs(off)))), seen, 0.0, 1.0);
 }`;
 /** How far the exposure may go, by the look of the town, and the mean brightness about which it stays as it is (a street in the sun: 0.15 to 0.19; one in the shade: 0.05 to 0.08): [least, most, key]. */
-export const EYE = { sunny: [0.85, 2.2, 0.155], rain: [0.9, 1.7, 0.11], snow: [0.85, 1.5, 0.2], night: [0.92, 1.15, 0.045] };
+export const EYE = { sunny: [0.85, 2.2, 0.17], rain: [0.9, 1.7, 0.11], snow: [0.85, 1.5, 0.2], night: [0.92, 1.15, 0.045] };
 export function createEye(pass, target, draw, depth) {
   const o = { type: T.FloatType, magFilter: T.NearestFilter, minFilter: T.NearestFilter }, field = target(W, H, o); let points = [target(1, 1, o), target(1, 1, o)], fresh = true;
   const measure = pass(MEASURE, { tColor: { value: null }, tDepth: { value: null } }, depth), settle = pass(SETTLE, { tNow: { value: field.texture }, tWas: { value: null }, seconds: { value: 0 }, fresh: { value: 1 }, key: { value: 0.155 }, least: { value: 1 }, most: { value: 1 } });
