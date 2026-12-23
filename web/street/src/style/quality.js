@@ -32,3 +32,23 @@ export function setVegetation(metres) {
 }
 /** The level to go to after a few seconds at this many frames a second: one step down when it is slow, never up again by itself. */
 export function nextLevel(level, fps) { const i = LEVELS.indexOf(level); return i > 0 && fps < (i === 1 ? 24 : 30) ? LEVELS[i - 1] : level; }
+/**
+ * How fast the picture comes, judged from the milliseconds between one frame and the next. The middle one counts, not the average: a single stop of half a second (a town being built, a browser
+ * that holds the page back for a moment) says nothing about how finely one can draw. add() answers with the frames a second once a verdict is due, and 0 until then: after a span in which
+ * something had just changed, and after two slow spans in a row, or one that is very slow. A page that takes seconds for each frame is judged as well.
+ */
+export function createPace(span = 3000, slow = 30, crawling = 12) {
+  let gaps = [], time = 0, before = false, skip = true;
+  return {
+    reset() { gaps = []; time = 0; before = false; skip = true; },
+    add(ms) {
+      if (!(ms > 0) || ms > 20000) return 0;
+      gaps.push(ms); time += ms;
+      if (time < span || gaps.length < 3) return 0;
+      const fps = 1000 / gaps.sort((a, b) => a - b)[gaps.length >> 1], again = before;
+      gaps = []; time = 0; before = fps < slow;
+      if (skip) { skip = before = false; return 0; }
+      return before && !again && fps >= crawling ? 0 : fps;
+    },
+  };
+}

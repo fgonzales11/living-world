@@ -369,7 +369,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
           #include <opaque_fragment>`);
     };
   }
-  shrubKinds(bySpecies, spec, preset, scene.origin);
+  shrubKinds(bySpecies, spec, preset, scene.origin, surface);
   const lod = treeLod(); group.userData.lod = lod; group.userData.spec = spec; lod.absent = name => plantGrown(group, lod, name, spec.species[name], [], scene);                        // how far each is drawn, and as what (style/foliage.js)
   const plain = new Map([material, barkMaterial, cardMaterial].map(m => { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; lod.fade(m); return [m, c]; })); { const shade = group.getObjectByName('Contact shadows (plants)'); if (shade) lod.fade(shade.material, 'whole'); }   // (pots keep materials that do not thin out: they have no far picture)
   for (const [species, items] of Object.entries(bySpecies)) if (items.length) { yield 'species';
@@ -967,7 +967,7 @@ export function buildShore(scene, preset, surface) {
   // Tall weeds on vacant ground. An empty lot in a town is not a smooth sheet of sand: knee-high to waist-high grasses stand in clumps on it,
   // thickest along its edges and in its corners where nobody walks, with the middle left bare. (Placed by a fixed pattern, not by the random
   // stream, so nothing else in the town moves.)
-  { const weeds = [], hsh = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); }, half2 = scene.size / 2, step = 2;
+  if (!preset.natural) { const weeds = [], hsh = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); }, half2 = scene.size / 2, step = 2;
     const lot = (x, z) => surface.classAt(x, z) === C.LOT && !surface.hardAt?.(x,z) && !surface.parkAt?.(x,z) && !surface.forecourtAt?.(x,z) && !surface.cycleAt?.(x,z) && !surface.wet.at(x, z) && !surface.deck.at(x, z) && !surface.underViaduct(x, z);
     for (let j = 0, z = -half2 + 1; z < half2 - 1; z += step, j++) for (let i = 0, x = -half2 + 1; x < half2 - 1; x += step, i++) {
       const px = x + (hsh(i, j, 1) - 0.5) * step, pz = z + (hsh(i, j, 2) - 0.5) * step; if (!lot(px, pz)||surface.stationSquare?.maintained(px,pz)) continue;
@@ -1847,6 +1847,8 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
       { geometry: box(0.4, 0.5, 0.004), color: '#e3e3df', matrix: M(1.3, 1.2, cz + 0.016) });
     put('Rubbish points', mergeColored(parts), rubbish); for (const p of rubbish) solids.as('rubbish_point').circle(p.x, p.z, 0.8, 0.7); }
   for (const p of [...speedSigns, ...crossSigns, ...hydrants]) solids.as('sign').circle(p.x, p.z, 0.08);
+  group.userData.noParking = [...busStops.map(p => ({ x: p.x, z: p.z, r: 12 })), ...hydrants.map(p => ({ x: p.x, z: p.z, r: 3 })),                   // where no car is left at the kerb (kerb-parking.js): bus stops, hydrants, the ways into car parks
+    ...(surface.parkings || []).flatMap(q => { const out = []; for (let u = -q.along / 2; u <= q.along / 2 + 0.01; u += 2) out.push({ x: q.x0 + q.dx * u, z: q.z0 + q.dz * u, r: 2.5 }); return out; })];
   // Everything that stands on the ground gets a soft dark patch under it
   // Parks. A park on the map is only an outline of grass; what makes it a park is what stands in it: benches round the edge looking in, and in the
   // bigger ones a swing, a slide and a sandpit. Each piece is put only where the ground is the park's own grass and nothing else stands.

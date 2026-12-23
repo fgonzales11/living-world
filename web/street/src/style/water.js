@@ -226,7 +226,7 @@ export function* dressWater(mesh, { scene, preset, surface, reflection, surf, ri
 /** The land beyond the square gives way where the map has water there (the far sea is drawn under it, level, and shows through): the shore is the mapped line. */
 export function cutBeyond(material, water) {
   const u = water?.userData.reflection; if (!u?.uFar || !u.uFarB.value.y) return false;
-  material.onBeforeCompile = shader => { shader.uniforms.uFar = u.uFar; shader.uniforms.uFarB = u.uFarB;
+  const before = material.onBeforeCompile; material.onBeforeCompile = (shader, renderer) => { before?.call(material, shader, renderer); shader.uniforms.uFar = u.uFar; shader.uniforms.uFarB = u.uFarB;
     shader.vertexShader = 'varying vec2 vFarXZ;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vFarXZ = (modelMatrix * vec4(position, 1.0)).xz;');
     shader.fragmentShader = 'uniform sampler2D uFar; uniform vec3 uFarB; varying vec2 vFarXZ;\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  { float o = max(abs(vFarXZ.x), abs(vFarXZ.y)); if (o > uFarB.x && o < uFarB.y && texture2D(uFar, vFarXZ / uFarB.z + 0.5).r > 0.45) discard; }'); };
   material.customProgramCacheKey = () => 'land-beyond-cut'; material.needsUpdate = true; return true;

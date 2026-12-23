@@ -84,3 +84,28 @@ describe('people', () => {
     const none = { ...town(), graph: buildRoadGraph([], 500), roads: [] }; t.enter(none); run(t, 5, me()); expect(t.cars.length + t.people.length).toBe(0); expect(track([[0, 0], [3, 4]]).length).toBe(5);
   });
 });
+
+// @ts-expect-error plain JavaScript
+import { placesIn } from '../web/street/src/people.js';
+describe('people and the roadway', () => {
+  /** The class of the ground of the made-up town (surface.js): street 16 or lane 15 on a carriageway, pavement 12 beside it, a plaza 4, lots 0. */
+  const kind = (x: number, z: number) => { let best = 0; for (const r of roads) { const [a, b] = r.points, dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz))), d = Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t);
+    if (d < r.width / 2) return r.kind === 'lane' ? 15 : 16; if (d < r.width / 2 + r.sidewalk) best = 12; } return best || (Math.abs(x - 120) < 25 && Math.abs(z - 120) < 25 ? 4 : 0); };
+  const road = (x: number, z: number) => kind(x, z) >= 14;
+  it('nobody stands, and no walker stops, on a roadway in five minutes: streets with pavements, a lane without, a plaza', () => {
+    const t = makeTraffic({ ...TRAFFIC, people: 60, peopleNear: 0, peopleFar: 240, peopleGone: 400 }, dice(11)), where = town('right', { kind }), who = me(44, 40, { v: 0 }); t.enter(where, null, plan(where));
+    const places = placesIn(where, t.walks); expect(places.length).toBeGreaterThan(100); for (const p of places) expect(road(p.x, p.z), `${p.kind} at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`).toBe(false);
+    const slow = new Map<any, number>(); let on = 0, deep = 0, seen = 0, worst = 0;
+    run(t, 300, who, () => { for (const p of t.people) { seen++; if (!road(p.x, p.z)) { slow.delete(p); continue; } on++;
+      if (![[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [1.06, 1.06], [-1.06, 1.06], [1.06, -1.06], [-1.06, -1.06]].some(([a, b]) => !road(p.x + a, p.z + b))) deep++;
+      const s = p.v < 0.2 ? (slow.get(p) || 0) + 1 / 30 : 0; slow.set(p, s); worst = Math.max(worst, s); } });
+    expect(t.people.length).toBeGreaterThan(30); expect(seen).toBeGreaterThan(100000);
+    expect(worst).toBeLessThan(1);          // (someone new has no speed yet for a moment)
+    expect(deep).toBe(0);                   // on a roadway only along its edge, where there is no pavement
+    // and after walking on into the next square (the same streets, one block on): the same holds from the first moment
+    const before = t.people.length; t.enter(where, [80, 0], plan(where)); who.x -= 80; expect(t.people.length).toBeGreaterThan(before * 0.4); slow.clear(); worst = 0; deep = 0;
+    run(t, 60, who, () => { for (const p of t.people) { if (!road(p.x, p.z)) { slow.delete(p); continue; } if (![[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [1.06, 1.06], [-1.06, 1.06], [1.06, -1.06], [-1.06, -1.06]].some(([a, b]) => !road(p.x + a, p.z + b))) deep++;
+      const s = p.v < 0.2 ? (slow.get(p) || 0) + 1 / 30 : 0; slow.set(p, s); worst = Math.max(worst, s); } });
+    expect(worst).toBeLessThan(1); expect(deep).toBe(0);
+  }, 60000);
+});

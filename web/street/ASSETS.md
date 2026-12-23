@@ -65,7 +65,7 @@ drawn four times, brake calipers and their number plates left out and plates of 
 their materials sorted into ours (paint that takes any colour, glass, bright metal, dark trim, lamps), meshopt compression. These files stay under MPL-2.0;
 their source form is the `.blend` files of the repository named above, and our changes are the two scripts here. No make is named and no badge is on them.
 
-bus.glb: this project's own work, modelled by `tools/make-vehicles.py` in Blender's Python API (no operator's name; the sign shows plain lights). The same tool
+bus.glb: this project's own work, modelled by `tools/make-vehicles.py` in Blender's Python API (a low-floor city bus of no make and no operator; its display shows the number 42 in dots; the people in it are those of `models/people`, see above). The same tool
 still holds our own sedan, hatchback, SUV, van and pickup, which are no longer shipped. The plates' letters are drawn with Liberation Sans (SIL OFL 1.1) as a
 picture inside each file. Licence: that of this project. The motorcycle (`src/bike.js`) is built in code, likewise our own design.
 

@@ -1,4 +1,4 @@
-import { quality, setLevel, setVegetation, nextLevel } from './style/quality.js';
+import { quality, setLevel, setVegetation, nextLevel, createPace } from './style/quality.js';
 import { namedMotion } from './style/avatar-motion.js';
 // Walk, run and jump inside the town. The render loop, camera, character GLB loading, recording and GLB export are here too.
 import { SEATS } from './walker.js';
@@ -48,7 +48,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   // 'high-performance': on a laptop with two graphics chips (most Windows laptops with a GeForce or Radeon) the browser otherwise gives a page the
   // weak one built into the processor. This was written and tuned on one fast Mac; nothing in it is Mac-only, but it never asked for the fast chip.
   const renderer = new THREE.WebGLRenderer({ antialias: !lite, preserveDrawingBuffer: true, powerPreference: 'high-performance', reversedDepthBuffer: true });   // (depth: style/depth.js)
-  const sharpness = () => Math.min(window.devicePixelRatio, lite ? Math.min(1.5, quality.pixels) : quality.pixels);
+  const sharpness = () => Math.min(window.devicePixelRatio, lite ? 1.5 : quality.pixels);   // (a phone's own screen has three pixels to one; it starts at the lowest level for its memory's sake, not its speed)
   setLevel(lite ? 'low' : 'ultra', { lite });
   let reflections = true, lightOn = lite, qualityLock = false;                              // lightOn: the lowest level (style/quality.js); qualityLock: the highest, and it stays (setAuto)
   renderer.setPixelRatio(sharpness());
@@ -236,7 +236,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       world.sun.intensity *= key / (world.sun.userData.scale ?? 1); world.sun.userData.scale = key;
       world.hemi.userData.bounce = L.bounce || null; world.hemi.userData.skyMix = L.skyMix || null; { const h = world.hemi; h.userData.baseSky ??= h.color.clone(); h.color.copy(h.userData.baseSky); if (L.skyMix) h.color.lerp(new THREE.Color(L.skyMix[0]), L.skyMix[1]); }   // (the light in the shade: a pale sky, not a blue one)
       if (L.bounce) world.hemi.groundColor.set(L.bounce);
-      pipeline.setWeather(world.look, finishMode);
+      pipeline.setWeather(world.look, finishMode, world.sunDirection);
     } else { scene3.environment = null; world.hemi.intensity /= (world.hemi.userData.scale ?? 1); world.hemi.userData.scale = 1; world.sun.intensity /= (world.sun.userData.scale ?? 1); world.sun.userData.scale = 1; world.hemi.userData.bounce = null; world.hemi.userData.skyMix = null; if (world.hemi.userData.baseSky) world.hemi.color.copy(world.hemi.userData.baseSky); }
   }
   let backdropOn = null;                                              // The backdrop is off by default (the page's checkbox turns it on). While null, the preset decides
@@ -250,7 +250,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     wetView.u = lastGlass.uniforms = null;
     if (!next.ground?.wetReflection) pavementTarget.dispose();
     if (!next.water?.userData.reflection) mirror.target.dispose();
-    auto.frames = 0; auto.time = 0; auto.skip = true;   // a new town is measured afresh
+    auto.pace.reset();   // a new town is measured afresh
     world = next; if (backdropOn != null) world.setBackdrop?.(backdropOn); world.setQuality?.();
     lighten(renderer.getContext(), world.city, world.environment);   // the big shapes are kept by the graphics card alone from here on
     if (code) { if (!world.signed) world.environment.add(buildCodeSigns(world.lots || [], world.scene.buildings)); grain = streetGrain(world.scene.roads); }
@@ -898,21 +898,12 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     // capture and recording. The player can still lock full quality explicitly.
     if (world && filmClock == null && auto.on && !recording && !auto.done &&
         !globalThis.hakoniwaNoAutoLight && !chores.length && document.visibilityState === 'visible') {
-      const elapsed = now - auto.last;
+      const fps = auto.last ? auto.pace.add(now - auto.last) : 0;
       auto.last = now;
-      if (elapsed > 0 && elapsed <= 1000) {
-        auto.frames++;
-        auto.time += elapsed / 1000;
-      }
-      if (auto.time >= 3) {
-        const fps = auto.frames / auto.time;
-        auto.frames = 0; auto.time = 0;
-        if (auto.skip) auto.skip = false;
-        else {
-          const next = nextLevel(quality.level, fps);
-          if (next !== quality.level) { auto.skip = true; api.setQuality(next); onQuality(next, Math.round(fps)); }
-          else if (quality.level === 'low' && fps < 20) { auto.done = true; setFinish('plain'); onQuality('plain', Math.round(fps)); }
-        }
+      if (fps) {
+        const next = nextLevel(quality.level, fps);
+        if (next !== quality.level) { api.setQuality(next); onQuality(next, Math.round(fps)); }
+        else if (quality.level === 'low' && fps < 20) { auto.done = true; setFinish('plain'); onQuality('plain', Math.round(fps)); }
       }
     } else auto.last = now;
     if (recording && now - recording.last >= 32) {
@@ -933,7 +924,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   let filmClock = null;
   function stepFrame(ms = 1000 / 30) { if (filmClock == null) { renderer.setAnimationLoop(null); filmClock = previous; } filmClock += ms; frame(filmClock); }
 
-  const auto = { on: true, done: false, frames: 0, time: 0, last: 0, skip: true };
+  const auto = { on: true, done: false, last: 0, pace: createPace() };
   // goTo(x, z): put the character down at a place in the town (east x, south z, as the bottom bar shows them). up: start from that height, so that one lands
   // on a deck or a platform there instead of on the ground beneath it.
   function goTo(x, z, up = null) { if (!world || !Number.isFinite(x) || !Number.isFinite(z)) return false; const half = world.scene.size / 2 - 1; x = Math.max(-half, Math.min(half, x)); z = Math.max(-half, Math.min(half, z));
@@ -950,12 +941,12 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     ride: { get on() { return riding; }, get kind() { return kind; }, kinds: Object.keys(RIDES), get speed() { return ride.v; }, /** no faster than this under power, for a stretch that is not built yet */ set limit(v) { slowTo = v; }, get bike() { return mount?.group || null; }, toggle: toggleRide, choose: chooseRide, set onRide(f) { onRide = f; } },
     /** The people and cars about: share is how much of the usual number there is, 0 for none. */
     people: { stats: peopleStats, get folk() { return life.folk; }, get player() { return walker; }, get drawing() { return { ...renderer.info.memory, ...renderer.info.render }; } },
-    life: { get cars() { return life.sim.cars; }, get fleet() { return life.fleet; }, get people() { return life.sim.people; }, get lanes() { return life.sim.lanes; }, get walks() { return life.sim.walks; }, get share() { return life.sim.share; }, set share(v) { life.sim.share = v; }, group: life.group, animals: life.animals },
+    life: { get cars() { return life.sim.cars; }, get fleet() { return life.fleet; }, get kerb() { return life.kerb; }, get people() { return life.sim.people; }, get lanes() { return life.sim.lanes; }, get walks() { return life.sim.walks; }, get share() { return life.sim.share; }, set share(v) { life.sim.share = v; }, group: life.group, animals: life.animals },
     /** Where the thumb is on the stick, and a button held: 'Space' jumps, or stops the motorcycle. */
     setStick(x, y) { stick.x = x; stick.y = y; },
     press(code, down) { if (!down) return void keys.delete(code); if (code === 'Space') jumpRequested = true; keys.add(code); },
     /** Draws at one of LEVELS (style/quality.js) from the next frame on. Nothing is built again. */
-    setQuality(level) { setLevel(level); lightOn = quality.level === 'low'; qualityLock = !auto.on && quality.level === 'ultra'; Object.assign(auto, { frames: 0, time: 0, skip: true, last: performance.now() });
+    setQuality(level) { setLevel(level); lightOn = quality.level === 'low'; qualityLock = !auto.on && quality.level === 'ultra'; auto.pace.reset(); auto.last = 0;
       mirror.on = quality.mirror && reflections; renderer.setPixelRatio(sharpness()); applyFinish(); resize(); world?.setQuality?.(); life.setQuality?.(); },
     /** Whether it steps down a level by itself when frames come slowly. */
     setAuto(on) { auto.on = !!on; auto.done = false; api.setQuality(quality.level); },

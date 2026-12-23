@@ -47,7 +47,7 @@ export function createAnimals({ sim, lite = false, warm = null }) {
     const y = ground(d.x, d.z, d.y); d.y += (y - d.y) * min(1, dt * 14); const reach = d.kind === 'shepherd' ? 0.3 : 0.2, fore = ground(d.x + sin(d.h) * reach, d.z + cos(d.h) * reach, d.y), aft = ground(d.x - sin(d.h) * reach, d.z - cos(d.h) * reach, d.y);
     // when its owner stands it sniffs about, or sits down and waits; whoever comes near is looked at, and wagged at
     if (d.still > 0.9 && !d.mood) d.mood = random() < 0.55 ? 1 : random() < 0.7 ? 2 : 3; const mx = me.x - d.x, mz = me.z - d.z, near = hypot(mx, mz) < 5 && abs(me.y - d.y) < 2, a = away(d.h, atan2(mx, mz)), st = d.state; d.pitch = (d.pitch || 0) + (max(-0.45, min(0.45, -atan2(fore - aft, reach * 2))) - (d.pitch || 0)) * min(1, dt * 9);
-    Object.assign(st, { x: d.x, y: d.y, z: d.z, h: d.h, v: d.v, turn: -rate * 0.5, pitch: d.pitch, ground: d.feet ??= (x, z) => ground(x, z, d.y), sit: d.v < 0.06 && d.mood === 1, sniff: d.v < 0.06 && d.mood === 2 || (going && frac(clock * 0.021 + d.lead) < 0.06 && d.v < 1.3), wag: near ? 1 : going ? 0.25 : 0.1, look: near && abs(a) < 1.9 ? max(-1, min(1, a)) : 0, pant: d.kind === 'shepherd' && d.lead > 0.4 });
+    Object.assign(st, { x: d.x, y: d.y, z: d.z, h: d.h, v: d.v, turn: -rate * 0.5, pitch: d.pitch, ground: d.feet ??= (x, z) => ground(x, z, d.y), sit: d.v < 0.06 && d.mood === 1 && !ROADWAY.has(world.surface.classAt(d.x, d.z)), sniff: d.v < 0.06 && d.mood === 2 || (going && frac(clock * 0.021 + d.lead) < 0.06 && d.v < 1.3), wag: near ? 1 : going ? 0.25 : 0.1, look: near && abs(a) < 1.9 ? max(-1, min(1, a)) : 0, pant: d.kind === 'shepherd' && d.lead > 0.4 });
     d.body.update(dt, st);
   }
 
