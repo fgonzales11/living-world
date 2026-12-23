@@ -5,10 +5,12 @@ export const depthGLSL = renderer => renderer.capabilities.reversedDepthBuffer ?
 bool isSky(float d) { return d < 0.00001; }
 float clipDepth(float d) { return d; }
 float metresAway(float d, float n, float f) { return n * f / (n + d * (f - n)); }
+bool nearer(float a, float b) { return a > b; }
 ` : /* glsl */`
 bool isSky(float d) { return d >= 0.99999; }
 float clipDepth(float d) { return d * 2.0 - 1.0; }
 float metresAway(float d, float n, float f) { return n * f / (f - d * (f - n)); }
+bool nearer(float a, float b) { return a < b; }
 `;
 /** three.js turns a camera round when it first draws with it, one frame late for a camera whose matrix is set by hand. This does it beforehand. */
 export function turnDepth(renderer, ...cameras) { if (renderer.capabilities.reversedDepthBuffer) for (const c of cameras) if (!c.reversedDepth) { c._reversedDepth = true; c.updateProjectionMatrix(); } }

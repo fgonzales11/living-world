@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { quality } from './quality.js';
 import { LAND_GLSL } from './land.js';
 import { lifeTime, leafMark } from '../life.js';
-import { rng } from '../geo.js';
+import { rng, pacer } from '../geo.js';
 
 export const TILE = 2;
 /** Blades to a tile of the finest set, and what share of them the plainer sets hold; by level, how many of them are drawn at all. */
@@ -69,8 +69,8 @@ const BLADE = `
         bladeAt = vec3(xz.x, y - 0.006, xz.y) + vec3(bend.x, 0.0, bend.y) * tall * t * t + vec3(0.0, tall * t * (1.0 - drop * t), 0.0) + S * side * wide;
         vec3 N = cross(S, T); N *= sign(N.y + 0.0001); objectNormal = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.46) + S * side * 0.35);
         // its colour is the ground's at its foot, a little its own; the root stands in the shade of its neighbours
-        vec3 tone = lawnColour(w, g, land.a) * (0.95 + 0.7 * r1.y) * mix(1.0, 0.8, uLandAt.w) * rootShade(land.a); float straw = max(step(0.955 - 0.1 * wild, r2.y), stalk) * (1.0 - uLandAt.w);
-        tone = mix(tone, uDry * vec3(1.5, 1.42, 1.25), straw * 0.7); tone *= mix(vec3(1.0), vec3(1.16, 1.09, 0.82), t * 0.6);
+        vec3 tone = lawnColour(w, g, land.a, land.b) * (0.95 + 0.7 * r1.y) * mix(1.0, 0.8, uLandAt.w) * rootShade(land.a); float straw = max(step(0.955 - 0.1 * wild, r2.y), stalk) * (1.0 - uLandAt.w);
+        tone = mix(tone, uDry * vec3(1.2, 1.14, 1.0), straw * 0.62); tone *= mix(vec3(1.0), vec3(1.16, 1.09, 0.82), t * 0.6);
         float shade = mix(mix(0.3, 0.22, wild), 1.66 + 0.12 * gust * wild, smoothstep(0.0, 0.95, t)); shade = mix(shade, 0.78, smoothstep(0.35, 0.9, away / uLandEye.w) * 0.85);
         vBlade = vec4(underSky(tone * shade, xz), t * (0.4 + 0.6 * up)); if (uLuxOn > 0.5) vLux = TEX(uLux, xz / uLandAt.x + 0.5).rgb * (0.35 + 0.65 * t); } } }
 `;
@@ -120,9 +120,9 @@ function heightPicture({ n, heights }) {
 
 /** The tiles of a square that have something on them, and how high they lie. A generator. (Exported for the test.) */
 export function* tileMap(field, surface) {
-  const { n, size, half, data, origin } = field, k = n / size, i0 = Math.floor((origin[0] - half) / TILE), j0 = Math.floor((origin[1] - half) / TILE), m = Math.ceil(size / TILE) + 1, on = new Uint8Array(m * m), y = new Float32Array(m * m);
-  for (let r = 0; r < n; r++) { const j = Math.floor(((r + 0.5) / k - half + origin[1]) / TILE) - j0; for (let c = 0; c < n; c++) { const p = (r * n + c) * 4; if (data[p] > 40 || data[p + 3] > 30) { const t = j * m + Math.floor(((c + 0.5) / k - half + origin[0]) / TILE) - i0; on[t] |= data[p] > 40 ? 3 : 2; } } if (r % 48 === 0) yield 'grass tiles'; }
-  for (let j = 0; j < m; j++) { if (j % 32 === 0) yield 'grass tiles'; for (let i = 0; i < m; i++) if (on[j * m + i]) y[j * m + i] = surface.heightAt((i0 + i + 0.5) * TILE - origin[0], (j0 + j + 0.5) * TILE - origin[1]); }
+  const { n, size, half, data, origin } = field, k = n / size, i0 = Math.floor((origin[0] - half) / TILE), j0 = Math.floor((origin[1] - half) / TILE), m = Math.ceil(size / TILE) + 1, on = new Uint8Array(m * m), y = new Float32Array(m * m), late = pacer(); yield 'grass tiles';
+  for (let r = 0; r < n; r++) { const j = Math.floor(((r + 0.5) / k - half + origin[1]) / TILE) - j0; for (let c = 0; c < n; c++) { const p = (r * n + c) * 4; if (data[p] > 40 || data[p + 3] > 30) { const t = j * m + Math.floor(((c + 0.5) / k - half + origin[0]) / TILE) - i0; on[t] |= data[p] > 40 ? 3 : 2; } } if (r % 8 === 0 && late()) yield 'grass tiles'; }
+  for (let j = 0; j < m; j++) { if (late()) yield 'grass tiles'; for (let i = 0; i < m; i++) if (on[j * m + i]) y[j * m + i] = surface.heightAt((i0 + i + 0.5) * TILE - origin[0], (j0 + j + 0.5) * TILE - origin[1]); }
   return { i0, j0, m, on, y };
 }
 

@@ -6,6 +6,9 @@ import { Grid, fillPolygon, strokeLine, walkPolyline, polylineLength, pointInPol
 import { distanceSteps, refine, stillWater, pierCells, pierLevels, keepDry, splitShore } from './waterline.js';
 import { findRaised, metres, raise } from './elevated.js';
 import { shareClimb } from './climb.js';
+import { underDecks } from './underdeck.js';
+import { ledges } from './ledges.js';
+import { stepsFrom } from './stair-treads.js';
 import { findFlights, planFlights } from './flights.js';
 import { footing } from './footing.js';
 import { gradeTracks } from './trackbed.js';
@@ -25,10 +28,10 @@ const walkTable = policy => v => v !== C.WATER && v !== C.BUILDING && (policy ==
 // very point where their middles cross: a few metres on, at the edge of the wider one, there was a step of up to two metres. Here the paving round every
 // meeting is relaxed together, fully in the middle and less and less outwards, so that the streets run into each other in one curve; the ground beside
 // takes the same change over the next few metres.
-export function* easeJunctions(heights, n, step, half, paved, joins) {
+export function* easeJunctions(heights, n, step, half, paved, joins, reach = 14) {
   if (!joins.length) return;
   const zone = new Float32Array(n * n), cells = [];
-  for (const [x, z, wide] of joins) { const full = wide + 5, R = full + 14, c0 = Math.max(1, Math.ceil((x - R + half) / step)), c1 = Math.min(n - 2, Math.floor((x + R + half) / step)), r0 = Math.max(1, Math.ceil((z - R + half) / step)), r1 = Math.min(n - 2, Math.floor((z + R + half) / step));
+  for (const [x, z, wide] of joins) { const full = wide + 5, R = full + reach, c0 = Math.max(1, Math.ceil((x - R + half) / step)), c1 = Math.min(n - 2, Math.floor((x + R + half) / step)), r0 = Math.max(1, Math.ceil((z - R + half) / step)), r1 = Math.min(n - 2, Math.floor((z + R + half) / step));
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const i = r * n + c; if (!paved[i]) continue; const d = Math.hypot(c * step - half - x, r * step - half - z); if (d >= R) continue;
       const t = d <= full ? 1 : 1 - (d - full) / (R - full), w = t * t * (3 - 2 * t); if (!zone[i]) cells.push(i); if (w > zone[i]) zone[i] = w; } }
   const before = new Float32Array(cells.length); cells.forEach((i, k) => { before[k] = heights[i]; });
@@ -271,6 +274,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
     for (let i = 0; i < orig.length; i++) if (sumW[i] > 0) orig[i] += (sumH[i] / sumW[i] - orig[i]) * maxW[i];
     for (let i = 0; i < n * n; i++) if (maxW[i] > 0.98) held[i] = 1;
     yield 'surface levelled'; yield* easeJunctions(orig, n, step, half, paved, joins);
+    for (let round = 0; round < 2; round++) yield* easeJunctions(orig, n, step, half, paved, (yield* ledges(scene.roads, at0, half)).map(q => [...q, -2]), 5);
     yield 'surface rim';
     // Level the plot under every building. A building is built on a levelled site, not on the raw hillside: on a slope its uphill side used to be buried
     // to the window sills. The ground under the footprint goes to one height (the middle height of its corners), and eases back to the hill over a few
@@ -342,7 +346,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
         // 2.8 m of the water lies under the wall's foot or in front of it, whichever cell the grid counted it in)
         for (let i = 0; i < n * n; i++) { if (dist[i] < 1 || dist[i] > 3 || hard[i] || src[i] < 0) continue; const wl = waterLevel[src[i]]; if (!(heights[i] - wl >= 1.5)) continue;
           const x = vx0(i % n), z = vx0(Math.floor(i / n)); for (let q = 0; q < 8; q++) if (wet.at(x + Math.cos(q * Math.PI / 4) * 2.8, z + Math.sin(q * Math.PI / 4) * 2.8) === 1) { heights[i] = wl - 0.7; break; } } } } }
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+  for (let r = 0; r < n; r++) { if (r % 64 === 63) yield 'surface shore'; for (let c = 0; c < n; c++) {
     const i = r * n + c;
     if (wetV[i]) continue;
     let top = -Infinity;                                                // keep the bank a little above the water
@@ -351,7 +355,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
       if (rr >= 0 && rr < n && cc >= 0 && cc < n && wetV[rr * n + cc]) top = Math.max(top, waterLevel[rr * n + cc]);
     }
     if (top > -Infinity) heights[i] = Math.max(heights[i], top + 0.18);
-  }
+  } }
   yield 'surface shore';
   // smooth the step at the bank (ground under roads and buildings, and a built-up shore, is not moved)
   const ring = new Uint8Array(n * n);                                   // 1: first row on land at the water's edge, 2: second row
@@ -384,7 +388,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
   const sheet = waterLevel.slice();
   for (let pass = 0; pass < 2; pass++) {
     const prev = sheet.slice();
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    for (let r = 0; r < n; r++) { if (r % 32 === 31) yield 'surface sheet'; for (let c = 0; c < n; c++) {
       const i = r * n + c;
       if (!Number.isNaN(prev[i])) continue;
       let sum = 0, count = 0;
@@ -393,7 +397,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
         if (rr >= 0 && rr < n && cc >= 0 && cc < n && !Number.isNaN(prev[rr * n + cc])) { sum += prev[rr * n + cc]; count++; }
       }
       if (count) sheet[i] = sum / count;
-    }
+    } }
   }
 
   const sample = (field, x, z) => {
@@ -444,6 +448,8 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
       for (let k = 0; k < 30 && s1 < last; k++) { s1 = Math.min(last, s1 + 1); if (k >= 1 && solid(s1)) break; }
       const pts = samples.filter(s => s[4] >= s0 && s[4] <= s1).filter((s, i, list) => i === 0 || i === list.length - 1 || i % 2 === 0);
       if (pts.length < 2) continue;
+      // (the samples lie a metre apart: the last bit of the way, up to the door or the quay that it leads to, belongs to the bridge as well; without it one dropped off its end)
+      const end = road.points.at(-1), tail = s1 >= last ? Math.hypot(end[0] - samples[last][0], end[1] - samples[last][1]) : 0; if (tail > 0.15) { const q = samples[last]; pts.push([end[0], end[1], q[2], q[3], q[4] + tail]); }
       // Each end matches the ground height there exactly (it joins the road with no step). Only where a road ends in the water is it kept above the water
       const waterAt = p => { const wl = sample(sheet, p[0], p[1]); return wet.at(p[0], p[1]) && !Number.isNaN(wl) ? wl : NaN; };
       // An end that lands on another bridge (a footbridge leaving a road bridge sideways) joins that bridge's deck, not the river bed below it
@@ -451,7 +457,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
         for (let i = 1; i < q.length; i++) { const [ax, az, ay] = q[i - 1], [bx, bz, by] = q[i], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz, t = l2 ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / l2)) : 0, d = Math.hypot(p[0] - ax - t * dx, p[1] - az - t * dz); if (d < best) { best = d; y = ay + (by - ay) * t; } }
         return y; };
       const endY = p => { const up = onBridge(p); if (!Number.isNaN(up)) return up; const wl = waterAt(p), h = heightAt(p[0], p[1]); return Number.isNaN(wl) ? h : Math.max(h, wl + 0.5); };
-      const a = pts[0], b = pts.at(-1), ya = endY(a), yb = endY(b), span = s1 - s0;
+      const a = pts[0], b = pts.at(-1), ya = endY(a), yb = endY(b), span = pts.at(-1)[4] - s0;
       // Leave clearance between the water and the underside. If there is not enough, lift the whole bridge into a gentle arch (short bridges are not bowed too much)
       const bow = t => Math.pow(Math.sin(Math.PI * t), 0.7);
       let arch = Math.min(0.7, span * 0.012);
@@ -542,6 +548,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
         const points = p.sm.map((q, k) => [q[0], q[1], ys[k]]).filter((q, k, all) => k === 0 || k === all.length - 1 || k % 3 === 0 || Math.abs(ys[k + 1] - 2 * ys[k] + ys[k - 1]) > 0.02 || Math.abs((q[0] - all[k - 1][0]) * (all[k + 1][1] - q[1]) - (q[1] - all[k - 1][1]) * (all[k + 1][0] - q[0])) > 0.1), width = Math.max(2, p.road.width);   /* a point every 3 m, and wherever the slope changes */
         bridges.push({ points, width, kind: p.road.kind, road: p.roadIndex, deck: true, join: joined, level }); strokeDeck(points, width, bridges.length); } } }
   // Around the railway (under viaducts too): the zone where no trees or poles are placed
+  yield* underDecks(bridges, [heights, land === heights ? null : land], { n, step, half }, i => held[i], i => grid.at(vx(i % n), vx(Math.floor(i / n))) === C.BUILDING);
   const railZone = new Grid(size, cell, Uint8Array);
   for (const r of scene.roads) if (r.kind === 'rail') strokeLine(railZone, r.points, r.tram ? 3.4 : 6.6, 1);
   for (const v of scene.viaducts || []) strokeLine(railZone, v.points, 8.4, 1);
@@ -561,16 +568,19 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
   };
   // The pavement of a bridge lies a kerb above its roadway (on the ground the two are flush, so where the bridge ends on the ground the pavement comes down to it)
   const onDeck = [0, 0], deckKerb = (b, k) => (k === 0 && !b.join?.[0] || k === b.points.length - 1 && !b.join?.[1] ? 0.045 : 0.14);
-  const kerbUnder = id => { const b = decks[id - 1], walk = b.road == null ? 0 : scene.roads[b.road].sidewalk || 0; if (!walk || onDeck[0] < b.width / 2 - walk) return 0; const k = Math.floor(onDeck[1]), t = onDeck[1] - k; return t ? deckKerb(b, k) * (1 - t) + deckKerb(b, k + 1) * t : deckKerb(b, k); };
+  // On the steps of a bridge one stands on the treads, half a step above the line that the deck is laid along
+  const onStairs = (b, at) => { const from = b.steep ??= stepsFrom(b); if (from === Infinity) return false; const k = Math.min(b.points.length - 2, Math.floor(at)), p = b.points[k], q = b.points[k + 1]; return Math.abs(q[2] - p[2]) > from * Math.hypot(q[0] - p[0], q[1] - p[1]); };
+  const kerbUnder = id => { const b = decks[id - 1], walk = b.road == null ? 0 : scene.roads[b.road].sidewalk || 0; if (!walk) return onStairs(b, onDeck[1]) ? 0.07 : 0; if (onDeck[0] < b.width / 2 - walk) return 0; const k = Math.floor(onDeck[1]), t = onDeck[1] - k; return t ? deckKerb(b, k) * (1 - t) + deckKerb(b, k + 1) * t : deckKerb(b, k); };
   // Height underfoot. On a bridge (or entering at the same height) it is the deck; passing underneath it is the ground.
   // The deck height that can be stood on in that cell (NaN if none). Not when passing underneath (far below the deck).
+  const CLIMB = 0.6;                                                    // no one steps up higher than this at once
   const deckFor = (i, x, z, y, h) => {
     let best = NaN, least = Infinity;
     const a = deck.data[i], b = deck2.data[i], more = deckMore.size ? deckMore.get(i) : null;
     for (const id of more ? [a, b, ...more] : a === b ? [a] : [a, b]) {
       if (!id) continue;
       const dy = deckHeight(id, x, z) + kerbUnder(id);
-      if (!(y == null || y >= dy - 1.6 || dy - h < 1.9)) continue;
+      if (!(y == null || y >= dy - CLIMB || (dy - h < 1.9 ? y > h + CLIMB : y >= dy - 1.6))) continue;                                  // (beside a stair or a way up one stands on the ground: only from its foot does one get onto it)
       const past = onDeck[1] === 0 || onDeck[1] === decks[id - 1].points.length - 1 ? 1.5 : 0, off = (y == null ? -dy : Math.abs(dy - y)) + past;       // (just past the end of one piece of a bridge the next one counts)
       if (off < least) { least = off; best = dy; }
     }
@@ -645,7 +655,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
     const i = grid.index(x, z), id = deck.data[i];
     if (block.data[i] && (y == null || y < heightAt(x, z) + 0.85)) return false;
     if ((solids.count || solids.movers.length) && solids.hit(x, z, y)) return false;
-    if ((id || deck2.data[i]) && !Number.isNaN(deckFor(i, x, z, y, heightAt(x, z)))) return true;
+    if (id || deck2.data[i]) { const h = heightAt(x, z); if (!Number.isNaN(deckFor(i, x, z, y, h))) return true; if ([id, deck2.data[i], ...(deckMore.get(i) || [])].some(k => k && deckHeight(k, x, z) - h < 1.9)) return false; }                                              // (the side of a stair: too high to step onto, too low to pass under)
     return maskFor(policy)[i] === 1;
   };
   // Is there room to move here? (most of the 0.7 m around is walkable and you can go 6 m in some direction)

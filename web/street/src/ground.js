@@ -22,9 +22,11 @@ import { shoreCut } from './quays.js';
 import { lifeTime } from './life.js';
 import { dressWater } from './style/water.js';
 import { lotRnd, mixHex, lotBlobs, urbanField } from './lot.js';
+import { treads, stepsFrom } from './stair-treads.js';
 import { groundPattern, toTexture, waterTexture, rippleNormal } from './textures.js';
 import { findJunctions } from './junctions.js';
 import { landField, LAND_COLOUR, LAND_HEAD, LAND_NORMAL, LAND_ROUGH } from './style/land.js';
+import { wildLand, inSquare } from './style/wild.js';
 const addAll = (group, list) => { if (list.length) group.add(...list); };   // adding an empty list of meshes is not an error
 
 function offsetLine(points, d) {
@@ -154,7 +156,7 @@ export function groundPainter(scene, preset, surface) {
     gardens.push({ ring, dx, dz, nx, nz, u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs), seed: Math.abs(Math.round(ring[0][0] * 7 + ring[0][1] * 13)) + gardens.length });
   }
   surface.gardens = gardens;
-  surface.parkings = parkings.concat(sites.bays);
+  surface.parkings = parkings.concat(sites.bays); surface.parkingRings = sites.parking.map(q => q.rings);
   surface.parkAt = (x, z) => sites.parkAt(x,z)||surface.classAt(x, z) === C.FARM || parkings.some(q => { const u = (x - q.cx) * q.dx + (z - q.cz) * q.dz, v = (x - q.cx) * q.nx + (z - q.cz) * q.nz; return Math.abs(u) < q.along / 2 + 0.6 && Math.abs(v) < q.deep / 2 + 0.6; });
   const order = kind => preset.roads[kind].order;
   const kinds = [...new Set(scene.roads.map(r => r.kind))].sort((a, b) => order(a) - order(b));
@@ -278,7 +280,8 @@ export function groundPainter(scene, preset, surface) {
     // Land the map says nothing about. One flat colour with a few weeds read as desert, and in the real towns people try first most of the ground is
     // this. It is now rough open ground: broad drifts of low weeds over earth, smaller thick patches, bare worn soil, and fine specks close by.
     // (lotWeeds() below answers "how weedy is it here" for the same drifts, so the blades that grow near the player stand on the green.)
-    { const weed = mixHex(G.weed || G.grass, '#5d6f38', 0.6), soil = G.soil || mixHex(G.lot, '#6f5f45', 0.5), soft = new Map(), blot = (cx, cz, rx, ry, turn, hex, alpha) => {      // (a town has a hundred thousand of these: one gradient for each colour, and no state saved and restored)
+    if (surface.wild) { ctx.globalAlpha = 0.86; surface.wild.lay(ctx, surface.wild.tint); ctx.globalAlpha = 1; yield 'paint 1'; }
+    else { const weed = mixHex(G.weed || G.grass, '#5d6f38', 0.6), soil = G.soil || mixHex(G.lot, '#6f5f45', 0.5), soft = new Map(), blot = (cx, cz, rx, ry, turn, hex, alpha) => {      // (a town has a hundred thousand of these: one gradient for each colour, and no state saved and restored)
         let g = soft.get(hex); if (!g) { const n = parseInt(hex.slice(1), 16), rgb = `${n >> 16},${(n >> 8) & 255},${n & 255}`; soft.set(hex, g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)); g.addColorStop(0, `rgba(${rgb},1)`); g.addColorStop(0.6, `rgba(${rgb},0.8)`); g.addColorStop(1, `rgba(${rgb},0)`); }
         const c = Math.cos(turn) * scale, q = Math.sin(turn) * scale; ctx.setTransform(c * rx, q * rx, -q * ry, c * ry, (cx - x0) * scale, (cz - z0) * scale); ctx.globalAlpha = alpha; ctx.fillStyle = g; ctx.fillRect(-1, -1, 2, 2); };
       const each = (cell, pad, fn) => { for (let j = Math.floor((z0 - pad) / cell); j <= Math.floor((z0 + span + pad) / cell); j++) for (let i = Math.floor((x0 - pad) / cell); i <= Math.floor((x0 + span + pad) / cell); i++) fn(i, j); };
@@ -327,7 +330,7 @@ export function groundPainter(scene, preset, surface) {
     for (const a of scene.areas) { const s = a.finish === 'gravel' ? ['lot', G.gravel || '#c9c3b2', 3] : areaStyle[a.kind]; if (s) fillRings(ctx, a.rings, pattern(ctx, ...s)); }   // (a court of raked gravel is paved ground with another face)
     // water's edge becomes a grassy bank (roads and the riverbed paint over it later)
     const bank = pattern(ctx, 'grass', G.grass, 5);
-    for (const w of scene.water) if (w.kind !== 'ocean') for (const ringPts of w.rings) stroke(ctx, [...ringPts, ringPts[0]], 13, bank);   // the sea meets sand or ground directly
+    for (const w of scene.water) if (w.kind !== 'ocean') for (const ringPts of w.rings) if (!surface.wild || !inSquare(surface, ringPts)) stroke(ctx, [...ringPts, ringPts[0]], 13, bank);   // the sea meets sand or ground directly
     for (const st of scene.streams) stroke(ctx, st.points, st.width + 7, bank);
     // revetment: a stone band along the water's edge
     const stone = pattern(ctx, 'paving', G.revetment || '#b3aea2', 1.3);
@@ -380,7 +383,7 @@ export function groundPainter(scene, preset, surface) {
     const paved = pattern(ctx, 'paving', G.sidewalk, 1.6);
     ctx.lineJoin = 'round';
     // (round a building the ground is kept: no drift of weeds runs up to the wall or shows through a forecourt)
-    { const bare = pattern(ctx, 'lot', G.lot, 6); for (const b of nearby) if (!b.style?.hide && !surface.courtBuildings?.has(b)) for (const ring of b.rings) stroke(ctx, [...ring, ring[0]], 9.5, bare); }
+    if (!surface.wild) { const bare = pattern(ctx, 'lot', G.lot, 6); for (const b of nearby) if (!b.style?.hide && !surface.courtBuildings?.has(b)) for (const ring of b.rings) stroke(ctx, [...ring, ring[0]], 9.5, bare); }
     // Lawns and beds are washes of colour that spread a little past the plot; forecourts of concrete, gravel and tiles are solid. The washes go
     // down first and the solid ones over them, so that a neighbour's lawn does not tint a tiled forecourt green (it did, in close-built streets).
     for (const pass of [0, 1]) for (const b of nearby) {
@@ -806,6 +809,7 @@ export function* groundSteps(scene, preset, surface, options = {}, paint=groundP
   } : null;
   group.wetReflection=reflection;
   const land = group.land = landField(scene, preset, surface);              // lawn, earth and sand as they are, and what the grass grows by (style/land.js)
+  if (land) surface.wild = yield* wildLand(scene, surface, land);           // and the land no map speaks of (style/wild.js)
   const { n, step, heights } = surface.terrain, half = scene.size / 2, G = preset.ground;
   tiles = tiles || Math.max(1, Math.min(4, Math.ceil(scene.size / 240)));
   // Classify roads independently of their paint, so cracks stop at kerbs.
@@ -958,7 +962,7 @@ export function* buildWater(scene, preset, surface) {
     fx[i] = slope ? x / slope * speed : 0; fz[i] = slope ? z / slope * speed : 0;
   }
   const flowAt = (x, z) => { const c = Math.max(0, Math.min(n - 1, Math.round((x + half) / step))), r = Math.max(0, Math.min(n - 1, Math.round((z + half) / step))), i = r * n + c; return [fx[i], fz[i], ok(i) && wetV[i] ? sheet[i] : NaN]; };
-  yield 'buildWater'; for (let r = 0; r < n - 1; r++) for (let c = 0; c < n - 1; c++) {
+  for (let r = 0; r < n - 1; r++) for (let c = 0; c < n - 1; c++) { if (c === 0 && r % 12 === 0) yield 'buildWater';   // (in short steps: the next square is built between this one's frames)
     const i = r * n + c, ids = [i, i + n, i + 1, i + 1, i + n, i + n + 1];
     if (!(wetV[i] || wetV[i + 1] || wetV[i + n] || wetV[i + n + 1])) continue;
     if (ids.some(k => Number.isNaN(sheet[k]))) continue;
@@ -967,20 +971,20 @@ export function* buildWater(scene, preset, surface) {
   if (!pos.length) return null;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 2));
-  g.computeVertexNormals();
-  const map = waterTexture(scene.water.some(w => w.kind === 'ocean') ? (preset.water.seaColor || '#4f8dab') : preset.water.color);   // the sea is bluer than a river, but not ink: seen from the air it is a soft grey-blue
-  const ripple = rippleNormal(); ripple.repeat.set(2.3, 2.3);
+  yield 'buildWater'; g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).map((v, k) => (k % 3 === 1 ? 1 : 0)), 3));   // (level: the waves' own normals are worked out as it is drawn, style/water.js)
+  const map = null;   // (its colour is style/water.js's)
+  yield 'buildWater'; const ripple = (buildWater.ripple ??= rippleNormal());   // (one for every town: it is drawn once, and no town's leaving throws it away)
   yield 'buildWater'; const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, normalMap: ripple, normalScale: new THREE.Vector2(0.55, 0.55), transparent: true, opacity: Math.min(1, preset.water.opacity + 0.06), roughness: 0.07, metalness: 0.1, envMapIntensity: 1.6, depthWrite: false }));
   mesh.name = 'Water'; mesh.receiveShadow = true; mesh.renderOrder = 1;
-  mesh.userData.flow = map; mesh.userData.ripple = ripple;
+  mesh.userData.flow = true; mesh.userData.ripple = ripple;
   let sumY = 0; for (let i = 1; i < pos.length; i += 3) sumY += pos[i];
   yield 'buildWater'; mesh.userData.level = sumY / (pos.length / 3);
   // reflection (each frame play.js hands in the picture from a camera mirrored in the water surface)
   // The water is shown only where the map has water. The ground is a 2 m mesh, so beside a narrow canal it dips below the water level for a metre or two
   // past the real bank, and a plain flat sheet would flood that strip (and the feet of the houses along it). A mask made from the water cells cuts it off there.
   const wetGrid = surface.wet, wn = wetGrid.n, wide = new Uint8Array(wn * wn), soft = new Uint8Array(wn * wn);
-  wide.set(wetGrid.data.map(v => (v ? 1 : 0)));
-  for (let r = 0; r < wn; r++) { if (r % 64 === 0) yield 'water mask'; for (let c = 0; c < wn; c++) { let sum = 0, count = 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const rr = Math.min(wn - 1, Math.max(0, r + dr)), cc = Math.min(wn - 1, Math.max(0, c + dc)); sum += wide[rr * wn + cc]; count++; } soft[r * wn + c] = Math.round(255 * sum / count); } }
+  yield 'water mask'; for (let i = 0; i < wide.length; i++) wide[i] = wetGrid.data[i] ? 1 : 0;
+  for (let r = 0; r < wn; r++) { if (r % 10 === 0) yield 'water mask'; for (let c = 0; c < wn; c++) { let sum = 0, count = 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const rr = Math.min(wn - 1, Math.max(0, r + dr)), cc = Math.min(wn - 1, Math.max(0, c + dc)); sum += wide[rr * wn + cc]; count++; } soft[r * wn + c] = Math.round(255 * sum / count); } }
   // Reuse the shore mask sampler. G stores metres from surveyed sand,
   // including the wet side of the beach. Inland rivers pay no extra cost.
   const surf=preset.architecturalDetail && scene.water.some(w=>w.kind==='ocean') &&
@@ -1147,10 +1151,9 @@ export function* buildBridges(scene, preset, surface) {
           if (big && k % 3 === 0) { fine.prism('c|#6f7477', x + px * (lip - side * 0.06), y - thick - 0.3, y + lipLow, z + pz * (lip - side * 0.06), 0.04, 6); } }
       }
       batch.quad('girder', P(ax, az, ay, -w - 0.12, -thick), P(bx, bz, by, -w - 0.12, -thick), P(bx, bz, by, w + 0.12, -thick), P(ax, az, ay, w + 0.12, -thick));
-      // a steep stretch of a deck is a flight of steps: treads on the slope, with a dark nosing line on each
-      if (bridge.deck && Math.abs(by - ay) / len > 0.15) for (let d = 0.16; d < len; d += 0.32) { const t = d / len, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = ay + (by - ay) * t + Math.abs(by - ay) / len * 0.16;
-        batch.box('slab', x, y + top - 0.07, z, dx, dz, 0.16, 0.085, w - 0.1); fine.box('c|#55524c', x - dx * Math.sign(by - ay) * 0.15, y + top + 0.016, z - dz * Math.sign(by - ay) * 0.15, dx, dz, 0.02, 0.004, w - 0.12); }
     }
+    for (const t of treads(real, stepsFrom(bridge))) { const h = t.riser / 2 + 0.02; if (bridge.deck && roofOver(t.x, t.z, t.y) > 0.5) continue;
+      batch.box('slab', t.x, t.y + top + 0.015 - h, t.z, t.dx, t.dz, t.half, h, w - 0.1); if (t.nose) fine.box('c|#55524c', t.x + t.dx * t.nose * (t.half - 0.02), t.y + top + 0.016, t.z + t.dz * t.nose * (t.half - 0.02), t.dx, t.dz, 0.02, 0.004, w - 0.12); }
     if (bridge.deck) {                                                   // a deck stands on slim columns, set where they do not land on a track, a carriageway or a building
       for (let i = 2; i < real.length - 1; i += 4) { let k = i, okAt = -1; for (const o of [0, 1, -1]) { const q = real[i + o]; if (!q) continue; const v = surface.classAt(q[0], q[1]); if (v !== 9 && v !== 30 && v !== 20 && !(v >= 14 && v <= 17) && !surface.railAt?.(q[0], q[1]) && !deckOthers(bridge).some(d => d.points.some((e, m) => m && (() => { const c = d.points[m - 1], ux = e[0] - c[0], uz = e[1] - c[1], l2 = ux * ux + uz * uz, t = l2 ? Math.max(0, Math.min(1, ((q[0] - c[0]) * ux + (q[1] - c[1]) * uz) / l2)) : 0; return Math.hypot(q[0] - c[0] - t * ux, q[1] - c[1] - t * uz) < d.width / 2 + 0.5 && c[2] + (e[2] - c[2]) * t < q[2] - 0.5; })()))) { okAt = i + o; break; } }   /* nor through a lower piece of deck that passes beneath */
         if (okAt < 0) continue; k = okAt; const [x, z, y] = real[k], g = surface.heightAt(x, z); if (y - g < 2.2) continue; const a = real[k - 1], b = real[Math.min(real.length - 1, k + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;

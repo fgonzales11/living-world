@@ -103,7 +103,7 @@ body.touch #top{top:calc(14px + env(safe-area-inset-top));gap:8px}
 body.touch #bar{bottom:calc(10px + env(safe-area-inset-bottom))}
 body.touch :is(#top kbd,#keys){display:none}
 @media (max-width:900px){#keys,#rides kbd{display:none}}
-@media (max-width:720px){#rides{position:fixed;left:16px;top:60px}#facts,#where{display:none}#credit{max-width:100%}}
+@media (max-width:720px){#rides{position:fixed;left:16px;top:60px}#facts,#where{display:none}#credit{max-width:100%;white-space:nowrap;overflow-x:auto;scrollbar-width:none;text-align:left}}
 @media (max-width:720px){body.touch #rides{top:calc(60px + env(safe-area-inset-top))}}
 </style>
 </head>

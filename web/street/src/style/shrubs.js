@@ -9,16 +9,18 @@ import { shade, toTexture } from '../textures.js';
 import { mixHex } from '../lot.js';
 import { pointInPolygon } from '../geo.js';
 import { leafMark } from '../life.js';
+import { wildShrubs } from './wild.js';
 
 /** Sorts a town's shrubs into kinds. Before their shapes are made (buildTrees in scatter.js). */
-export function shrubKinds(bySpecies, spec, preset, origin = [0, 0]) {
-  const list = bySpecies.shrub, base = spec.species.shrub; if (!preset.natural || !list?.length) return;
+export function shrubKinds(bySpecies, spec, preset, origin = [0, 0], surface = null) {
+  const list = bySpecies.shrub || [], base = spec.species.shrub, open = preset.natural && surface ? wildShrubs(surface, spec) : []; if (!preset.natural || !base || !list.length && !open.length) return;
   const season = preset.conditions?.season, snow = preset.conditions?.weather === 'snow', leaves = (...tones) => tones.map(t => snow ? mixHex(t, '#eef2f4', 0.45) : mixHex(t, base.leaves[0], 0.12)), of = chances(origin, 31);
   const kinds = { shrub: { ...base, leaves: season === 'autumn' ? leaves('#6b6a33', '#7d6231', '#55602f') : season === 'winter' ? leaves('#56603a', '#62633f', '#4a5333') : leaves('#5b7434', '#6b803c', '#4b642d') },
     'shrub clipped': { ...base, habit: 'clipped', leaves: leaves('#3f5a2b', '#4a6530', '#365026') },
     'shrub flowering': { ...base, habit: 'flowering', bloom: snow || season === 'winter' ? null : season === 'autumn' ? ['#9a5b4b', '#a8705a'] : ['#c77a9d', '#e6dfe2', '#b65b83'], leaves: season === 'autumn' ? leaves('#7b5430', '#6a5f30', '#84452c') : leaves('#4f6b32', '#5d7a3a', '#435c2b') } };
   const sorted = { shrub: [], 'shrub clipped': [], 'shrub flowering': [] };
   for (const t of list) { const roll = of(t.x, t.z)(); sorted[roll < 0.56 ? 'shrub' : roll < 0.8 ? 'shrub clipped' : 'shrub flowering'].push(t); }
+  for (const { tint, solid, ...t } of open) { sorted.shrub.push({ ...t, color: new THREE.Color(...tint) }); (surface.treeList ||= []).push({ x: t.x, z: t.z, height: t.sy, crown: t.sx, kind: 'shrub', solid }); }     // (those of open land, style/wild.js)
   if (!sorted.shrub.length) sorted.shrub.push((sorted['shrub clipped'].length ? sorted['shrub clipped'] : sorted['shrub flowering']).pop());     // (the land beyond the square asks for plain shrubs by name)
   for (const [name, items] of Object.entries(sorted)) { spec.species[name] = { ...kinds[name], shape: 'bush' }; if (items.length) bySpecies[name] = items; else delete bySpecies[name]; }
 }
@@ -69,11 +71,11 @@ export function leafCloud(preset) {
     for (let q = 0; q < n; q++) { const f = (q + random()) / n, r = random(), h = ha + (hb - ha) * f, over = 2 * t / (2 * t + 1.8 * h), top = random() < over, side = random() < 0.5 ? -1 : 1, hy = top ? h + 0.015 : 0.07 + (h - 0.08) * random(), out = top ? (r * 2 - 1) * t * 0.95 : t * (hy > h * 0.8 ? 1 : 1.13) * side, x = ax + (bx - ax) * f - dz * out, z = az + (bz - az) * f + dx * out, jx = (random() - 0.5) * 0.7, jz = (random() - 0.5) * 0.7;
       put(x, ya + (yb - ya) * f + hy, z, (top ? 0 : -dz * side) + jx, (top ? 1 : 0.28) + random() * 0.3, (top ? 0 : dx * side) + jz, (0.19 + random() * 0.15) / Math.sqrt(few), greens[Math.floor(random() * 3)], top ? 1.6 : 0.78 + 0.8 * hy / h, 0, random()); } };
   /** Bedding plants over a piece of ground the map calls a flower bed: leaves below, one colour of flower to a drift. */
-  const bed = (rings, surface, origin = [0, 0]) => { const step = 0.42, r = rings[0]; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } x0 = Math.max(x0, -surface.half); x1 = Math.min(x1, surface.half); z0 = Math.max(z0, -surface.half); z1 = Math.min(z1, surface.half); if ((x1 - x0) * (z1 - z0) > 6000) return;
+  const bed = (rings, surface, origin = [0, 0]) => { const r = rings[0]; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } const step = Math.max(0.3, Math.min(0.6, Math.sqrt((x1 - x0) * (z1 - z0) / 3600))); x0 = Math.max(x0, -surface.half); x1 = Math.min(x1, surface.half); z0 = Math.max(z0, -surface.half); z1 = Math.min(z1, surface.half); if ((x1 - x0) * (z1 - z0) > 6000) return;
     const colours = snow || season === 'winter' ? [] : season === 'autumn' ? ['#b0512c', '#c98f2f', '#7c3f63'] : ['#c8455a', '#e3dcd6', '#d9a02f', '#8a5aa8', '#d77ba0'];
     for (let j = Math.ceil((z0 + origin[1]) / step); j * step - origin[1] < z1; j++) for (let i = Math.ceil((x0 + origin[0]) / step); i * step - origin[0] < x1; i++) { const random = rng(hash2(i, j) + 9), x = (i + random() - 0.5) * step - origin[0], z = (j + random() - 0.5) * step - origin[1]; if (!pointInPolygon(x, z, rings) || surface.classAt(x, z) !== 1) continue;
-      const drift = Math.floor((Math.sin(i * 0.19 + Math.sin(j * 0.11) * 2) + Math.sin(j * 0.23)) * 1.3 + 2.6), y = surface.heightAt(x, z); for (let k = 0; k < 2; k++) put(x + (random() - 0.5) * 0.3, y + 0.1 + random() * 0.12, z + (random() - 0.5) * 0.3, random() - 0.5, 0.7, random() - 0.5, 0.3 + random() * 0.12, greens[k], 0.95 + random() * 0.55, 1, random());
-      if (colours.length && random() < 0.75) put(x, y + 0.27 + random() * 0.07, z, (random() - 0.5) * 0.5, 1, (random() - 0.5) * 0.5, 0.2 + random() * 0.1, colours[drift % colours.length], 1, 2 + (drift & 1), random()); } };
+      const drift = Math.floor((Math.sin(i * 0.19 + Math.sin(j * 0.11) * 2) + Math.sin(j * 0.23)) * 1.3 + 2.6), y = surface.heightAt(x, z); const wide = step / 0.3; for (let k = 0; k < 3; k++) put(x + (random() - 0.5) * step, y + 0.07 + k * 0.05 + random() * 0.08, z + (random() - 0.5) * step, (random() - 0.5) * 1.5, 0.75, (random() - 0.5) * 1.5, (0.26 + random() * 0.12) * wide, greens[k], 0.55 + k * 0.28 + random() * 0.3, 1, random());
+      for (let k = 0; k < 2; k++) if (colours.length && random() < 0.72) put(x + (random() - 0.5) * step, y + 0.25 + random() * 0.12, z + (random() - 0.5) * step, (random() - 0.5) * 0.9, 1, (random() - 0.5) * 0.9, (0.1 + random() * 0.07) * wide, colours[drift % colours.length], 0.85 + random() * 0.35, 2 + (drift & 1), random()); } };
   const material = () => { const m = new THREE.MeshStandardMaterial({ map: sprayPicture(), alphaTest: 0.42, roughness: preset.mood.wet ? 0.45 : 0.78, side: THREE.DoubleSide });
     m.onBeforeCompile = shader => { shader.uniforms.uLeafMark = leafMark; shader.vertexShader = 'attribute float aPick;\n' + shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n  vMapUv = (uv + vec2(mod(aPick, 2.0), 1.0 - floor(aPick / 2.0))) * 0.5;');
       shader.fragmentShader = 'uniform float uLeafMark;\n' + shader.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = uLeafMark;'); }; m.customProgramCacheKey = () => 'leaf-cloud-1'; return m; };

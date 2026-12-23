@@ -7,9 +7,9 @@ export const KINDS = {
   sedan98: { file: 'sedan98', long: 2.52, half: 1.05, axle: 1.4, share: 8, parks: 0 },
   sedan95: { file: 'sedan95', long: 2.11, half: 0.91, axle: 1.26, share: 6, parks: 8, fits: 'sedan' },
   sedan94: { file: 'sedan94', long: 2.27, half: 0.9, axle: 1.3, share: 6, parks: 8, fits: 'sedan' },
-  sedan91: { file: 'sedan91', long: 1.99, half: 0.9, axle: 1.19, share: 4, parks: 5, fits: 'sedan' },
-  sedan90: { file: 'sedan90', long: 2.58, half: 1.05, axle: 1.43, share: 3, parks: 0 },
-  wagon: { file: 'wagon80', long: 2.5, half: 0.92, axle: 1.33, share: 3, parks: 4, fits: 'sedan' },
+  sedan91: { file: 'sedan91', long: 1.99, half: 0.9, axle: 1.19, share: 4, parks: 5, fits: 'sedan', cut: 0 },   // (cut: its floor is high: of who sits in it no more than this far below the hips is drawn, see seated.js)
+  sedan90: { file: 'sedan90', long: 2.58, half: 1.05, axle: 1.43, share: 3, parks: 0, cut: 0.04 },
+  wagon: { file: 'wagon80', long: 2.5, half: 0.92, axle: 1.33, share: 3, parks: 4, fits: 'sedan', cut: 0 },
   hatch: { file: 'hatchback07', long: 2.16, half: 0.89, axle: 1.28, share: 15, parks: 17, fits: 'sedan' },
   hatch11: { file: 'hatchback11', long: 1.92, half: 0.91, axle: 1.2, share: 15, parks: 17, fits: 'sedan' },
   compact: { file: 'compact07', long: 1.35, half: 0.87, axle: 0.93, share: 5, parks: 6, fits: 'sedan' },
@@ -21,7 +21,7 @@ export const KINDS = {
   kei11: { file: 'hatchback11', long: 1.73, half: 0.82, axle: 1.08, share: 0, parks: 40, fits: 'kei', scale: 0.9 },
 };
 /** What cars are painted, as often as one sees it: mostly white, black, grey and silver, some blue and red. */
-export const PAINTS = ['#eef0f1', '#eef0f1', '#eef0f1', '#e4e6e8', '#0e0f11', '#0e0f11', '#16181b', '#5d6266', '#5d6266', '#8f9498', '#b9bdc1', '#b9bdc1', '#c9ccce', '#2a3138', '#1f3f6e', '#27598f', '#8c1d1f', '#a8282a', '#3d4a42', '#6b5a48'];
+export const PAINTS = ['#f1f2f2', '#f1f2f2', '#eceeee', '#e6e8ea', '#f4f3ee', '#1c1e21', '#1c1e21', '#24272b', '#17181a', '#c3c7ca', '#c3c7ca', '#aeb3b7', '#989da2', '#7d8388', '#6a7076', '#d4d6d7', '#2f62a8', '#3d7cc0', '#a3262a', '#b9302f', '#4d6b58', '#8a7558'];
 export const NIGHT_PAINTS = ['#2a2e31', '#3c4246', '#1d2022', '#565d61', '#23302b'];
 const frac = v => v - Math.floor(v);
 /** The kind for a number in [0, 1): by `share` on the road, by `parks` in a bay of the given size. */

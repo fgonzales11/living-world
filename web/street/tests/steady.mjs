@@ -7,6 +7,8 @@ import { depthGLSL, OVER } from '../src/style/depth.js';
 import { setReach, fadeEnd, farFade } from '../src/style/far-fade.js';
 import { aroundPlan, townAround } from '../src/style/around.js';
 import { tuck, ownHair, polygonArea } from '../src/geo.js';
+import { PLACES, MOVERS, whoMoves, createOverTime, drift } from '../src/style/over-time.js';
+import { EYE } from '../src/style/eye.js';
 
 // boxes made one after another never share a plane
 { const planes = []; for (let i = 0; i < 20; i++) { const b = new Batch(); b.box('c|#fff', 0, 0, 0, 1, 0, 1, 1, 1); const a = b.parts.get('c|#fff').pos.done(); planes.push(Math.max(...a)); }
@@ -37,4 +39,15 @@ for (const k of [0.6, 0.8, 1, 1.5]) { setReach(k); for (const cell of [32, 48]) 
     for (let i = 0; i < I.count; i += 3) { const [a, b, d] = [0, 1, 2].map(k => v(I.getX(i + k))), n = new THREE.Vector3().fromBufferAttribute(N, I.getX(i)), t = new THREE.Vector3().crossVectors(b.clone().sub(a), d.clone().sub(a)).normalize(); assert.ok(t.dot(n) > 0.9, 'a face turned the wrong way'); if (Math.abs(n.y) < 0.1 && a.y < 4) assert.ok(a.clone().add(b).add(d).divideScalar(3).sub(c).setY(0).dot(n) > 0, 'a wall that faces inwards'); }
   }
   const top = g.children.map(m => m.geometry.boundingBox.max.y).sort((a, b) => a - b); assert.ok(top[1] > 14.9 && top[0] < 14); assert.ok(g.children.every(m => m.geometry.boundingBox.min.y < 3)); }
+// the lens looks at sixteen places spread evenly over the pixel, and is put back as it was after the picture
+assert.equal(new Set(PLACES.map(String)).size, 16); for (const k of [0, 1]) { assert.ok(PLACES.every(p => Math.abs(p[k]) < 0.5)); assert.ok(Math.abs(PLACES.reduce((s, p) => s + p[k], 0) / 16) < 0.05); assert.equal(new Set(PLACES.map(p => Math.floor(p[k] * 4))).size, 4); }
+{ const passes = [], over = createOverTime((source, uniforms) => { passes.push(source); return { uniforms }; }, () => ({ texture: {}, dispose() {} }), () => {}, true), camera = new THREE.PerspectiveCamera(60, 2, 0.2, 900), lens = camera.projectionMatrix.clone(), me = { x: 0, y: 0, z: -9, way: 0, long: 2, half: 1, tall: 2 };
+  over.build(200, 100); const frame = () => { over.begin(camera); assert.ok(!camera.projectionMatrix.equals(lens)); over.end(camera, null); assert.ok(camera.projectionMatrix.equals(lens)); }; over.movers = [me];
+  frame(); assert.equal(over.uniforms.keep.value, 0); me.x = 0.2; frame(); assert.equal(over.uniforms.keep.value, 1); assert.equal(over.uniforms.movers.value, 1); assert.ok(Math.abs(over.uniforms.moverBy.value[0].x - 0.2) < 1e-9);
+  const at = new THREE.Vector4(3, 1, -20, 1).applyMatrix4(over.uniforms.past.value), was = new THREE.Vector4(3, 1, -20, 1).applyMatrix4(lens); assert.ok(at.sub(was).length() < 1e-6);   // (a camera that stood still finds everything where it was, whatever the lens did)
+  over.shift(new THREE.Vector3(250, 0, 0)); camera.position.x += 250; me.x += 250; frame(); assert.equal(over.uniforms.keep.value, 1, 'the next square is not a cut'); assert.equal(over.uniforms.movers.value, 0); camera.position.x += 40; frame(); assert.equal(over.uniforms.keep.value, 0, 'a leap is'); over.forget(); frame(); assert.equal(over.uniforms.keep.value, 0); over.dispose(); assert.equal(drift.value.x, 0); }
+{ const list = whoMoves({}, { x: 1, y: 0, z: 2, heading: 1, long: 1, half: 0.4 }, [{ x: 3, y: 0, z: 0, heading: 0, kind: 'car' }], [{ x: 0, y: 0, z: 0, heading: 0 }], { car: { long: 2.4, half: 1 } }); assert.equal(list.length, 3); assert.ok(list[1].long > 2.4 && list.length < MOVERS); }
+// the eye never goes far, least of all at night; the fine shadow map takes the place of the first in the loop over the lights
+for (const [a, b] of Object.values(EYE)) assert.ok(a >= 0.8 && a <= 1 && b >= 1 && b <= 2.3); assert.ok(EYE.night[1] < EYE.rain[1] && EYE.rain[1] < EYE.sunny[1]);
+assert.ok(THREE.ShaderChunk.lights_fragment_begin.includes('sunShade()') && THREE.ShaderChunk.shadowmap_pars_fragment.includes('float sunShade()'));
 console.log('Planes, offsets, fading, shade and the town round about passed');
