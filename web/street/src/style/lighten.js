@@ -30,6 +30,12 @@ export function lighten(gl, ...roots) {
     }
   });
 }
+/** The pictures of numbers under the roots that still wait to be sent. */
+export function unsentPictures(...roots) {
+  const list = new Set();
+  for (const root of roots) root.traverse(o => { for (const m of [o.material].flat()) if (m?.map?.userData.shed && m.map.source.data?.data) list.add(m.map); });
+  return [...list];
+}
 /** The marked shapes under the roots that the graphics card has not been sent yet (those nobody has looked at). */
 export function unsent(...roots) {
   const list = [];
@@ -37,14 +43,15 @@ export function unsent(...roots) {
   return list;
 }
 // Pictures made of numbers (a wall's picture is 1 MB, a square of midtown has well over a hundred) are let go the same way once the card has them. One
-// that is taken off the card again has nothing left to be sent from: `gone` is called, for whoever keeps it to forget it and paint it anew when next wanted.
+// that is taken off the card again has nothing left to be sent from: it is taken out of the cache that keeps it, and painted anew when next wanted.
 let card = null;
 /** The renderer whose card the pictures are on. Without one (a test, a page with no picture) nothing is let go. */
 export const setCard = renderer => { card = renderer; };
-export function shed(texture, gone) {
+/** texture: a picture of numbers kept in `cache` under `key` (named so, not by a function of the painter's: that would hold all the painter had in hand). */
+export function shed(texture, cache, key) {
   texture.userData.shed = true;
   texture.onUpdate = () => { const image = texture.source.data; if (card && image?.data && !card.getContext().isContextLost()) texture.source.data = { data: null, width: image.width, height: image.height }; };
-  texture.addEventListener('dispose', () => { if (!texture.source.data?.data) gone(); });
+  texture.addEventListener('dispose', () => { if (!texture.source.data?.data && cache.get(key) === texture) cache.delete(key); });
   return texture;
 }
 function readBack(gl, texture) {

@@ -83,6 +83,15 @@ const out = await pg.evaluate(async ({ squares, h, speed, slowMs }) => {
     steps: Object.entries(by).sort((a, b) => b[1][2] - a[1][2]).map(([n, e]) => [n, e[0], Math.round(e[1]), Math.round(e[2] * 10) / 10]), took: Math.round((performance.now() - T0) / 1000) };
 }, { squares: +squares, h: +heading, speed, slowMs });
 await census('at the end');
+// --pictures: every wall picture whose numbers the page let go is read back from the graphics card; one that comes back empty was sent again from nothing
+const blank = !flag('pictures', false) ? null : await pg.evaluate(() => { const g = hakoniwa.game, gl = g.renderer.getContext(), seen = new Set(), out = { let: 0, kept: 0, blank: [], dark: [] };
+  hakoniwa.state.world.city.parent.traverse(o => { for (const m of [o.material].flat()) { const v = m?.map; if (!v?.userData.shed || seen.has(v)) continue; seen.add(v); const image = v.source.data; if (image.data) { out.kept++; continue; } out.let++;
+    const t = g.renderer.properties.get(v).__webglTexture; if (!t) { out.blank.push(m.name + ' (not on the card)'); continue; }
+    const was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), fb = gl.createFramebuffer(), px = new Uint8Array(image.width * image.height * 4); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    gl.readPixels(0, 0, image.width, image.height, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was); gl.deleteFramebuffer(fb); let sum = 0; for (let i = 0; i < px.length; i += 16) sum += px[i] + px[i + 1] + px[i + 2] + px[i + 3]; if (!sum) out.blank.push(m.name); } });
+  hakoniwa.state.world.city.parent.traverse(o => { for (const m of [o.material].flat()) if (m?.color && m.color.r + m.color.g + m.color.b < 0.02 && !m.map) out.dark.push((o.name || o.type) + ':' + m.name); });
+  out.dark = [...new Set(out.dark)].slice(0, 12); return out; });
+if (blank) console.log('wall pictures let go: ' + blank.let + ', still on the page: ' + blank.kept + ', empty on the card: ' + (blank.blank.join(', ') || 'none') + '; black things without a picture: ' + blank.dark.join(', '));
 if (flag('shot', '') && +squares) fs.writeFileSync(flag('shot', '').replace(/\.png$/, '') + '.end.png', Buffer.from((await pg.evaluate(() => { const g = hakoniwa.game; g.pipeline.render = window.__render; g.stepFrame(33); g.stepFrame(33); return g.renderer.domElement.toDataURL('image/png'); })).split(',')[1], 'base64'));   // and the picture after the walk, really drawn
 if (flag('snapshot', '')) { const file = fs.openSync(flag('snapshot'), 'w'); cdp.on('HeapProfiler.addHeapSnapshotChunk', m => fs.writeSync(file, m.chunk)); await cdp.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false }); fs.closeSync(file); }   // (who holds it: tools/held-by.py)
 if (heapCdp) { const { profile } = await heapCdp.send('HeapProfiler.getSamplingProfile'), self = new Map(), tot = new Map();
@@ -105,6 +114,7 @@ console.log('WebGL calls above 2 ms inside frames:', out.calls.join(' | ') || 'n
 console.log('programs first made while a frame was drawn, not ahead of it [ms, how many, kinds]:', JSON.stringify(out.late));
 console.log('start', JSON.stringify(out.start)); console.log('after each crossing, the town left behind taken apart:'); for (const c of out.swaps) console.log(' ', JSON.stringify(c));
 const bad = [];
+if (blank?.blank.length) bad.push(`wall pictures empty on the graphics card: ${blank.blank.join(', ')}`);
 if (out.swaps.length < +squares) bad.push(`only ${out.swaps.length} of ${squares} squares were crossed`);
 { const held = out.alive.map((a, i) => a ? i + 1 : 0).filter(Boolean), early = held.filter(n => n < out.alive.length);   // the town left last is still named by the page for a while (a heap snapshot finds nothing holding it): only earlier ones count
   if (early.length) bad.push(`towns left behind and still held: number ${early.join(', ')} of the ${out.alive.length} left`); else if (held.length) console.log(`(the town left last is not collected yet${out.alive.length < 2 ? ': cross two squares or more to see that towns are let go' : ''})`); }

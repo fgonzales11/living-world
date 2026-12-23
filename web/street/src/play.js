@@ -19,7 +19,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { C } from './surface.js';
 import { t } from './i18n.js';
 import { createWarm } from './style/warm.js';
-import { lighten, restored, unsent, setCard } from './style/lighten.js';
+import { lighten, restored, unsent, unsentPictures, setCard } from './style/lighten.js';
 import { createPostPipeline, stabiliseSunShadow } from './style/post-pipeline.js';
 import { turnDepth } from './style/depth.js';
 import { whoMoves } from './style/over-time.js';
@@ -312,6 +312,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   // by four, so that the page can let go of its copy of them too (style/lighten.js). Towns made ready on the way are sent whole by ready().
   function* sendAhead(town) {
     for (let i = 0; i < 30; i++) { yield WAIT; if (town !== world) return; }   // (the first pictures first: they make the programs)
+    for (const v of unsentPictures(town.city, town.environment)) { if (town !== world || renderer.getContext().isContextLost()) return; renderer.initTexture(v); yield 'texture'; }
     const list = unsent(town.city, town.environment); if (!list.length) return;
     const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), eye = new THREE.PerspectiveCamera(50, 1, 0.2, 6000), lights = [];
     scene3.traverse(o => { if (o.isLight) lights.push(o); });

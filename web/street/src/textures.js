@@ -347,7 +347,7 @@ export function facadeTexture(style, wallColour, part, seed, finish = '') {
   const litTexture = toTexture(lit); litTexture.repeat.set(1 / N, 1 / N);
   texture.userData.lit = litTexture;
   }
-  FACADE_SHARED.set(sk, shed(texture, () => { if (FACADE_SHARED.get(sk) === texture) FACADE_SHARED.delete(sk); }));   // (style/lighten.js)
+  FACADE_SHARED.set(sk, shed(texture, FACADE_SHARED, sk));   // (style/lighten.js)
   return texture;
 }
 
