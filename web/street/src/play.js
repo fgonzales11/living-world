@@ -328,7 +328,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     } finally { target.dispose(); }
     const p = player.position, prime = next.ground?.userData.update?.prime; if (prime) { yield* prime({ x: p.x + shift[0], z: p.z + shift[1] }); for (const l of next.ground.userData.levels) { renderer.initTexture(l.texture); yield 'near texture'; } }
     next.update(0, p.clone().add(new THREE.Vector3(shift[0], 0, shift[1])), camera.position.clone().add(new THREE.Vector3(shift[0], 0, shift[1]))); yield 'first update';
-    while (next.foliage && !next.foliage.ready) { next.foliage.bake(renderer); yield 'tree pictures'; }                     // or the trees past the leaves' reach are missing for the first frames
+    while (next.foliage && !next.foliage.ready) { next.foliage.bake(renderer); yield 'tree pictures'; } world?.foliage?.adopt?.(next.foliage, shift);                     // or the trees past the leaves' reach are missing for the first frames
   }
   function setFinish(mode) { finishMode = mode; applyFinish(); pipeline.setToon(mode === 'anime' ? 1 : 0); if (world) dressWorld(); }
 
