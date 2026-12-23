@@ -6,7 +6,7 @@ import { sedan, keiVan } from './scatter.js';
 import { C } from './surface.js';
 import { keepClear } from './style/code-look.js';
 import { makeTraffic, plan, TRAFFIC, TRAFFIC_LITE } from './traffic.js';
-import { createPeople } from './people.js';
+import { createPeople, lightPeople } from './people.js';
 
 const PAINTS = ['#e9ecee', '#c9cdd1', '#3a4048', '#7d868c', '#7b2a2c', '#2c4a6b', '#d3c9ae', '#4d6a5a'], NIGHT_PAINTS = ['#2a2e31', '#3c4246', '#1d2022', '#565d61', '#23302b'];
 const COATS = ['#7a4b3a', '#33506b', '#5b6a4a', '#b58a3f', '#6b3c55', '#8c8f94', '#2f3438', '#c9bfae', '#3f7a78', '#a8483a'], LEGS = ['#2b3038', '#3d4654', '#5a5145', '#23262b', '#6d6a62', '#39424a'], SKINS = ['#f0c9a8', '#d9a47c', '#b97f57', '#8d5a3b', '#5f3b28'], HAIRS = ['#1d1714', '#3a2820', '#6b4a2f', '#a88a5a', '#8f9094', '#2a211c'];
@@ -84,11 +84,11 @@ export function createStreetLife({ lite = false, code = false } = {}) {
     describe(world) { const s = world.surface; return { graph: world.roadGraph(), roads: world.scene.roads, side: world.scene.region?.side === 'right' ? 'right' : 'left', half: s.half, ground: (x, z, y) => s.groundAt(x, z, y), walkable: (x, z, y) => s.canWalk(x, z, y ?? null, 'free') && !s.railAt(x, z) && [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]].every(([a, b]) => s.classAt(x + a, z + b) !== C.BUILDING), rail: s.railAt, signals: () => world.signals(), crossings: () => world.levelCrossings(), movers: s.solids.movers }; },
     /** Beforehand, for the next town: its routes (see ready in play.js). */
     prepare(world) { world.life = this.describe(world); world.lifeRoutes = plan(world.life); },
-    enter(world, shift = null) { if (!world.life) this.prepare(world); sim.enter(town = world.life, shift, world.lifeRoutes); town.fresh = !shift;
+    enter(world, shift = null) { if (!world.life) this.prepare(world); sim.enter(town = world.life, shift, world.lifeRoutes); town.fresh = !shift; lightPeople(world); folk?.enter(town, sim.walks, shift);
       night = world.look === 'night' ? 1 : world.look === 'rain' || world.look === 'snow' ? 0.35 : 0; front.emissiveIntensity = 5 * night; back.emissiveIntensity = 2.6; pool.opacity = 0.16; if (night < 1) night = 0; },
     /** me: see step in traffic.js; lamps: whether one rides something that lights the road, pitch: how it tilts. */
-    update(dt, me, camera) { if (!town) return; camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); eye.x = camera.position.x; eye.z = camera.position.z; const first = town.fresh; town.fresh = false; if (folk) limits.people = folk.most(figures); if (first) sim.step(1 / 60, me, eye, true); else sim.step(dt, me, eye); drawCars(me); folk?.update(dt, sim.people, camera, frustum); drawPeople(dt); },
-    blocks: (x, z, y, from, body) => sim.blocks(x, z, y, from, body) };
+    update(dt, me, camera) { if (!town) return; camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); eye.x = camera.position.x; eye.z = camera.position.z; const first = town.fresh; town.fresh = false; if (folk) limits.people = folk.most(figures); if (first) sim.step(1 / 60, me, eye, true); else sim.step(dt, me, eye); drawCars(me); folk?.update(dt, sim.people, camera, frustum, me); drawPeople(dt); },
+    blocks: (x, z, y, from, body) => sim.blocks(x, z, y, from, body) || Boolean(folk?.blocks(x, z, y, from, body)) };
 }
 /** The light of a pair of headlamps on the road before a car: brightest near it, fading ahead and to the sides. */
 function beamMap() {

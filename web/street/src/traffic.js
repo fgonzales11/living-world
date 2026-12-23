@@ -172,7 +172,7 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
     for (let i = cars.length - 1; i >= 0; i--) { const c = cars[i], d = hyp(c.x - me.x, c.z - me.z); if (d > limits.carsGone || ((cars.length > nc || c.waited > 9) && unseen(c.x, c.z, c.y, eye, limits.carsFar)) || (nc === 0)) drop(cars, i); }
     for (let i = people.length - 1; i >= 0; i--) { const p = people[i], d = hyp(p.x - me.x, p.z - me.z); if (d > limits.peopleGone || np === 0 || (people.length > np && unseen(p.x, p.z, p.y, eye, limits.peopleFar))) drop(people, i); }
     for (let k = first ? 160 : 6; k > 0 && lanes.length && cars.length < nc; k--) addCar(me, eye, first);
-    for (let k = first ? 160 : 4; k > 0 && walks.length && people.length < np; k--) addPerson(me, eye, first);
+    for (let k = first ? 160 : 4 + 2 * (np - people.length); k > 0 && walks.length && people.length < np; k--) addPerson(me, eye, first);          // (the more are missing, the harder it looks for room: the number may rise at any time, see quality.people)
   }
   return { cars, people, get lanes() { return lanes; }, get walks() { return walks; },
     /** How much of the usual number there is: 0 for nobody. */

@@ -78,7 +78,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   // the character (walker.js, until a GLB is opened)
   const player = new THREE.Group(), avatar = new THREE.Group();
   player.add(avatar); scene3.add(player);
-  const walker = code ? makeRider() : makePlayer(makeHelmeted(), { lite }), proxy = walker.group, was = new THREE.Vector3(); avatar.add(proxy);
+  const walker = code ? makeRider() : makePlayer(makeHelmeted(), { lite, ground: (x, z, y) => world ? surface().groundAt(x, z, y) : y }), proxy = walker.group, was = new THREE.Vector3(); avatar.add(proxy);
   const fill = characterFill(player.matrixWorld); fill.install(proxy);
   const lantern = new THREE.PointLight('#ffd8a8', 0, 13, 1.5);           // A small light near the character at night. It is not a child of the character, so the number of lights stays the same when the reflection is drawn
 
@@ -932,7 +932,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
      *  'near' (it was brought) or 'tight' (there is no room for it here), and the kind. */
     ride: { get on() { return riding; }, get kind() { return kind; }, kinds: Object.keys(RIDES), get speed() { return ride.v; }, /** no faster than this under power, for a stretch that is not built yet */ set limit(v) { slowTo = v; }, get bike() { return mount?.group || null; }, toggle: toggleRide, choose: chooseRide, set onRide(f) { onRide = f; } },
     /** The people and cars about: share is how much of the usual number there is, 0 for none. */
-    people: { stats: peopleStats, get folk() { return life.folk; }, get player() { return walker; } },
+    people: { stats: peopleStats, get folk() { return life.folk; }, get player() { return walker; }, get drawing() { return { ...renderer.info.memory, ...renderer.info.render }; } },
     life: { get cars() { return life.sim.cars; }, get people() { return life.sim.people; }, get lanes() { return life.sim.lanes; }, get walks() { return life.sim.walks; }, get share() { return life.sim.share; }, set share(v) { life.sim.share = v; }, group: life.group },
     /** Where the thumb is on the stick, and a button held: 'Space' jumps, or stops the motorcycle. */
     setStick(x, y) { stick.x = x; stick.y = y; },

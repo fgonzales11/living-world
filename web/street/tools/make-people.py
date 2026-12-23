@@ -1,6 +1,7 @@
 # The people of the street, from Microsoft Rocketbox (MIT): a few adults in everyday and business dress, and the walks, runs and idles they share.
 #
 #   /home/user/bpyenv/bin/python web/street/tools/make-people.py <rocketbox checkout> [web/street/models/people] [only ids...]
+#   node web/street/tools/pack-people.mjs          (then: packs the shapes, about a third of their size)
 #
 # Needs Blender as a module (bpy), numpy and Pillow. The checkout only has to hold the files named in AVATARS and CLIPS
 # (Assets/Avatars/<group>/<name>/Export/<name>.fbx and Textures/*.tga; Assets/Animations/<set>/<clip>.max.fbx).
@@ -22,18 +23,21 @@ AVATARS = [  # id, path under Assets/Avatars, sex
     ('bm02', 'Professions/Business_Male_02', 'm'), ('bf01', 'Professions/Business_Female_01', 'f'), ('m12', 'Adults/Male_Adult_12', 'm'), ('f13', 'Adults/Female_Adult_13', 'f'),
     ('m06', 'Adults/Male_Adult_06', 'm'), ('f02', 'Adults/Female_Adult_02', 'f'), ('m03', 'Adults/Male_Adult_03', 'm'), ('bf03', 'Professions/Business_Female_03', 'f'),
     ('m01', 'Adults/Male_Adult_01', 'm'), ('bm04', 'Professions/Business_Male_04', 'm'),
+    ('m02', 'Adults/Male_Adult_02', 'm'), ('f06', 'Adults/Female_Adult_06', 'f'), ('dm01', 'Professions/Delivery_Male_01', 'm'), ('f11', 'Adults/Female_Adult_11', 'f'), ('m15', 'Adults/Male_Adult_15', 'm'), ('bf02', 'Professions/Business_Female_02', 'f'),
 ]
 XY, ST = 'all_animations_max_motextr_xy', 'all_animations_max_motextr_static'
 CLIPS = [  # name, set, file, kind, frames kept a second
     ('m_walk', XY, 'm_walk_neutral_01', 'walk', 30), ('m_stroll', XY, 'm_walk_stroll_01', 'walk', 30), ('m_brisk', XY, 'm_walk_fast_01', 'walk', 30), ('m_run', XY, 'm_run_neutral_01', 'run', 30),
+    ('m_sprint', XY, 'm_run_fast_01', 'run', 30), ('m_talk', ST, 'm_gestic_talk_neutral_01', 'idle', 6), ('m_listen', ST, 'm_gestic_listen_neutral_01', 'idle', 6), ('m_phone', ST, 'm_cell_phone_textmessage', 'idle', 6), ('m_wait', ST, 'm_idle_waiting_01', 'idle', 6),
     ('m_idle', ST, 'm_idle_neutral_01', 'idle', 10), ('m_look', ST, 'm_idle_look_around_01', 'idle', 10), ('m_sit', ST, 'm_sit_chair_idle_neutral_01', 'sit', 0),
     ('f_walk', XY, 'f_walk_neutral_01', 'walk', 30), ('f_stroll', XY, 'f_walk_stroll_01', 'walk', 30), ('f_brisk', XY, 'f_walk_fast_01', 'walk', 30), ('f_run', XY, 'f_run_neutral_01', 'run', 30),
+    ('f_sprint', XY, 'f_run_fast_01', 'run', 30), ('f_talk', ST, 'f_gestic_talk_neutral_01', 'idle', 6), ('f_listen', ST, 'f_gestic_listen_neutral_01', 'idle', 6), ('f_phone', ST, 'f_cell_phone_textmessage', 'idle', 6), ('f_wait', ST, 'f_idle_waiting_01', 'idle', 6),
     ('f_idle', ST, 'f_idle_neutral_01', 'idle', 10), ('f_look', ST, 'f_idle_look_around_01', 'idle', 10), ('f_sit', ST, 'f_sit_chair_idle_neutral_01', 'sit', 0),
 ]
 BONES = ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head'] + [f'{s} {b}' for s in 'LR' for b in ('Clavicle', 'UpperArm', 'Forearm', 'Hand', 'Thigh', 'Calf', 'Foot', 'Toe0')]
 LODS = [10000, 3000, 900]            # most triangles of each shape
 SIZES = {'body': 1024, 'body_n': 1024, 'head': 1024, 'head_n': 512, 'hair': 512}
-FLIP_GREEN = False                   # the normal maps are already y up (checked by eye: lit from above, folds and brows are bright on top)
+FLIP_GREEN = False                   # green is bright on what faces the top of the picture (seen on a collar's edge); people.js turns it for the flipped v of a glTF
 C = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))          # z up, facing -y  ->  y up, facing +z
 
 
@@ -69,7 +73,7 @@ def read_clip(path, kind, rate):
         sc.frame_set(f); bpy.context.view_layer.update(); W = {n: rigid(arm.matrix_world @ arm.pose.bones[names[n]].matrix) for n in BONES}
         G = C @ W['Pelvis']; pos.append(tuple(G.translation)); row = [G.to_quaternion()]
         for n in BONES[1:]: row.append((W[parent[n]].inverted() @ W[n]).to_quaternion())
-        quat.append([tuple(q) for q in row]); feet.append([tuple((C @ W[s + ' Foot']).translation) for s in 'LR'])
+        quat.append([tuple(q) for q in row]); feet.append([tuple((C @ W[s + b]).translation) for b in (' Foot', ' Toe0') for s in 'LR'])
         if f == f0:   # how the fingers are held, for baking into the hands (see make_avatar)
             for b in arm.data.bones:
                 if 'Finger' in b.name and b.parent: fingers[b.name] = tuple(((arm.matrix_world @ arm.pose.bones[b.parent.name].matrix).inverted() @ (arm.matrix_world @ arm.pose.bones[b.name].matrix)).to_quaternion())
@@ -84,7 +88,7 @@ def slerp(a, b, t):
 def loop_clip(pos, quat, feet, kind, rate):
     """Takes the travel out, closes the loop (the last frame is made the first again, the difference spread over the whole), starts it where the left foot comes down, and keeps `rate` frames a second."""
     n = len(pos) - 1; dur = n / 30
-    if kind == 'sit' or n < 2: return pos[:1] - [pos[0][0], 0, pos[0][2]], quat[:1], 0.0, 0.0
+    if kind == 'sit' or n < 2: return pos[:1] - [pos[0][0], 0, pos[0][2]], quat[:1], 0.0, 0.0, None
     travel = (pos[n] - pos[0]) * [1, 0, 1]; speed = float(np.hypot(travel[0], travel[2]) / dur); t = np.arange(n + 1)[:, None] / n
     if kind in ('walk', 'run'):
         pos = pos - travel * t; feet = feet - (travel * t)[:, None, :]
@@ -95,8 +99,16 @@ def loop_clip(pos, quat, feet, kind, rate):
     for b in range(quat.shape[1]):
         gap = Quaternion(quat[n, b]).inverted() @ Quaternion(quat[0, b]); worst = max(worst, math.degrees(gap.angle if gap.angle < math.pi else 2 * math.pi - gap.angle))
         for i in range(n + 1): quat[i, b] = tuple(Quaternion(quat[i, b]) @ Quaternion().slerp(gap, i / n))
-    pos, quat, feet = pos[:n], quat[:n], feet[:n]
-    if kind in ('walk', 'run'): s = int(np.argmax(feet[:, 0, 2] - pos[:, 2])); pos, quat = np.roll(pos, -s, 0), np.roll(quat, -s, 0)
+    pos, quat, feet = pos[:n], quat[:n], feet[:n]; pace = None
+    if kind in ('walk', 'run'):
+        s = int(np.argmax(feet[:, 0, 2] - pos[:, 2])); pos, quat, feet = np.roll(pos, -s, 0), np.roll(quat, -s, 0), np.roll(feet, -s, 0)
+        # how fast the ground goes by under whatever stands on it, frame by frame, against the average: played at that rate the standing foot stays put
+        back = -(np.roll(feet[:, :, 2], -1, 0) - feet[:, :, 2]); high = feet[:, :, 1] - feet[:, :, 1].min(0); mean = float(np.hypot(travel[0], travel[2])) / n; pace = np.ones(n)
+        for i in range(n):
+            k = int(np.argmin(high[i]))
+            if high[i, k] < 0.035: pace[i] = np.clip(back[i, k] / mean, 0.45, 2.2)
+        for _ in range(2): pace = (np.roll(pace, 1) + 2 * pace + np.roll(pace, -1)) / 4
+        pace = pace / pace.mean()
     m = max(1, round(dur * rate))
     if m != n:
         P, Q = np.empty((m, 3)), np.empty((m, quat.shape[1], 4))
@@ -104,8 +116,8 @@ def loop_clip(pos, quat, feet, kind, rate):
             x = i * n / m; a = int(x) % n; b = (a + 1) % n; k = x - int(x); P[i] = pos[a] * (1 - k) + pos[b] * k
             for j in range(quat.shape[1]): Q[i, j] = slerp(quat[a, j], quat[b, j], k)
         pos, quat = P, Q
-    print(f'  {n} frames, {dur:.2f} s, {speed:.2f} m/s, loop closed over {worst:.1f} deg, kept {len(pos)}')
-    return pos, quat, dur, speed
+    print(f'  {n} frames, {dur:.2f} s, {speed:.2f} m/s, loop closed over {worst:.1f} deg, kept {len(pos)}', '' if pace is None else f'pace {pace.min():.2f}..{pace.max():.2f}')
+    return pos, quat, dur, speed, pace
 
 
 def write_clips(root, out):
@@ -115,13 +127,13 @@ def write_clips(root, out):
         print('clip', name); pos, quat, feet, fing = read_clip(f'{root}/Assets/Animations/{folder}/{file}.max.fbx', kind, rate)
         if name == 'm_idle': fingers = fing
         if kind == 'idle' and name[0] not in stand: stand[name[0]] = float(pos[0][1])
-        pos, quat, dur, speed = loop_clip(pos, quat, feet, kind, rate)
+        pos, quat, dur, speed, pace = loop_clip(pos, quat, feet, kind, rate)
         frames = np.zeros((len(pos), 3 + len(BONES) * 4), np.int16); last = None
         for i in range(len(pos)):
             q = quat[i][:, [1, 2, 3, 0]].copy()
             if last is not None: q[np.sum(q * last, 1) < 0] *= -1
             last = q; frames[i, :3] = np.round((pos[i] - [0, stand.get(name[0], pos[i][1]), 0]) * 1e4); frames[i, 3:] = np.round(q.reshape(-1) * 32767)
-        clips.append({'name': name, 'sex': name[0], 'kind': kind, 'frames': len(pos), 'seconds': round(dur, 4), 'speed': round(speed, 4), 'at': sum(len(d) for d in data) // 2}); data.append(frames.tobytes())
+        clips.append({'name': name, 'sex': name[0], 'kind': kind, 'frames': len(pos), 'seconds': round(dur, 4), 'speed': round(speed, 4), 'at': sum(len(d) for d in data) // 2, **({} if pace is None else {'pace': [round(float(v), 3) for v in pace]})}); data.append(frames.tobytes())
     with open(f'{out}/clips.bin', 'wb') as f: f.write(b''.join(data))
     return clips, stand, fingers
 
@@ -130,21 +142,25 @@ def write_clips(root, out):
 def textures(folder, out, pid):
     def find(part): hits = glob.glob(f'{folder}/Textures/*_{part}.tga'); return Image.open(hits[0]) if hits else None
     def small(im, size): return im.resize((size, size), Image.LANCZOS)
-    def packed(normal, spec, size):          # r, g: normal; b: roughness
+    def packed(normal, spec, size, floor=None, eye=False):          # r, g: normal; b: roughness
         n = np.asarray(small(normal.convert('RGB'), size)).copy(); s = np.asarray(small(spec.convert('L'), size)).astype(np.float32) / 255
         if FLIP_GREEN: n[..., 1] = 255 - n[..., 1]
-        n[..., 2] = np.clip((0.95 - 1.6 * s) * 255, 70, 242).astype(np.uint8); return Image.fromarray(n)
+        rough = np.clip(0.95 - 1.6 * s, 0.27, 0.95)
+        if floor is not None: rough = np.maximum(rough, np.asarray(floor.resize((size, size))).astype(np.float32) / 255 * 0.6)       # cloth does not glint
+        if eye:        # the eyeball's patch of the head's picture (the same place in every head of the library): wet
+            v, u = np.mgrid[0:size, 0:size] / size; wet = np.hypot((u - 0.26) / 0.05, (v - 0.935) / 0.05) < 1; rough[wet] = 0.06; n[wet, 0] = 128; n[wet, 1] = 128
+        n[..., 2] = (rough * 255).astype(np.uint8); return Image.fromarray(n)
     head, body, hair = find('head_color'), find('body_color'), find('opacity_color')
     # what of the body is skin: close to the colour of the face in hue, whatever the light. The rest is cloth, and may be tinted.
     face = np.asarray(small(head.convert('RGB'), 256)).astype(np.float32)[70:120, 105:150].reshape(-1, 3); tone = np.median(face, 0); tone = tone / tone.sum()
     b = np.asarray(small(body.convert('RGB'), SIZES['body'])).astype(np.float32); total = b.sum(2) + 1e-3; far = np.hypot(b[..., 0] / total - tone[0], b[..., 1] / total - tone[1])
     cloth = np.clip((far - 0.022) / 0.02, 0, 1); cloth[total < 60] = 1
     mask = Image.fromarray((cloth * 255).astype(np.uint8)).filter(__import__('PIL.ImageFilter', fromlist=['x']).GaussianBlur(1.5))
-    rgba = small(body.convert('RGB'), SIZES['body']).convert('RGBA'); rgba.putalpha(mask); rgba.save(f'{out}/{pid}_body.webp', quality=84, method=6, exact=True)
-    small(head.convert('RGB'), SIZES['head']).save(f'{out}/{pid}_head.webp', quality=86, method=6)
-    packed(find('body_normal'), find('body_specular'), SIZES['body_n']).save(f'{out}/{pid}_body_n.webp', quality=86, method=6)
-    packed(find('head_normal'), find('head_specular'), SIZES['head_n']).save(f'{out}/{pid}_head_n.webp', quality=88, method=6)
-    if hair is not None: small(hair.convert('RGBA'), SIZES['hair']).save(f'{out}/{pid}_hair.webp', quality=86, method=6, exact=True)
+    rgba = small(body.convert('RGB'), SIZES['body']).convert('RGBA'); rgba.putalpha(mask); rgba.save(f'{out}/{pid}_body.webp', quality=80, method=6, exact=True)
+    small(head.convert('RGB'), SIZES['head']).save(f'{out}/{pid}_head.webp', quality=84, method=6)
+    packed(find('body_normal'), find('body_specular'), SIZES['body_n'], floor=mask).save(f'{out}/{pid}_body_n.webp', quality=80, method=6)
+    packed(find('head_normal'), find('head_specular'), SIZES['head_n'], eye=True).save(f'{out}/{pid}_head_n.webp', quality=86, method=6)
+    if hair is not None: small(hair.convert('RGBA'), SIZES['hair']).save(f'{out}/{pid}_hair.webp', quality=78, method=6, exact=True)
     return hair is not None, float(cloth.mean())
 
 
