@@ -25,7 +25,7 @@ import { lotRnd, mixHex, lotBlobs, urbanField } from './lot.js';
 import { groundPattern, toTexture, waterTexture, rippleNormal } from './textures.js';
 import { findJunctions } from './junctions.js';
 import { landField, LAND_COLOUR, LAND_HEAD, LAND_NORMAL, LAND_ROUGH } from './style/land.js';
-import { wildLand } from './style/wild.js';
+import { wildLand, inSquare } from './style/wild.js';
 const addAll = (group, list) => { if (list.length) group.add(...list); };   // adding an empty list of meshes is not an error
 
 function offsetLine(points, d) {
@@ -329,7 +329,7 @@ export function groundPainter(scene, preset, surface) {
     for (const a of scene.areas) { const s = a.finish === 'gravel' ? ['lot', G.gravel || '#c9c3b2', 3] : areaStyle[a.kind]; if (s) fillRings(ctx, a.rings, pattern(ctx, ...s)); }   // (a court of raked gravel is paved ground with another face)
     // water's edge becomes a grassy bank (roads and the riverbed paint over it later)
     const bank = pattern(ctx, 'grass', G.grass, 5);
-    for (const w of scene.water) if (w.kind !== 'ocean') for (const ringPts of w.rings) stroke(ctx, [...ringPts, ringPts[0]], 13, bank);   // the sea meets sand or ground directly
+    for (const w of scene.water) if (w.kind !== 'ocean') for (const ringPts of w.rings) if (!surface.wild || !inSquare(surface, ringPts)) stroke(ctx, [...ringPts, ringPts[0]], 13, bank);   // the sea meets sand or ground directly
     for (const st of scene.streams) stroke(ctx, st.points, st.width + 7, bank);
     // revetment: a stone band along the water's edge
     const stone = pattern(ctx, 'paving', G.revetment || '#b3aea2', 1.3);

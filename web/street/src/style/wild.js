@@ -3,6 +3,7 @@
 // what colour, and where shrubs are planted. The painter (ground.js), the picture of the land (land.js) and the shrubs (shrubs.js) all read it from here, and all
 // of it runs from one place into the next: no drifts with an outline, which from above read as spots.
 import { pacer } from '../geo.js';
+import { C } from '../surface.js';
 import { quality } from './quality.js';
 
 /** 'dry': rain in winter, gold in summer; 'arid': stones and a few bushes; 'wet': the tropics; 'mild': green most of the year. By boxes on the globe, no more exact than that. */
@@ -71,10 +72,16 @@ export function* wildLand(scene, surface, { season = 'summer', dress = hex => he
   yield 'wild'; wild.tint = picture(tint); return wild;
 }
 
+/** A basin or a fountain in a paved square: it has a rim of stone and no grassy bank. */
+export function inSquare(surface, ring) {
+  let laid = 0, all = 0; for (let i = 0; i < ring.length; i += Math.ceil(ring.length / 24)) for (let q = 0; q < 8; q++) { const v = surface.classAt(ring[i][0] + Math.cos(q * 0.785) * 4, ring[i][1] + Math.sin(q * 0.785) * 4); if (v === C.WATER) continue; all++; if (v === C.PLAZA || v >= C.FOOTPATH && v <= C.ARTERIAL || v === C.BUILDING) laid++; }
+  return laid > all * 0.6;
+}
+
 /** The shrubs of that land as buildTrees keeps its own (scatter.js): only where the ground is still free once everything else has its place. */
 export function wildShrubs(surface, spec) {
   const wild = surface.wild, base = spec.species.shrub; if (!wild?.bushes.length || !base) return []; const most = quality.lite ? 140 : 750, share = most / wild.bushes.length, out = [], [r, g, b] = wild.climate.leaf;
-  for (const q of wild.bushes) { if (q.roll > share || surface.classAt(q.x, q.z) !== 0 || Math.max(Math.abs(q.x), Math.abs(q.z)) > surface.half - 1.5) continue;
+  for (const q of wild.bushes) { if (q.roll > share || surface.classAt(q.x, q.z) !== C.LOT || Math.max(Math.abs(q.x), Math.abs(q.z)) > surface.half - 1.5) continue;
     if (surface.hardAt?.(q.x, q.z) || surface.parkAt?.(q.x, q.z) || surface.forecourtAt?.(q.x, q.z) || surface.cycleAt?.(q.x, q.z) || surface.railAt(q.x, q.z) || surface.wet.at(q.x, q.z) || surface.deck.at(q.x, q.z) || surface.underViaduct?.(q.x, q.z) || surface.solids.hit(q.x, q.z, null, 0.4)) continue;
     const h = (base.height[0] + q.size * (base.height[1] - base.height[0])) * 1.05, wide = h * (1.05 + 0.4 * q.turn / 6.283), tone = 0.86 + 0.24 * q.roll; const body = surface.solids.as('tree').circle(q.x, q.z, 0.4 * wide, h * 0.8);
     out.push({ x: q.x, y: surface.heightAt(q.x, q.z) - 0.05, z: q.z, rot: q.turn, sx: wide, sy: h, sz: wide, tint: [tone * r, tone * g, tone * b], solid: body?.id }); }

@@ -7,7 +7,7 @@ import { C } from '../surface.js';
 import { rng, hash2, pacer } from '../geo.js';
 import { mixHex, urbanField } from '../lot.js';
 import { quality } from './quality.js';
-import { climateOf } from './wild.js';
+import { climateOf, inSquare } from './wild.js';
 
 /** Lawn as photographs have it, by season: fresh growth, what the sun has dried, the deep green of shade; bare soil and the leaves that lie on it. */
 export const TONES = {
@@ -65,7 +65,7 @@ export function landField(scene, preset, surface) {
       if (a.finish === 'gravel') fill(a.rings, gravel); else if (a.kind === 'grass') fill(a.rings, mark(1, g, g >= 0.5 ? 0.8 : 0.6)); else if (a.kind === 'wood') fill(a.rings, mark(0.42, 0.5, 0.9)); else if (a.kind === 'farm') fill(a.rings, mark(0.9, 0.5, 0.9)); else if (a.kind === 'cemetery') fill(a.rings, mark(0.86, g, 0.6));
       else if (a.kind === 'sand') { fill(a.rings, mark(0, 0, 1)); if (area(a.rings) > 3000) yield* dunes(a); } else if (a.kind === 'plaza') fill(a.rings, PAVED); else if (a.kind === 'play') fill(a.rings, a.was === 'pitch' && area(a.rings) > 2400 ? mark(0.95, 0.1, 0.6) : mark(0, 0, 0.6)); }   // (a pitch as big as a football field is turf; a small one is a hard court)
     for (const a of scene.areas) if (a.was === 'flowerbed') { fill(a.rings, mark(0, 0, 0.88)); for (const ring of a.rings) line([...ring, ring[0]], 0.3, mark(0, 0, 0.88)); }     // (dug earth, with a cut edge; its plants are in shrubs.js)
-    const bank = mark(1, 0.5, 0.74); for (const w of scene.water) if (w.kind !== 'ocean') for (const r of w.rings) { line([...r, r[0]], 13, bank); line([...r, r[0]], 2.6, PAVED); }
+    const bank = mark(1, 0.5, 0.74); for (const w of scene.water) if (w.kind !== 'ocean') for (const r of w.rings) { if (!inSquare(surface, r)) line([...r, r[0]], 13, bank); line([...r, r[0]], 2.6, PAVED); }
     for (const s of scene.streams) { line(s.points, s.width + 7, bank); line(s.points, s.width + 1.6, PAVED); }
     // round the buildings: in some gardens a lawn or a bed, and kept ground (the same draw of lots as the painter's)
     const shown = scene.buildings.filter(b => !b.style?.hide && !surface.courtBuildings?.has(b)), ringOf = b => [...b.rings[0], b.rings[0][0]];
@@ -92,7 +92,7 @@ export function landField(scene, preset, surface) {
       if (code === C.LOT && (surface.hardAt?.(x, z) || surface.forecourtAt?.(x, z) || surface.cycleAt?.(x, z) || surface.stationSquare?.maintained(x, z) || surface.underViaduct?.(x, z)) || code === C.FARM && surface.parkAt?.(x, z) || surface.deck?.at(x, z)) v = 3;
       else if (surface.parkAt?.(x, z)) v = 1; else if (code === C.GRASS || code === C.WOOD || code === C.FARM || code === C.CEMETERY || code === C.PLAY || code === C.LOT || code === C.SAND) v = 2; return asked[g] = v; };
     const rim = new Uint8Array(gn * gn), atRim = g => { if (rim[g]) return rim[g] === 2; let near = false; if (asked[g] === 1) { const c = g % gn, r = (g - c) / gn; for (let dr = -1; dr <= 1 && !near; dr++) for (let dc = -1; dc <= 1; dc++) { const cc = c + dc, rr = r + dr; if (cc >= 0 && rr >= 0 && cc < gn && rr < gn && open(rr * gn + cc) === 2) { near = true; break; } } } rim[g] = near ? 2 : 1; return near; };
-    const band = 96, canvas = document.createElement('canvas'); canvas.width = n; canvas.height = band; const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const band = 48, canvas = document.createElement('canvas'); canvas.width = n; canvas.height = band; const ctx = canvas.getContext('2d', { willReadFrequently: true });
     for (let y0 = 0; y0 < n; y0 += band) { const rows = Math.min(band, n - y0), za = y0 / k - half, zb = (y0 + rows) / k - half;
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.fillStyle = mark(0, 0, 0.72); ctx.fillRect(0, 0, n, band); ctx.setTransform(k, 0, 0, k, n / 2, n / 2 - y0); ctx.lineCap = ctx.lineJoin = 'round';
       for (const s of strokes) if (s.z1 >= za && s.z0 <= zb) { ctx.globalAlpha = s.alpha; s.run(ctx); }
