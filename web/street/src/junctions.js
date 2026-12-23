@@ -6,7 +6,7 @@ const DRIVABLE = ['arterial', 'street', 'lane', 'alley'];
 
 export function findJunctions(scene) {
   const roads = scene.roads.map((r, index) => ({ r, index })).filter(({ r }) => DRIVABLE.includes(r.kind) && r.points.length >= 2);
-  const key = p => Math.round(p[0] / 2) + ',' + Math.round(p[1] / 2), nodes = new Map();
+  const [ox, oz] = scene.origin || [0, 0], key = p => Math.round((p[0] + ox) / 2) + ',' + Math.round((p[1] + oz) / 2), nodes = new Map();   // (the same ends fall together in every square)
   for (const { r, index } of roads) {
     for (const atStart of [true, false]) {
       const pts = atStart ? r.points : [...r.points].reverse(), end = pts[0];

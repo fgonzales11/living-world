@@ -4,15 +4,14 @@
 import * as THREE from 'three';
 import { C, isRoad } from './surface.js';
 import { castConcreteTexture } from './textures.js';
+import { dampness } from './waterline.js';
 
 const CORNERS = [[0, 0], [1, 0], [0, 1], [1, 1]];
 /** cell(i): { faces: triangles of [x, y, z] with their normal up, edges: [ax, az, ya, bx, bz, yb, nx, nz] along the shoreline, n pointing at the water, skirts: the same where the cut ground meets ground that is not }. */
 export function shoreCut(surface) {
   if (surface.shoreCells) return surface.shoreCells;
-  const { n, step, heights, land, bed, split } = surface.terrain, half = surface.half, wet = surface.wet, lim = half - 0.01, made = new Map(), M = 2, q = step / M;
-  // (how wet it is about a point, over two and a half metres, nearer cells counting more: the line where that is one half runs smoothly along the mapped shore.
-  // Taken over the four cells about the point alone it followed the map's half-metre squares, and a quay askew to them, with its railing, ran in steps of a metre or two.)
-  const SP = [-1, -0.5, 0, 0.5, 1], SW = [1, 2, 3, 2, 1], damp = (x, z) => { let s = 0; for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) if (wet.at(Math.max(-lim, Math.min(lim, x + SP[a] + 0.01)), Math.max(-lim, Math.min(lim, z + SP[b] + 0.01)))) s += SW[a] * SW[b]; return s / 81; };
+  const { n, step, heights, land, bed, split } = surface.terrain, half = surface.half, wet = surface.wet, made = new Map(), M = 2, q = step / M;
+  const damp = dampness(wet);
   const cell = i => { if (made.has(i)) return made.get(i); const c = i % n, r = (i - c) / n, x0 = c * step - half, z0 = r * step - half, faces = [], edges = [], skirts = [];
     const y = (f, x, z) => { const a = (x - x0) / step, b = (z - z0) / step, tl = f[i], tr = f[i + 1], bl = f[i + n], br = f[i + n + 1]; return a + b <= 1 ? tl + (tr - tl) * a + (bl - tl) * b : br + (bl - br) * (1 - a) + (tr - br) * (1 - b); };
     const V = []; for (let b = 0; b <= M; b++) for (let a = 0; a <= M; a++) { const x = x0 + a * q, z = z0 + b * q; V.push([x, z, damp(x, z)]); }
@@ -33,6 +32,10 @@ function* shoreLines(surface, shore, kindOf) {
   const T = surface.terrain, ends = new Map(), all = [], key = (x, z) => Math.round(x * 50) + ',' + Math.round(z * 50); let made = 0;
   for (let i = 0; i < T.split.length; i++) { if (!T.split[i]) continue; if (++made % 60 === 0) yield 'quay'; const bed = Math.min(T.heights[i], T.heights[i + 1], T.heights[i + T.n], T.heights[i + T.n + 1]) - 0.6;
     for (const [ax, az, ya, bx, bz, yb, nx, nz] of shore.cell(i).edges) { const kind = kindOf((ax + bx) / 2, (az + bz) / 2, nx, nz), e = { a: [ax, az, ya, bed], b: [bx, bz, yb, bed], nx, nz, kind }; all.push(e); for (const p of [e.a, e.b]) { const k = key(p[0], p[1]); (ends.get(k) || ends.set(k, []).get(k)).push(e); } } }
+  // (a scrap of one kind in the middle of another is of that kind too: the railing of a promenade does not break off for a metre)
+  const SAME = new Set(['pier', 'quay', 'walk']), free = new Set(all); for (const first of all) { if (!SAME.has(first.kind) && first.kind !== 'revetted' || !free.delete(first)) continue; const run = [first], next = []; let L = Math.hypot(first.b[0] - first.a[0], first.b[1] - first.a[1]);
+    for (const end of ['a', 'b']) { let p = first[end]; for (;;) { const e = (ends.get(key(p[0], p[1])) || []).find(e => free.has(e) && e.kind === first.kind); if (!e) { next.push((ends.get(key(p[0], p[1])) || []).find(e => e.kind !== first.kind)?.kind); break; } free.delete(e); run.push(e); L += Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]); p = key(e.a[0], e.a[1]) === key(p[0], p[1]) ? e.b : e.a; } }
+    if (L < 2.5 && SAME.has(next[0]) && next[0] === next[1]) for (const e of run) e.kind = next[0]; }
   const left = new Set(all), out = []; for (const first of all) { if (!left.delete(first)) continue; const line = [first.a, first.b], N = [first.nx * Math.hypot(first.b[0] - first.a[0], first.b[1] - first.a[1]), 0]; let side = 0; if (out.length % 20 === 0) yield 'quay line';
     side = (first.b[0] - first.a[0]) * first.nz - (first.b[1] - first.a[1]) * first.nx > 0 ? 1 : -1;
     for (const tail of [true, false]) for (;;) { const p = tail ? line.at(-1) : line[0], next = (ends.get(key(p[0], p[1])) || []).find(e => left.has(e) && e.kind === first.kind); if (!next) break; left.delete(next); const o = key(next.a[0], next.a[1]) === key(p[0], p[1]) ? next.b : next.a; if (tail) line.push(o); else line.unshift(o); }
@@ -43,11 +46,23 @@ function* shoreLines(surface, shore, kindOf) {
   return out;
 }
 
+const WALKED = new Set([C.FOOTPATH, C.PROMENADE, C.SIDEWALK, C.PLAZA]);
+/** The built-up shoreline of a town, piece by piece, each with what is built along it. */
+export function* quayLines(scene, surface) {
+  const sea = (scene.water || []).some(w => w.kind === 'ocean'), keeps = (scene.pois || []).filter(q => q.class === 'castle'), at = (x, z) => surface.classAt(x, z);
+  const kindOf = (x, z, nx, nz) => { const inland = at(x - nx * 0.8, z - nz * 0.8), beneath = d => surface.pierAt?.(x - nx * d, z - nz * d) || 0, pier = beneath(0.8) || surface.wet.at(x - nx * 0.8, z - nz * 0.8) && beneath(0.4) || 0;   // (a strip of pier less than a metre wide along a bank is the bank)
+    if (inland === C.BUILDING) return 'house'; if (surface.deck.at(x, z) || surface.deck.at(x + nx, z + nz)) return pier ? 'pier under a deck' : 'under a deck'; if (pier) return pier === 2 ? 'stage' : 'pier';
+    // (on squares and vacant ground buildShore in scatter.js puts its own revetment here)
+    const far = at(x - nx * 2.8, z - nz * 2.8); if (!isRoad(inland) && inland !== C.WATER && !surface.deck.at(x - nx * 0.9, z - nz * 0.9) && (far === C.LOT || far === C.PLAZA || isRoad(far)) && !keeps.some(k => Math.hypot(k.x - x, k.z - z) <= 450)) return 'revetted';
+    const open = sea && [6, 13].every(d => { const u = x + nx * d, v = z + nz * d; return Math.abs(u) > surface.half || Math.abs(v) > surface.half || surface.wet.at(u, v); }); return open && [0.8, 2, 3.2].some(d => WALKED.has(at(x - nx * d, z - nz * d))) ? 'walk' : 'quay'; };
+  return yield* shoreLines(surface, shoreCut(surface), kindOf);
+}
+
 const DRY = '#b9b4a7', DAMP = '#8f8a7a', WEED = '#56613f', DEEP = '#36402f', TIMBER = '#9a8566', IRON = '#34393c', STEEL = '#7b8387';
 /** Walls, copings, piles, fenders, bollards and railings along every built-up shore. */
 export function* buildQuays(scene, preset, surface) {
   const T = surface.terrain; if (!T.split?.some?.(v => v)) return null; const shore = shoreCut(surface), sea = (scene.water || []).some(w => w.kind === 'ocean');
-  const keeps = (scene.pois || []).filter(q => q.class === 'castle'), at = (x, z) => surface.classAt(x, z), pos = [], nor = [], uv = [], col = [], tones = new Map(), tone = c => { let t = tones.get(c); if (!t) { const q = new THREE.Color(c); tones.set(c, t = [q.r, q.g, q.b]); } return t; };
+  const at = (x, z) => surface.classAt(x, z), pos = [], nor = [], uv = [], col = [], tones = new Map(), tone = c => { let t = tones.get(c); if (!t) { const q = new THREE.Color(c); tones.set(c, t = [q.r, q.g, q.b]); } return t; };
   const put = (P, n, colors, U) => { for (const k of [0, 1, 2, 0, 2, 3]) { pos.push(...P[k]); nor.push(...n); col.push(...tone(colors[k])); uv.push(...U[k]); } };
   const quad = (a, b, c, d, n, k, k2 = k) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 2.4, h = Math.hypot(d[0] - a[0], d[1] - a[1], d[2] - a[2]) / 2.4, s = (a[0] + a[2]) / 2.4; put([a, b, c, d], n, [k, k, k2, k2], [[s, a[1] / 2.4], [s + L, a[1] / 2.4], [s + L, a[1] / 2.4 + h], [s, a[1] / 2.4 + h]]); };
   // the colour of a wall by its height above the water: dry, then damp, then weed where the tide reaches, then dark
@@ -55,13 +70,9 @@ export function* buildQuays(scene, preset, surface) {
   // (its normal leans upwards a little: what light a wall in the shade gets comes from the sky and off the water, and with a level normal it was nearly black)
   const wall = (ax, az, bx, bz, low, topA, topB, m, B) => { const n = m[1] ? m : [m[0] * 0.92, 0.39, m[2] * 0.92]; for (let k = 1; k < B.length; k++) { const y0 = Math.max(low, B[k - 1][0]), y1 = B[k][0]; const a1 = Math.min(topA, y1), b1 = Math.min(topB, y1); if (y0 >= Math.max(topA, topB)) break; if (y1 <= low) continue; const a0 = Math.min(y0, topA), b0 = Math.min(y0, topB); quad([ax, a0, az], [bx, b0, bz], [bx, b1, bz], [ax, a1, az], n, B[k - 1][1], B[k][1]); } };
   const post = (x, z, r, low, top, B, cap = null, sides = 7) => { for (let k = 0; k < sides; k++) { const a = k / sides * 2 * Math.PI, b = (k + 1) / sides * 2 * Math.PI, m = (a + b) / 2; wall(x + Math.cos(a) * r, z + Math.sin(a) * r, x + Math.cos(b) * r, z + Math.sin(b) * r, low, top, top, [Math.cos(m), 0, Math.sin(m)], B); if (cap) put([[x, top, z], [x + Math.cos(a) * r, top, z + Math.sin(a) * r], [x + Math.cos(b) * r, top, z + Math.sin(b) * r], [x, top, z]], [0, 1, 0], [cap, cap, cap, cap], [[0, 0], [0, 0], [0, 0], [0, 0]]); } };
-  const flat = c => [[-999, c], [999, c]], WALKED = new Set([C.FOOTPATH, C.PROMENADE, C.SIDEWALK, C.PLAZA]);
-  const kindOf = (x, z, nx, nz) => { const inland = at(x - nx * 0.8, z - nz * 0.8), pier = surface.pierAt?.(x - nx * 0.4, z - nz * 0.4) || 0; if (inland === C.BUILDING) return 'house'; if (surface.deck.at(x, z) || surface.deck.at(x + nx, z + nz)) return pier ? 'pier under a deck' : 'under a deck'; if (pier) return pier === 2 ? 'stage' : 'pier';
-    // (on squares and vacant ground buildShore in scatter.js puts its own revetment here)
-    const far = at(x - nx * 2.8, z - nz * 2.8); if (!isRoad(inland) && inland !== C.WATER && !surface.deck.at(x - nx * 0.9, z - nz * 0.9) && (far === C.LOT || far === C.PLAZA || isRoad(far)) && !keeps.some(k => Math.hypot(k.x - x, k.z - z) <= 450)) return 'revetted';
-    const open = sea && [6, 13].every(d => { const u = x + nx * d, v = z + nz * d; return Math.abs(u) > surface.half || Math.abs(v) > surface.half || surface.wet.at(u, v); }); return open && [0.8, 2, 3.2].some(d => WALKED.has(at(x - nx * d, z - nz * d))) ? 'walk' : 'quay'; };
+  const flat = c => [[-999, c], [999, c]];
   let made = 0; for (let i = 0; i < T.split.length; i++) { if (!T.split[i]) continue; if (++made % 60 === 0) yield 'quay'; for (const [ax, az, ya, bx, bz, yb, nx, nz, ha, hb] of shore.cell(i).skirts) { const s = ya >= ha ? 1 : -1; quad([ax, Math.min(ya, ha), az], [bx, Math.min(yb, hb), bz], [bx, Math.max(yb, hb), bz], [ax, Math.max(ya, ha), az], [nx * s, 0, nz * s], DAMP, DRY); } }
-  const lines = yield* shoreLines(surface, shore, kindOf); let count = 0;
+  const lines = yield* quayLines(scene, surface); let count = 0;
   for (const { kind, points, side } of lines) { if (++count % 8 === 0) yield 'quay walls'; const under = kind.endsWith('under a deck'), pier = kind.startsWith('pier'), stage = kind === 'stage', out = under || kind === 'house' ? 0.02 : 0.16; let along = 0, posts = 0, bolts = 0, guards = 0, rails = 0;
     const seg = []; for (let k = 1; k < points.length; k++) { const [ax, az] = points[k - 1], [bx, bz] = points[k], L = Math.hypot(bx - ax, bz - az); if (L < 0.02) { seg.push(null); continue; } seg.push([(bx - ax) / L, (bz - az) / L, -(bz - az) / L * side, (bx - ax) / L * side, L]); }
     // at a corner both walls run on to where they meet

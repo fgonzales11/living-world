@@ -174,7 +174,10 @@ export function rig(g: HungSpan[], props: HungProp[], talls: Tall[], deck: DeckP
   if (!cables.length) return null;
   let bb: Rig['bb'] = [Infinity, Infinity, -Infinity, -Infinity]; const add = (x: number, n: number) => { bb = [Math.min(bb[0], x), Math.min(bb[1], n), Math.max(bb[2], x), Math.max(bb[3], n)]; }; for (const c of cables) for (const [x, n] of c.p) add(x, n); for (const w of towers) { add(w.x - 60, w.n - 60); add(w.x + 60, w.n + 60); }
   // the deck beside a place on the bridge: the nearest to the line of the towers, a carriageway rather than a track or a path
-  const way = (x: number, n: number) => { const t = T(x, n); let b: DeckPoint | null = null, at = 60; for (const d of deck) { const q = Math.abs(T(d.x, d.n) - t) * 2 + Math.abs(-(d.x - cx) * un + (d.n - cn) * ux) + (d.car ? 0 : 20); if (q < at) { at = q; b = d; } } return b; };
+  // (of two decks one over the other always the upper: taken by turns, they made whatever stands on them go up and down by the ten metres between)
+  const side = (d: DeckPoint) => -(d.x - cx) * un + (d.n - cn) * ux;
+  const way = (x: number, n: number) => { const t = T(x, n); let b: DeckPoint | null = null, at = 60; for (const d of deck) { const q = Math.abs(T(d.x, d.n) - t) * 2 + Math.abs(-(d.x - cx) * un + (d.n - cn) * ux) + (d.car ? 0 : 20); if (q < at) { at = q; b = d; } }
+    let top = b; if (b) for (const d of deck) if (d.car && d.z > top!.z && d.z > b.z + 3 && Math.abs(T(d.x, d.n) - t) < 12 && Math.abs(side(d) - side(b)) < 8) top = d; return top; };
   const ends = held.flatMap(([a, b]) => [a, b]).sort((a, b) => T(...a) - T(...b));
   return { name, kind, paint, towers, cables, hangers, held, bb, on, way, from: ends[0], to: ends[ends.length - 1] };
 }

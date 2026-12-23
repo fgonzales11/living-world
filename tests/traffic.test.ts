@@ -98,7 +98,7 @@ describe('people', () => {
 });
 
 // @ts-expect-error plain JavaScript
-import { placesIn } from '../web/street/src/people.js';
+import { placesIn, sittingPlaces } from '../web/street/src/people.js';
 describe('people and the roadway', () => {
   /** The class of the ground of the made-up town (surface.js): street 16 or lane 15 on a carriageway, pavement 12 beside it, a plaza 4, lots 0. */
   const kind = (x: number, z: number) => { let best = 0; for (const r of roads) { const [a, b] = r.points, dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz))), d = Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t);
@@ -120,4 +120,25 @@ describe('people and the roadway', () => {
       const s = p.v < 0.2 ? (slow.get(p) || 0) + 1 / 30 : 0; slow.set(p, s); worst = Math.max(worst, s); } });
     expect(worst).toBeLessThan(1); expect(deep).toBe(0);
   }, 60000);
+  it('walkers give those who stand, wait or sit a berth: ten minutes, every place taken, no pass under 0.45 m between middles', () => {
+    const t = makeTraffic({ ...TRAFFIC, people: 36, peopleNear: 0, peopleFar: 240, peopleGone: 400 }, dice(5)), where = town('right', { kind }), who = me(44, 40, { v: 0 }); t.enter(where, null, plan(where));
+    const places = placesIn(where, t.walks), cell = new Map<string, any[]>(); for (const p of places) { const k = `${Math.floor(p.x / 2)},${Math.floor(p.z / 2)}`; (cell.get(k) || cell.set(k, []).get(k)!).push(p); }
+    let close = 0, least = 9; const kinds: Record<string, number> = {};
+    run(t, 600, who, () => { for (const p of t.people) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of cell.get(`${Math.floor(p.x / 2) + a},${Math.floor(p.z / 2) + b}`) || []) { const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < 0.45) { close++; kinds[q.kind] = (kinds[q.kind] || 0) + 1; } least = Math.min(least, d); } });
+    console.log(`walkers and those who stand: ${places.length} places, ${close} moments under 0.45 m`, kinds, `nearest ${least.toFixed(2)} m`);
+    expect(close).toBe(0);
+  }, 120000);
+  it('the same ground offers the same places, looks and kinds in two squares cut from one town', () => {
+    // streets every 80 m of a town larger than a square; each square shows what lies within 250 m of its own middle, and knows where the common origin is
+    const cut = (mx: number, mz: number) => { const xs = []; for (let a = -800; a <= 800; a += 80) xs.push(a);
+      const rs = [...xs.filter((a) => Math.abs(a - mx) < 245).map((a) => line('street', 7, 2.4, [a - mx, -250], [a - mx, 250])), ...xs.filter((a) => Math.abs(a - mz) < 245).map((a) => line('street', 7, 2.4, [-250, a - mz], [250, a - mz]))];
+      const classOf = (x: number, z: number) => { let best = 0; for (const r of rs) { const [a, b] = r.points, d = a[0] === b[0] ? Math.abs(x - a[0]) : Math.abs(z - a[1]); if (d < 3.5) return 16; if (d < 5.9) best = 12; } return best; };
+      const where = { graph: buildRoadGraph(rs, 500, { side: 'right' }), roads: rs, side: 'right', half: 250, origin: [mx, mz], ground: () => 0, walkable: () => true, kind: classOf, rail: () => false, signals: () => [], crossings: () => [], movers: [] };
+      const city = { traverse: (f: (o: any) => void) => f({ userData: { seats: [{ x: 2 - mx, z: 10 - mz, rot: 0, wide: 1.5, up: 0.455 }, { x: 31 - mx, z: -52 - mz, rot: 1, wide: 1.3, up: 0.455 }], stops: [{ x: 12 - mx, z: 44 - mz, rot: 0.3 }] } }) };
+      const all = placesIn(where, plan(where).walks, city), key = (p: any) => `${(p.x + mx).toFixed(2)},${(p.z + mz).toFixed(2)},${p.kind},${p.look.toFixed(6)},${(((p.heading % 6.2832) + 6.2832) % 6.2832).toFixed(3)}`;
+      return { all, shared: (mx2: number, mz2: number) => new Set(all.filter((p: any) => Math.max(Math.abs(p.x), Math.abs(p.z)) < 150 && Math.max(Math.abs(p.x + mx - mx2), Math.abs(p.z + mz - mz2)) < 150).map(key)), sits: sittingPlaces(city, where).map(key).sort() }; };
+    const a = cut(0, 0), b = cut(100, 0), c = cut(-37, 61);
+    expect(a.sits.length).toBeGreaterThan(0); expect(b.sits).toEqual(a.sits); expect(c.sits).toEqual(a.sits);
+    for (const [p, q, mp, mq] of [[a, b, [0, 0], [100, 0]], [a, c, [0, 0], [-37, 61]]] as any) { const one = p.shared(...mq), two = q.shared(...mp); expect(one.size).toBeGreaterThan(60); expect([...one].filter((k: string) => !two.has(k))).toEqual([]); expect([...two].filter((k: string) => !one.has(k))).toEqual([]); }
+  });
 });

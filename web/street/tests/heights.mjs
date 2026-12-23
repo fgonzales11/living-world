@@ -5,7 +5,8 @@ import { buildScene } from '../src/spec.js';
 import { buildSurface } from '../src/surface.js';
 import { footing } from '../src/footing.js';
 import { beyondField } from '../src/beyond.js';
-import { shoreCut } from '../src/quays.js';
+import { shoreCut, quayLines } from '../src/quays.js';
+import { finish } from '../src/steps.js';
 import { buildRoadGraph } from '../src/road-graph.js';
 import { treads, stepsFrom } from '../src/stair-treads.js';
 
@@ -66,4 +67,25 @@ for (const terrain of [null, land(() => 5)]) { // one road over another: clear o
   const tops = list.filter(t => t.x < 5 && t.nose).map(t => t.y); tops.forEach((y, k) => assert.ok(Math.abs(y - 1 - (k + 1) * list[0].riser) < 1e-6)); assert.ok(Math.abs(tops.at(-1) - 2.62) < 1e-6, 'the last step is level with the top');
   assert.equal(stepsFrom({ kind: 'street' }), Infinity); assert.equal(treads([[0, 0, 1], [20, 0, 2]], stepsFrom({ kind: 'footpath' })).length, 0, 'a ramp stays a ramp');
 }
-console.log('Heights: flyover, ways up, four levels, steps, hill under a bridge, treads, hillside, footing, shore and beyond passed');
+{ // the Caspian: a sea whose whole shore lies 28 m below the others is level with that shore, not with the ocean; behind a dyke the sea stays the sea
+  const square = z0 => [[[-150, z0], [150, z0], [150, 150], [-150, 150], [-150, z0]]], sea = { rings: square(0), class: 'ocean', brunnel: '' };
+  for (const [low, bed] of [[-28, -28], [-12, -12], [-28, -40]]) { const g = land((x, z) => (z > 0 ? 0 : -z / 50)); g.minElevation = low; g.water = g.heights.map(() => bed - low);
+    const { surface } = town({ terrain: g, water: [sea], roads: [road([[0, -140], [0, -5]], 'secondary')] }), level = surface.waterAt(0, 60);
+    assert.ok(level > -2.6 && level < 0.3, `an inland sea at the foot of its town: ${level.toFixed(2)}`); assert.ok(surface.heightAt(60, -8) < 1.6 && surface.heightAt(60, -60) < 1.8, 'no bank in front of the town'); }
+  { const g = land((x, z) => (z > 0 || z < -30 ? 0 : 6)); g.minElevation = -4; g.water = g.heights.map(() => -8); const { surface } = town({ terrain: g, water: [sea] }), level = surface.waterAt(0, 60); assert.ok(level > 2.9 && level < 4, `the sea before a dyke: ${level.toFixed(2)}`); }
+}
+{ // a line jetty with its path on it, whatever the length of the path: level to its end, on the pier itself and not on a bridge down to the water
+  for (let k = 0; k < 24; k++) { const L = 18 + k * 2.13, a = 0.1 * (k % 5), ux = Math.sin(a), uz = Math.cos(a), P = [[0, -20], [ux * L, uz * L]], q = [[-uz * 1.2, ux * 1.2], [ux * L - uz * 1.2, uz * L + ux * 1.2], [ux * L + uz * 1.2, uz * L - ux * 1.2], [uz * 1.2, -ux * 1.2]];
+    const { surface } = town({ terrain: land((x, z) => (z > 0 ? 0 : 2.6)), water: [{ rings: [[[-150, 0], [150, 0], [150, 150], [-150, 150], [-150, 0]]], class: 'lake', brunnel: '' }], areas: [{ rings: [[...q, q[0]]], class: 'pier', subclass: 'pier', layer: 'transportation' }], roads: [road([[0, -20], [0, 0], P[1]], 'path')] });
+    const hs = []; let y = null; for (let d = 4; d < L - 0.6; d++) hs.push(y = surface.groundAt(ux * d, uz * d, y)); assert.ok(Math.max(...hs) - Math.min(...hs) < 0.3, `jetty of ${L.toFixed(1)} m: ${hs.map(v => v.toFixed(1))}`); assert.equal(surface.bridges.length, 0);
+    assert.ok(!surface.wet.at(ux * (L - 0.3), uz * (L - 0.3)) && surface.heightAt(ux * (L - 0.3), uz * (L - 0.3)) > surface.waterAt(ux * (L - 0.3), uz * (L - 0.3)) + 0.1, `the end of the jetty of ${L.toFixed(1)} m is dry`); }
+}
+{ // a pier at any slant to the map's squares: one edge round it, straight along both sides and as far from the middle on the one as on the other; a slit between two parts of a landing is closed
+  const sea = [{ rings: [[[-150, 0], [150, 0], [150, 150], [-150, 150], [-150, 0]]], class: 'ocean', brunnel: '' }], pier = r => ({ rings: [[...r, r[0]]], class: 'pier', subclass: 'pier', layer: 'transportation' }), ground = land((x, z) => (z > 0 ? 0 : 2.6));
+  for (let k = 0; k < 16; k++) { const a = -0.75 + k * 0.1, ux = Math.sin(a), uz = Math.cos(a), w = 2.6, L = 110, at = (d, o) => [ux * d + uz * o, uz * d - ux * o];
+    const { scene, surface } = town({ terrain: ground, water: sea, areas: [pier([at(-8, w), at(L, w), at(L, -w), at(-8, -w)])], roads: [road([at(-14, 0.6), at(L - 1, 0.6)], 'path')] });
+    const lines = finish(quayLines(scene, surface)).filter(l => l.kind.startsWith('pier') && l.points.some(p => p[0] * ux + p[1] * uz > 20)); assert.equal(lines.length, 1, `a pier at ${a.toFixed(2)}: its edge in ${lines.length} pieces`);
+    for (const side of [-1, 1]) for (const p of lines[0].points) { const d = p[0] * ux + p[1] * uz, o = p[0] * uz - p[1] * ux; if (d > 10 && d < L - 3 && o * side > 0) assert.ok(Math.abs(o * side - w) < 0.3, `a pier at ${a.toFixed(2)}: its edge ${(o * side).toFixed(2)} m from the middle`); } }
+  const { surface } = town({ terrain: ground, water: sea, areas: [pier([[-10, -5], [0, -5], [0, 40], [-10, 40]]), pier([[1, -5], [10, -5], [10, 40], [1, 40]])] }); for (let z = 5; z < 38; z++) assert.ok(!surface.wet.at(0.5, z), 'no slit in a landing'); assert.ok(surface.wet.at(14, 20));
+}
+console.log('Heights: flyover, ways up, four levels, steps, hill under a bridge, treads, inland sea, jetties, slanting piers, hillside, footing, shore and beyond passed');
