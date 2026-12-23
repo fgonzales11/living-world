@@ -15,6 +15,7 @@ import { slimSteps } from './style/slim.js';
 import { finish } from './steps.js';
 import { LEVELS, QUALITY } from './style/quality.js';
 import { CODE_GROUND, ROAD } from './style/code-look.js';
+import { naturalGround } from './style/land.js';
 import { registerLandmarks, registerBuilder, listLandmarks } from './landmarks.js';
 
 // Landmark packs are plain JSON files: { "format": "hakoniwa-landmarks-v1", "landmarks": [ ... ] } (see docs/LANDMARKS.md).
@@ -164,7 +165,7 @@ export async function boot() {
     look.mood = { ...look.mood, clouds: Math.round((look.mood.clouds || 0) * Number(byId('clouds').value)), fogDensity: look.mood.fogDensity * Number(byId('fog').value) };
     look.props = { ...look.props, railway: rail };
     look.trees = { ...look.trees, street: { ...look.trees.street, amount: Number(byId('street-trees').value) } };
-    if (start.style === 'code') { look.ground = { ...look.ground, ...CODE_GROUND }; look.roadAlpha = ROAD; }
+    if (start.style === 'code') { look.ground = { ...look.ground, ...CODE_GROUND }; look.roadAlpha = ROAD; } else naturalGround(look);
     look.showShopNames = byId('shop-names').checked;
     look.architecturalDetail = byId('realism').checked;
     return look;

@@ -22,6 +22,7 @@ import { lifeTime } from './life.js';
 import { lotRnd, mixHex, lotBlobs, urbanField } from './lot.js';
 import { groundPattern, toTexture, waterTexture, rippleNormal } from './textures.js';
 import { findJunctions } from './junctions.js';
+import { landField, LAND_COLOUR, LAND_HEAD, LAND_NORMAL, LAND_ROUGH } from './style/land.js';
 const addAll = (group, list) => { if (list.length) group.add(...list); };   // adding an empty list of meshes is not an error
 
 function offsetLine(points, d) {
@@ -613,7 +614,7 @@ export function groundPainter(scene, preset, surface) {
     ctx.lineCap = 'butt';
     // (under a deck over land — a footbridge, a station deck — the ground is plain paved ground, not a grassy river bank)
     { const underDeck = pattern(ctx, 'lot', mixHex(G.lot, '#8f8b84', 0.6), 0.9);
-      for (const b of surface.bridges) if (b.points.length > 2) stroke(ctx, b.points.slice(1, -1).map(p => [p[0], p[1]]), b.width + 0.3, b.deck ? underDeck : bank); }
+      for (const b of surface.bridges) if (b.points.length > 2) stroke(ctx, b.points.slice(1, -1).map(p => [p[0], p[1]]), b.width + 0.3, b.deck || preset.natural ? underDeck : bank); }
     ctx.lineCap = 'round';
     // shadow at the foot of buildings (blends the join with the ground)
     for (const b of nearby) if (!b.style?.hide && !(b.minHeight>0)) for (const ring of b.rings) {
@@ -671,24 +672,26 @@ function detailTexture() {
   return t;
 }
 // Ground finish: grain, stains (signs of use), drifting cloud shadows, puddles on rainy days
-function addGroundDetail(material, detail, { roadMask, clouds = 0, puddles = 0, near = null, night = 0, reflection = null } = {}) {
+function addGroundDetail(material, detail, { roadMask, clouds = 0, puddles = 0, near = null, night = 0, reflection = null, land = null } = {}) {
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { uDetail: { value: detail }, uLifeTime: lifeTime, uClouds: { value: clouds }, uPuddles: { value: puddles }, uNightDim: { value: night } });
+    if (land) { Object.assign(shader.uniforms, land.uniforms); shader.vertexShader = 'varying float vGroundY;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGroundY = position.y;'); }
     if (near) Object.assign(shader.uniforms, { uNearMap: near.map, uNearRect: near.rect, uMidMap: near.midMap, uMidRect: near.midRect });
     shader.vertexShader = 'varying vec2 vGroundXZ;\nvarying float vGroundUp;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGroundXZ = position.xz; vGroundUp = normal.y;');
-    shader.fragmentShader = 'uniform sampler2D uDetail;\nuniform float uLifeTime, uClouds, uPuddles, uNightDim;\nvarying vec2 vGroundXZ;\nvarying float vGroundUp;\nfloat groundPuddle = 0.0, streetWet = 0.0, wetGrain = 0.0;\n' + (near ? 'uniform sampler2D uNearMap, uMidMap;\nuniform vec4 uNearRect, uMidRect;\n' : '') + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    shader.fragmentShader = 'uniform sampler2D uDetail;\nuniform float uLifeTime, uClouds, uPuddles, uNightDim;\nvarying vec2 vGroundXZ;\nvarying float vGroundUp;\nfloat groundPuddle = 0.0, streetWet = 0.0, wetGrain = 0.0;\n' + (near ? 'uniform sampler2D uNearMap, uMidMap;\nuniform vec4 uNearRect, uMidRect;\n' : '') + (land ? LAND_HEAD : '') + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       ${near ? `{ vec2 muv = (vGroundXZ - uMidRect.xy) / uMidRect.z;                         // a little further out, medium detail
         float mk = uMidRect.w * smoothstep(0.0, 0.1, min(min(muv.x, 1.0 - muv.x), min(muv.y, 1.0 - muv.y)));
         if (mk > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uMidMap, muv).rgb, mk);
         vec2 nuv = (vGroundXZ - uNearRect.xy) / uNearRect.z;                      // underfoot, switch to the finely repainted picture (fading back to the base picture at its edges)
         float nk = uNearRect.w * smoothstep(0.0, 0.1, min(min(nuv.x, 1.0 - nuv.x), min(nuv.y, 1.0 - nuv.y)));
         if (nk > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uNearMap, nuv).rgb, nk); }` : ''}
+      ${land ? LAND_COLOUR : ''}
       // By night colour drains out of the ground: a lawn is a dark patch, not a green one (grass kept its daytime green under the moonlight
       // and, being paler than asphalt, seemed to glow from above).
       if (uNightDim > 0.0) { float nl = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(nl) * vec3(0.86, 0.94, 1.08), 0.62 * uNightDim) * mix(1.0, 0.42 + 0.58 * (1.0 - smoothstep(0.12, 0.55, nl)), uNightDim); }
       diffuseColor.rgb *= 0.80 + 0.40 * texture2D(uDetail, vGroundXZ * 0.61).r + 0.15 * (texture2D(uDetail, vGroundXZ * 0.047 + 0.31).g - 0.5) + 0.10 * (texture2D(uDetail, vGroundXZ * 0.23 + 0.57).g - 0.5);
       float stain = smoothstep(0.52, 0.66, texture2D(uDetail, vGroundXZ * 0.021 + 0.7).g) * smoothstep(0.40, 0.62, texture2D(uDetail, vGroundXZ * 0.093 + 0.2).g);
-      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.71, 0.66), stain);
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.71, 0.66), stain${land ? ' * (1.0 - 0.8 * landK)' : ''});
       vec2 drift = vec2(uLifeTime * 1.6, uLifeTime * 0.7);
       float cloud = texture2D(uDetail, (vGroundXZ + drift) * 0.0016).g * 0.65 + texture2D(uDetail, (vGroundXZ + drift * 1.3) * 0.0043 + 0.4).g * 0.35;
       diffuseColor.rgb *= 1.0 - uClouds * smoothstep(0.525, 0.6, cloud);
@@ -714,6 +717,7 @@ function addGroundDetail(material, detail, { roadMask, clouds = 0, puddles = 0, 
       diffuseColor.rgb *= 1.0 - 0.45 * groundPuddle;`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.085, groundPuddle);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor *= 1.-groundPuddle;');
+    if (land) shader.fragmentShader = shader.fragmentShader.replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n  ${LAND_ROUGH} metalnessFactor *= 1.0 - max(landK, looseK);`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n  ${LAND_NORMAL}`);
     if (reflection) {
       Object.assign(shader.uniforms,reflection);
       shader.vertexShader='varying vec3 vWetSite;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvWetSite=position;');
@@ -783,7 +787,7 @@ function addGroundDetail(material, detail, { roadMask, clouds = 0, puddles = 0, 
         #include <opaque_fragment>`);
     }
   };
-  material.customProgramCacheKey = () => 'ground-detail-5' + (reflection ? '-wet' : '') + (near ? '-near' : '');
+  material.customProgramCacheKey = () => 'ground-detail-5' + (reflection ? '-wet' : '') + (near ? '-near' : '') + (land ? '-land' : '');
   material.userData.detail = detail;
   if (roadMask) scannedSurface(material, false, roadMask);
   return material;
@@ -799,6 +803,7 @@ export function* groundSteps(scene, preset, surface, options = {}, paint=groundP
     uWetLevel:{value:0}, uReflStrength:{value:0}
   } : null;
   group.wetReflection=reflection;
+  const land = group.land = landField(scene, preset, surface);              // lawn, earth and sand as they are, and what the grass grows by (style/land.js)
   const { n, step, heights } = surface.terrain, half = scene.size / 2, G = preset.ground;
   tiles = tiles || Math.max(1, Math.min(4, Math.ceil(scene.size / 240)));
   // Classify roads independently of their paint, so cracks stop at kerbs.
@@ -909,11 +914,12 @@ export function* groundSteps(scene, preset, surface, options = {}, paint=groundP
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(index);
     g.computeVertexNormals();
-    const mesh = new THREE.Mesh(g, addGroundDetail(new THREE.MeshStandardMaterial({ map: texture, roughness: preset.mood.wet ? 0.32 : 0.95, metalness: preset.mood.wet ? 0.12 : 0 }), detail, { roadMask, clouds: preset.mood.night || preset.mood.precipitation ? 0 : preset.conditions?.weather === 'cloudy' ? 0.1 : 0.22, puddles: preset.mood.wet ? 1 : 0, reflection, near, night: preset.mood.night ? 1 : 0 }));
+    const mesh = new THREE.Mesh(g, addGroundDetail(new THREE.MeshStandardMaterial({ map: texture, roughness: preset.mood.wet ? 0.32 : 0.95, metalness: preset.mood.wet ? 0.12 : 0 }), detail, { roadMask, clouds: preset.mood.night || preset.mood.precipitation ? 0 : preset.conditions?.weather === 'cloudy' ? 0.1 : 0.22, puddles: preset.mood.wet ? 1 : 0, reflection, near, night: preset.mood.night ? 1 : 0, land }));
     if (preset.roadAlpha) mesh.material.userData.roadAlpha = preset.roadAlpha;
     mesh.name = `Terrain ${tx}-${ty}`; mesh.receiveShadow = true;
     group.add(mesh);
   }
+  if (land) { yield* land.draw(); detail.addEventListener('dispose', () => land.uniforms.uLand.value.dispose()); group.landNoise = detail; group.landClouds = preset.mood.night || preset.mood.precipitation ? 0 : preset.conditions?.weather === 'cloudy' ? 0.1 : 0.22; }
   // sides of the diorama (the base)
   const batch = new Batch(), floor = heights.reduce((m, v) => (v < m ? v : m), Infinity) - 6;   // (not Math.min(...heights): a large town has more heights than a call can take arguments)
   const edge = (i0, di) => { for (let k = 0; k < n - 1; k++) {

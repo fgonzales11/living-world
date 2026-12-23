@@ -189,6 +189,9 @@ export function scannedSurface(material, wall, roadMask, cladding = 0) {
         // Keep saturated planting and bright markings close to their mapped colour.
         weight *= 1.0 - .85 * smoothstep(.03,.12,diffuseColor.g - diffuseColor.r);
         weight *= 1.0 - .7 * smoothstep(.36,.72,diffuseColor.g);
+        #ifdef LAND_GREEN
+          weight *= 1.0 - max(landK, looseK);
+        #endif
         `}
         vec2 bevel=vec2(0.);
         if (weight > .001) {

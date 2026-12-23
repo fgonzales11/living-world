@@ -28,6 +28,7 @@ import { streetLight, groundContact } from './style/street-light.js';
 import { buildPrecipitation, buildGlows, buildSpills, timeAt } from './atmosphere.js';
 import { quality } from './style/quality.js';
 import { greenBeyond } from './style/foliage.js';
+import { grassSteps, matchBeyond } from './style/grass.js';
 import { lifeTime, buildNearGrass, buildBirds, buildAir, buildMist, buildRainbow, buildSkyShow } from './life.js';
 
 /** Builds the town. (townSteps is the same work, stopping often: see steps.js.) */
@@ -232,7 +233,7 @@ export function* townSteps(scene, preset, options = {}) {
       const gs = new THREE.BufferGeometry(); gs.setAttribute('position', new THREE.Float32BufferAttribute(top, 3)); gs.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gs.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 2)); gs.setIndex(seaIdx); gs.computeVertexNormals();
       const seaMesh = new THREE.Mesh(gs, water.material); seaMesh.name = 'Sea beyond'; seaMesh.frustumCulled = false; seaMesh.renderOrder = 1; seaMesh.receiveShadow = false; environment.add(seaMesh); water.userData.seaBeyond=seaMesh.uuid; }
   }
-  if (trees.userData.lod) environment.add(yield* trees.userData.lod.beyond(scene, preset, surface, trees.userData.spec));   // trees beyond the square, and the far form of all of them
+  if (trees.userData.lod) environment.add(yield* trees.userData.lod.beyond(scene, preset, surface, trees.userData.spec)), matchBeyond(environment, preset);   // trees beyond the square, and the far form of all of them
   yield 'beyond';
   // The real skyline. Where the map carries one (raw.horizon: the angle of the land above the horizon in each direction, from elevation data),
   // the mountains round the town stand where they really are, as hazy silhouettes far off. This is map data, not decoration, so it is shown by
@@ -302,7 +303,7 @@ export function* townSteps(scene, preset, options = {}) {
     if (spills) environment.add(spills);
   }
   yield 'glows';
-  const nearLife = options.life === false ? null : buildNearGrass(surface, preset, { scene });
+  const nearLife = options.life === false ? null : (yield* grassSteps(scene, preset, surface, ground, lightField)) ?? buildNearGrass(surface, preset, { scene });
   const birds = options.life === false || mood.night || mood.precipitation ? null : buildBirds(scene.size);
   if (nearLife) environment.add(nearLife);
   if (birds) environment.add(birds);
@@ -326,7 +327,7 @@ export function* townSteps(scene, preset, options = {}) {
   const update = (dt, focus, eye) => {
     if(panes)panes.uSurveyWeight.value=access?.enabled&&detailReach>=1 ? access.strength.value*(dusk?.35:1) : 0;
     paintEdge?.(focus);
-    cull(eye || focus); trees.userData.lod?.update(eye || focus);
+    cull(eye || focus); trees.userData.lod?.update(eye || focus); if (eye || focus) lotEdges.userData.leaves?.(eye || focus);
     lifeTime.value += dt;
     railway.userData.update?.(dt);
     props.userData.update?.(dt);                                               // traffic signals
@@ -340,7 +341,7 @@ export function* townSteps(scene, preset, options = {}) {
     if (backdrop && !backdropOn) backdrop.visible = false;
     else if (backdrop && eye) { const up = eye.y - surface.heightAt(eye.x, eye.z), k = 1 - Math.min(1, Math.max(0, (up - 22) / 70)); backdrop.material.opacity = k * k * (3 - 2 * k); backdrop.visible = k > 0.01; }
     precipitation?.userData.update(dt, eye || focus || sky.position);
-    nearLife?.userData.update(focus); birds?.userData.update(focus); air?.userData.update(dt, eye || focus || sky.position, surface); mist?.userData.update(dt); rainbow?.userData.update(eye || focus || sky.position); skyShow?.userData.update(eye || focus || sky.position);
+    nearLife?.userData.update(ground.land ? eye || focus : focus); birds?.userData.update(focus); air?.userData.update(dt, eye || focus || sky.position, surface); mist?.userData.update(dt); rainbow?.userData.update(eye || focus || sky.position); skyShow?.userData.update(eye || focus || sky.position);
     if (flow) { const ripple = water.userData.ripple; ripple.offset.x -= dt * 0.021; ripple.offset.y += dt * 0.047; water.userData.update?.(dt); }   // the water pattern is carried along the flow (ground.js); only the ripples move separately
     if (focus) {
       // Where the sun's shadows are drawn. They cover a square that reaches further the further away you look from (so a view from the air has shadows

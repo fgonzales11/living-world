@@ -128,7 +128,7 @@ function buildAreas(raw, preset) {
   const areas = [], zones = [];
   for (const a of raw.areas) {
     const kind = preset.areaClass[a.class];
-    if (kind) areas.push({ rings: a.rings, kind });
+    if (kind) areas.push({ rings: a.rings, kind, was: a.subclass || a.class });
     const zone = preset.zoneClass[a.class];
     if (zone) zones.push({ rings: a.rings, kind: zone });
   }
