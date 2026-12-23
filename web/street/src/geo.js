@@ -71,16 +71,23 @@ export function walkPolyline(points, step, start = 0) {
   return out;
 }
 
-/** The origin of all squares, or a point whole kilometres from it that is near x, z: the map gives a street to the centimetre, and counted from far away that much of a turn in it is metres. */
-export const nearby = (origin, x, z) => [origin[0] - Math.round((x + origin[0]) / 1000) * 1000, origin[1] - Math.round((z + origin[1]) / 1000) * 1000];
 // Neighbouring squares share the streets along their seam, but each has them cut off at its own edge. What stands at even distances along a street is
 // therefore counted from a point common to both (`origin`: where the square's middle lies from the first one's), on the street's longest straight stretch,
 // so that a lamp or a tree is in the same place whichever square it is seen in. As walkPolyline, with the number of the step after the distance.
+// The map gives a street to the centimetre, and counted from far away that much of a turn in it is metres: the distance is therefore taken along the nearest
+// of 128 fixed directions, which both squares choose alike, and brought to the street's own length (1 / cos).
+const HEADINGS = 128;
+/** The nearest of the fixed directions to that of a line's longest straight stretch: the same number in every square that shows the line. */
+export function headingOf(points) {
+  let best = 0, heading = 0; for (let i = 1; i < points.length; i++) { const ex = points[i][0] - points[i - 1][0], ez = points[i][1] - points[i - 1][1], len = Math.hypot(ex, ez); if (len > best) { best = len; heading = headingTo(ex, ez); } }
+  return heading;
+}
+const headingTo = (ex, ez) => (Math.round(Math.atan2(ez, ex) / (2 * Math.PI) * HEADINGS) + HEADINGS) % HEADINGS;
 export function walkEven(points, step, origin, start = 0) {
   let first = 0;
   if (origin) { let best = 0, at = 0;
     for (let i = 1; i < points.length; i++) { const [ax, az] = points[i - 1], ex = points[i][0] - ax, ez = points[i][1] - az, len = Math.hypot(ex, ez);
-      if (len > best) { best = len; const [ox, oz] = nearby(origin, ax + ex / 2, az + ez / 2), u = ((ax + ox) * ex + (az + oz) * ez) / len - at; first = Math.ceil(u / step); start = first * step - u; } at += len; } }
+      if (len > best) { best = len; const turn = headingTo(ex, ez) / HEADINGS * 2 * Math.PI, hx = Math.cos(turn), hz = Math.sin(turn), u = ((ax + origin[0]) * hx + (az + origin[1]) * hz) * len / (ex * hx + ez * hz) - at; first = Math.ceil(u / step); start = first * step - u; } at += len; } }
   return walkPolyline(points, step, start).map((p, i) => [...p, first + i]);
 }
 /** Chances for what stands at a place: the same in every square that has the place in it. */

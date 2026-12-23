@@ -37,6 +37,13 @@ if (process.env.SHOW) console.log(rows.map(r => Object.values(r).join(' ')).join
   const at = o => walkEven([[7003, 4002], [7034, 4014]].map(([x, z]) => [r2(x - o[0]), r2(z - o[1])]), 7, o, 3).map(p => [p[0] + o[0], p[1] + o[1], p[5]]), a = at([7000.123, 4000.456]), b = at([6900.777, 4100.891]);
   a.forEach((p, i) => assert.ok(Math.hypot(p[0] - b[i][0], p[1] - b[i][1]) < 0.25 && p[2] === b[i][2]));
 }
+{ // streets in every direction, each cut off elsewhere by the next square and rounded: what stands along them stays, near the first square and far from it
+  let moved = 0, all = 0;
+  for (let k = 0; k < 400; k++) { const turn = k * 2.399963, d = [Math.cos(turn), Math.sin(turn)], far = (k % 5) * 1500, m = [470 + far, 480 - far], o2 = [m[0] + 200, m[1] + 200], along = (o, from, to) => walkEven([from, to].map(t => [r2(m[0] + d[0] * t - o[0]), r2(m[1] + d[1] * t - o[1])]), 24, o, 12).map(p => [p[0] + o[0], p[1] + o[1], p[5]]);
+    const a = along(m, -220, 130), b = along(o2, -90, 240), shared = a.filter(p => { const t = (p[0] - m[0]) * d[0] + (p[1] - m[1]) * d[1]; return t > -89 && t < 129; }); all += shared.length;
+    moved += shared.filter(p => !b.some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.3 && p[2] === q[2])).length; }
+  assert.ok(all > 3000 && moved <= all * 0.02, `${moved} of ${all} lamps moved`);
+}
 { // things that keep their distance do so in whatever order they come
   const number = placeNumber([0, 0]), list = Array.from({ length: 60 }, (_, i) => ({ x: (i * 37) % 200, z: (i * 91) % 170 })), kept = keepApart(list, 40, number), again = keepApart([...list].reverse(), 40, number);
   assert.ok(kept.length > 3); assert.deepEqual(new Set(kept), new Set(again)); for (const p of kept) for (const q of kept) assert.ok(p === q || Math.hypot(p.x - q.x, p.z - q.z) >= 40);

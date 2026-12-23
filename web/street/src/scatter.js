@@ -6,7 +6,7 @@ import { cycleSites } from './cycle-sites.js';
 import * as THREE from 'three';
 import { benchPlaces, playPlace } from './park-things.js';
 import { placeNumber, lattice, keepApart, walkShore, bothEnds, lights } from './same-place.js';
-import { walkPolyline, walkEven, nearby, chances, distanceField, rng, hash2, strokeLine, pointInPolygon, distToPolyline } from './geo.js';
+import { walkPolyline, walkEven, headingOf, chances, distanceField, rng, hash2, strokeLine, pointInPolygon, distToPolyline } from './geo.js';
 import { mergeColored, instanced, Batch, instancedByArea, FineBatch, contactShadows } from './mesh.js';
 import { treeLod } from './style/foliage.js';
 import { shrubKinds, shrubShape, leafCloud } from './style/shrubs.js';
@@ -1128,12 +1128,12 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
   }
 
   // utility poles and wires
-  const origin = scene.origin, across = points => { let best = 0, v = 0; for (let i = 1; i < points.length; i++) { const [ax, az] = points[i - 1], ex = points[i][0] - ax, ez = points[i][1] - az, len = Math.hypot(ex, ez); if (len > best) { best = len; const [ox, oz] = nearby(origin, ax + ex / 2, az + ez / 2); v = Math.round(((ax + ox) * ez - (az + oz) * ex) / len / 5); } } return v; };   // which line of the plan a street lies on
+  const origin = scene.origin;
   const poles = [], wire = [];
   for (const road of scene.roads) {
     if (!P.utilityPole || !P.utilityPole.roads.includes(road.kind)) continue;
     let prev = null;
-    const side = hash2(...(origin ? [across(road.points), 0] : road.points[0])) % 2 ? 1 : -1;
+    const side = hash2(...(origin ? [headingOf(road.points), 0] : road.points[0])) % 2 ? 1 : -1;
     for (const [x, z, dx, dz] of walkEven(road.points, P.utilityPole.spacing, origin, P.utilityPole.spacing * (0.3 + random() * 0.4))) {
       const spot = roadside(x, z, dx, dz, road, side);
       if (!spot) { prev = null; continue; }
@@ -1180,7 +1180,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
   // Lantern lines: on streets with buildings close on both sides, a rope across with paper lanterns hanging from it
   if (P.lanternLine) {
     const items = [], wires = [], colors = P.lanternLine.colors || ['#c8402d', '#efe6cf'];
-    scene.roads.forEach((road, index) => { const ri = origin ? Math.abs(across(road.points)) : index;
+    scene.roads.forEach((road, index) => { const ri = origin ? headingOf(road.points) : index;
       if (!P.lanternLine.roads.includes(road.kind) || road.bridge) return;
       for (const [x, z, dx, dz] of walkEven(road.points, P.lanternLine.spacing || 11, origin, 4)) {
         const reach = side => { for (let d = road.width / 2; d < road.width / 2 + 3.5; d += 0.4) if (inside(x - dz * side * d, z + dx * side * d) && grid.at(x - dz * side * d, z + dx * side * d) === C.BUILDING) return d; return 0; };
