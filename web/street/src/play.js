@@ -19,7 +19,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { C } from './surface.js';
 import { t } from './i18n.js';
 import { createWarm } from './style/warm.js';
-import { lighten, restored } from './style/lighten.js';
+import { lighten, restored, unsent, unsentPictures, setCard } from './style/lighten.js';
 import { createPostPipeline, stabiliseSunShadow } from './style/post-pipeline.js';
 import { turnDepth } from './style/depth.js';
 import { whoMoves } from './style/over-time.js';
@@ -48,6 +48,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   // 'high-performance': on a laptop with two graphics chips (most Windows laptops with a GeForce or Radeon) the browser otherwise gives a page the
   // weak one built into the processor. This was written and tuned on one fast Mac; nothing in it is Mac-only, but it never asked for the fast chip.
   const renderer = new THREE.WebGLRenderer({ antialias: !lite, preserveDrawingBuffer: true, powerPreference: 'high-performance', reversedDepthBuffer: true });   // (depth: style/depth.js)
+  setCard(renderer);
   const sharpness = () => Math.min(window.devicePixelRatio, lite ? 1.5 : quality.pixels);   // (a phone's own screen has three pixels to one; it starts at the lowest level for its memory's sake, not its speed)
   setLevel(lite ? 'low' : 'ultra', { lite });
   let reflections = true, lightOn = lite, qualityLock = false;                              // lightOn: the lowest level (style/quality.js); qualityLock: the highest, and it stays (setAuto)
@@ -253,6 +254,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     auto.pace.reset();   // a new town is measured afresh
     world = next; if (backdropOn != null) world.setBackdrop?.(backdropOn); world.setQuality?.();
     lighten(renderer.getContext(), world.city, world.environment);   // the big shapes are kept by the graphics card alone from here on
+    background(sendAhead(world)).catch(() => {});
     if (code) { if (!world.signed) world.environment.add(buildCodeSigns(world.lots || [], world.scene.buildings)); grain = streetGrain(world.scene.roads); }
     parkedAt = null; life.enter(world, shift && stay ? [...shift, 0] : null);
     scene3.add(world.city, world.environment);
@@ -306,9 +308,28 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     const [a, b, c] = lo.map((v, k) => (v + hi[k]) / 2); for (let i = 0; i < p.length; i += 3) { const x = p[i] - a, y = p[i + 1] - b, z = p[i + 2] - c, d = x * x + y * y + z * z; if (d > far) far = d; }
     return new THREE.Sphere(new THREE.Vector3(a, b, c), Math.sqrt(far)); }
   /** Makes a town ready to be drawn while another is on screen: its shaders, textures and shapes go to the graphics card one by one, and the ground is painted finely where one will arrive. */
+  // The first town of a visit: its big shapes that nobody has looked at yet are sent to the graphics card one by one, each drawn alone into a picture of four
+  // by four, so that the page can let go of its copy of them too (style/lighten.js). Towns made ready on the way are sent whole by ready().
+  function* sendAhead(town) {
+    for (let i = 0; i < 30; i++) { yield WAIT; if (town !== world) return; }   // (the first pictures first: they make the programs)
+    for (const v of unsentPictures(town.city, town.environment)) { if (town !== world || renderer.getContext().isContextLost()) return; renderer.initTexture(v); yield 'texture'; }
+    const list = unsent(town.city, town.environment); if (!list.length) return;
+    const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), eye = new THREE.PerspectiveCamera(50, 1, 0.2, 6000), lights = [];
+    scene3.traverse(o => { if (o.isLight) lights.push(o); });
+    try {
+      for (const o of list) {
+        if (town !== world || !renderer.getContext() || renderer.getContext().isContextLost()) return;
+        const was = [o.visible, o.frustumCulled, scene3.children, scene3.matrixWorldAutoUpdate, scene3.onBeforeRender, scene3.onAfterRender], shadows = renderer.shadowMap.autoUpdate, into = renderer.getRenderTarget();
+        o.visible = true; o.frustumCulled = false; renderer.shadowMap.autoUpdate = false; scene3.children = [...lights, o]; scene3.matrixWorldAutoUpdate = false; scene3.onBeforeRender = scene3.onAfterRender = () => {};
+        try { renderer.setRenderTarget(target); renderer.render(scene3, eye); }
+        finally { [o.visible, o.frustumCulled, scene3.children, scene3.matrixWorldAutoUpdate, scene3.onBeforeRender, scene3.onAfterRender] = was; renderer.shadowMap.autoUpdate = shadows; renderer.setRenderTarget(into); }
+        yield 'upload';
+      }
+    } finally { target.dispose(); }
+  }
   function* ready(next, shift) {
     if (code) { next.environment.add(buildCodeSigns(next.lots || [], next.scene.buildings)); next.signed = true; yield 'signs'; }
-    life.prepare(next); yield 'traffic';
+    life.prepare(next); yield 'traffic'; for (const step of life.prepareKerb(next)) yield step;   // (where cars may stand along its kerbs: in small pieces)
     lighten(renderer.getContext(), next.city, next.environment); yield 'lighten';
     surfaceFinish(next.city, finishMode === 'real'); next.urbanNight?.(finishMode === 'real'); next.setQuality?.(); yield 'finish';
     const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), eye = new THREE.PerspectiveCamera(50, 1, 0.2, 6000), lights = [], solids = [], seen = new Set();
@@ -327,13 +348,15 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       for (const until = performance.now() + 6000; left > 0 && performance.now() < until;) yield WAIT;
       for (const o of solids) {
         for (const m of [o.material].flat()) for (const v of [m?.map, m?.emissiveMap, m?.normalMap, m?.roughnessMap, m?.aoMap]) if (v?.isTexture && v.image && !seen.has(v)) { seen.add(v); renderer.initTexture(v); yield 'texture'; }
+        // and the pictures its shader takes besides (the ground has a good many: sent all in one, with its first drawing, they took 70 ms)
+        for (const m of [o.material].flat()) for (const u of Object.values(m && renderer.properties.get(m).uniforms || {})) for (const v of [u?.value].flat()) if (v?.isTexture && !v.isRenderTargetTexture && !v.isDepthTexture && v.image && !seen.has(v)) { seen.add(v); renderer.initTexture(v); yield 'texture'; }
         if (o.isMesh && !o.isInstancedMesh && !o.geometry.boundingSphere) { o.geometry.boundingSphere = ball(o.geometry.attributes.position.array); yield 'ball'; }
         // drawn once, alone, into a picture of four by four that nobody sees
         const was = [o.visible, o.frustumCulled, o.castShadow], shadows = renderer.shadowMap.autoUpdate, into = renderer.getRenderTarget();
         o.visible = true; o.frustumCulled = false; renderer.shadowMap.autoUpdate = false;
         try { renderer.setRenderTarget(target); staged([...lights, o], () => renderer.render(scene3, eye)); }
         finally { [o.visible, o.frustumCulled, o.castShadow] = was; renderer.shadowMap.autoUpdate = shadows; renderer.setRenderTarget(into); }
-        yield 'upload';
+        yield globalThis.hakoniwaTrace ? 'upload ' + o.name : 'upload';
       }
     } finally { target.dispose(); }
     const p = player.position, prime = next.ground?.userData.update?.prime; if (prime) { yield* prime({ x: p.x + shift[0], z: p.z + shift[1] }); for (const l of next.ground.userData.levels) { renderer.initTexture(l.texture); yield 'near texture'; } }

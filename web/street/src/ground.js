@@ -14,7 +14,7 @@ import {trench,ironCover} from './road-wear.js';
 // That way junction seams and overlapping surfaces never flicker, and any road network holds together.
 import { scannedSurface } from './style/surfaces.js';
 import * as THREE from 'three';
-import { Grid, distanceField, strokeLine, walkPolyline, polylineLength, distToPolyline } from './geo.js';
+import { Grid, distanceField, strokeLine, walkPolyline, walkEven, polylineLength, distToPolyline } from './geo.js';
 import { Batch, FineBatch } from './mesh.js';
 import { rng } from './geo.js';
 import { C } from './surface.js';
@@ -130,8 +130,8 @@ export function groundPainter(scene, preset, surface) {
   }
   for (const r of scene.roads) {
     if (!['lane', 'street'].includes(r.kind) || r.bridge) continue;
-    for (const [x, z, dx, dz, dist] of walkPolyline(r.points, 24, 12)) for (const side of [-1, 1]) {
-      const hsh = Math.abs(Math.round(x * 3.1 + z * 7.7 + side * 5)) % 10; if (!scene.groundHints && hsh > 3) continue;
+    for (const [x, z, dx, dz, dist] of walkEven(r.points, 24, scene.origin, 12)) for (const side of [-1, 1]) {   // counted from the origin common to all squares, and chosen by the place's numbers from there: the same car park in every square that shows the place
+      const hsh = Math.abs(Math.round((x + (scene.origin?.[0] || 0)) / 4) * 3 + Math.round((z + (scene.origin?.[1] || 0)) / 4) * 7 + side * 5) % 10;   // (whole numbers of a coarse lattice: a map's points are a centimetre apart from one square to the next) if (!scene.groundHints && hsh > 3) continue;
       const along = 7.5 + (hsh % 2) * 2.5, deep = 6.2, off = r.width / 2 + (r.sidewalk || 0) + 0.4, nx = -dz * side, nz = dx * side, cx = x + nx * (off + deep / 2), cz = z + nz * (off + deep / 2);
       if(sites.parking.some(q=>Math.hypot(q.cx-cx,q.cz-cz)<q.long*.71+6)||surface.forecourtAt(cx,cz)||cyclePoints.some(p=>Math.hypot(p.x-cx,p.z-cz)<6.5))continue;
       const candidates=new Set();

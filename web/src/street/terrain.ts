@@ -68,8 +68,10 @@ export function settle(s: Survey, size: number, { water, roofs, bridges }: Cover
   if (!fine) for (let pass = 0; pass < 4; pass++) { const w = land.map((q, k) => q * (v[k] > g[k] + 1 ? 0.15 : 1)); g = smooth(v, w, N, spread / step); }
   const lake = anySea ? smooth(v, sea.map((q) => q + 1e-9), N, 12 / step) : null, inner = (a: Float64Array) => { const out: number[] = []; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) out.push(a[(j + pad) * N + i + pad]); return out; };
   // Land behind dykes lies below the sea (Rotterdam, New Orleans): it is left there. Only the bed of the sea, which some surveys carry on into, is not land.
-  const heights = inner(g).map((h) => Math.max(-12, h)), t: any = makeTerrain(n, heights, s.source, s.link), min = t.minElevation, cm = (h: number) => Math.round((h - min) * 100) / 100;
-  if (lake) t.water = inner(lake).map((h) => cm(Math.max(-12, h)));
+  // The bed is told from land by its depth, below the town's own ground where that itself lies under the sea (Baku and the whole shore of the Caspian, at -28 m).
+  const dry = v.filter((_, k) => land[k] >= 1).sort(), floor = Math.min(-12, (dry.length ? dry[dry.length >> 1] : 0) - 12);
+  const heights = inner(g).map((h) => Math.max(floor, h)), t: any = makeTerrain(n, heights, s.source, s.link), min = t.minElevation, cm = (h: number) => Math.round((h - min) * 100) / 100;
+  if (lake) t.water = inner(lake).map((h) => cm(Math.max(floor, h)));
   if (s.afar) { const { v: a, n: m } = s.afar, q = smooth(a, null, m, 0.8); t.afar = { count: m, step: AFAR, heights: Array.from(q, cm) }; }
   return t;
 }

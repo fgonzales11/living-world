@@ -20,7 +20,7 @@ import { surfaceSteps, C } from './surface.js';
 import { groundPainter, groundSteps, buildWater, buildBridges, buildKerbs, buildDeckGuards } from './ground.js';
 import { buildRails } from './rails.js';
 import { buildHung } from './hung-bridges.js';
-import { backdropTexture } from './textures.js';
+import { backdropTexture, setWindowLights } from './textures.js';
 import { claimBridges } from './landmarks.js';
 import { beyondField } from './beyond.js';
 import { cutBeyond } from './style/water.js';
@@ -44,6 +44,7 @@ export const buildWorld = (...town) => finish(townSteps(...town));
 export function* townSteps(scene, preset, options = {}) {
   const t0 = performance.now();
   setDress(preset, scene.region);
+  setWindowLights(preset.mood?.night || preset.conditions?.time === 'evening' || preset.mood?.precipitation);
   const info=buildingInfo(scene),plan=findCourts(scene,info);
   // The fan of steel members is overhead. Only the hall and actual pads
   // flatten terrain and block pedestrians at street level.
@@ -290,9 +291,14 @@ export function* townSteps(scene, preset, options = {}) {
   Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, near: 1, far: 700 });
   Object.assign(sun.shadow, SUN_BIAS);
   // the fine map of the shadows near the eye (style/shadow-plane.js): a light that gives none
-  const near = new THREE.DirectionalLight('#ffffff', 0), nearAt = new THREE.Vector3(); near.name = 'Fine shadows'; near.visible = near.castShadow = !mood.night && quality.fineShadow > 0; near.shadow.mapSize.setScalar(quality.fineShadow || 2048);
+  const near = new THREE.DirectionalLight('#ffffff', 0), nearAt = new THREE.Vector3(); near.name = 'Fine shadows'; near.visible = near.castShadow = !mood.night && !quality.lite;
+  // The light stays in the list at every level: taking it out or in changes the count of lights, and with it every lit program of the town at once, on just the computers judged
+  // too slow. Where a level has no fine map it stands a thousand kilometres up with a map of sixteen texels drawn once, so that nothing lies within it and nothing is drawn for it.
+  const setFine = () => { const on = near.visible && quality.fineShadow > 0, size = on ? quality.fineShadow : 16; if (near.shadow.mapSize.x !== size) { near.shadow.mapSize.setScalar(size); near.shadow.map?.dispose(); near.shadow.map = null; }
+    near.shadow.autoUpdate = on; if (!on) { near.target.position.set(0, 1e6, 0); near.position.copy(near.target.position).addScaledVector(direction, 320); near.shadow.needsUpdate = true; } };
   Object.assign(near.shadow.camera, { left: -FINE.reach, right: FINE.reach, top: FINE.reach, bottom: -FINE.reach, near: 1, far: 700 }); { const { reach, ...rest } = FINE; Object.assign(near.shadow, rest); }
   environment.add(sky, hemi, sun, sun.target, near, near.target);
+  setFine();
   const access=preset.architecturalDetail && !mood.night ? yield* skyAccessSteps(site,surface,direction) : null;
   if(access)attachSkyAccess(city,access);
   const panes=buildings.glazing?.uniforms;
@@ -391,7 +397,7 @@ export function* townSteps(scene, preset, options = {}) {
       sun.position.copy(shadowAt).addScaledVector(direction, 320);
       sky.position.set(focus.x, 0, focus.z);
       sun.shadow.radius = SUN_BIAS.radius + (drift.value.x % 1) / 32;
-      if (near.visible) {                                                      // it lies round what is looked at from close by, and before the eye when that is further off
+      if (near.visible && near.shadow.autoUpdate) {                            // it lies round what is looked at from close by, and before the eye when that is further off
         nearAt.copy(focus); if (eye) { nearAt.sub(eye); const l = nearAt.length(); nearAt.multiplyScalar(l > 0.1 ? Math.min(l + 6, FINE.reach * 0.62) / l : 0).add(eye); }
         const fine = 2 * FINE.reach / near.shadow.mapSize.x, a = nearAt.dot(lightRight), b = nearAt.dot(lightUp); nearAt.addScaledVector(lightRight, Math.round(a / fine) * fine - a).addScaledVector(lightUp, Math.round(b / fine) * fine - b);
         near.target.position.copy(nearAt); near.position.copy(nearAt).addScaledVector(direction, 320); near.shadow.radius = FINE.radius + (drift.value.x % 1) / 32;
@@ -425,7 +431,7 @@ export function* townSteps(scene, preset, options = {}) {
     return T.exposure;
   };
   // Takes up what style/quality.js says now: the reach of small details and the size of the shadow map. (Trees, water and the rest read it as they are drawn.)
-  const setQuality = () => { setReach(detailReach = quality.detail); const size = Math.min(options.shadowSize || 4096, quality.shadow); if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; } near.visible = near.castShadow = !mood.night && quality.fineShadow > 0; };
+  const setQuality = () => { setReach(detailReach = quality.detail); const size = Math.min(options.shadowSize || 4096, quality.shadow); if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; } setFine(); };
   // For programs that use the town from outside (a simulation of people, a game): where the pedestrian crossings are, and what every level crossing
   // is doing now. pedestrianCrossings: [{ a: [x, z], b: [x, z] }] — the two ends of each crossing's centre line, kerb to kerb.
   // levelCrossings(): [{ id, x, z, down, closed, warning, decks: [{ ax, az, bx, bz, half, top }] }] — call it whenever the state is wanted.

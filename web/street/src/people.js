@@ -40,7 +40,7 @@ const PICTURES = [['body', '_body.webp', true, 1024, 512], ['bodyN', '_body_n.we
 /** Makes a body's pictures sharp or small again. Resolves when done. */
 export async function refine(body, sharp) {
   if (body.busy || body.sharp === sharp) return; body.busy = true;
-  try { await Promise.all(PICTURES.map(([k, end, srgb, big, small]) => body.pictures[k] && picture(body.info.id + end, sharp ? big : small, srgb, body.pictures[k]))); body.sharp = sharp; } catch { /* it stays as it is */ } finally { body.busy = false; }
+  try { await Promise.all(PICTURES.map(([k, end, srgb, big, small]) => body.pictures[k] && picture(body.info.id + end, sharp ? big : small, srgb, body.pictures[k]))); body.sharp = sharp; body.tries = 0; } catch { body.tries = (body.tries || 0) + 1; body.wait = performance.now() + 15000 * 4 ** (body.tries - 1); /* it stays as it is: asked again after 15 s, then a minute, and after the third time no more (sharpen) */ } finally { body.busy = false; }
 }
 // The normal maps hold roughness in blue (the normal's z follows from x and y); the body's picture holds in alpha where it is cloth, and only cloth takes the tint.
 // Even black cloth gives back some two hundredths of the light: the pictures go down to nothing, and people in the shade came out as holes.
@@ -162,6 +162,15 @@ function reachFor(upper, lower, end, target, hint) {
  * ground(x, z, y): the height there; base: the height the body was placed at. The hips go down with the lower foot and the knees bend for the rest.
  * (A difference of more than a step is a wall's foot or a drop, not somewhere to put a foot.)
  */
+/** How far before the middle of the seat the hips of this body must be for its back to touch the back rest and not go through it: the body's own points (as posed, every third), arms and all, at the height of the back rest. */
+function sitBack(rig, fwd, seat, back, lean) {
+  let most = -Infinity; rig.pelvis.getWorldPosition(vc); const size = rig.root.scale.y, hx = vc.x, hz = vc.z, v = va;
+  for (const m of rig.lods[0].children) { if (!m.isSkinnedMesh) continue; const n = m.geometry.attributes.position.count;
+    for (let i = 0; i < n; i += 3) { m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld); const h = v.y - seat; if (h < 0.08 || h > 0.42) continue;
+      const ax = v.x - hx, az = v.z - hz, across = ax * fwd.z - az * fwd.x; if (Math.abs(across) > 0.26 * size) continue;
+      const need = -(ax * fwd.x + az * fwd.z) - back - lean * (h - 0.1); if (need > most) most = need; } }
+  return most > -Infinity ? Math.max(-0.12, Math.min(0.12, most + 0.004)) : undefined;
+}
 function plant(rig, ground, base) {
   rig.root.updateMatrixWorld(true); let need = false;
   for (let i = 0; i < 2; i++) { rig.legs[i][2].getWorldPosition(F[i]); const g = ground(F[i].x, F[i].z, base + 0.3); rise[i] = Number.isFinite(g) && Math.abs(g - base) < 0.32 ? g - base : 0; if (Math.abs(rise[i]) > 0.012) need = true; }
@@ -180,16 +189,28 @@ const TINTS = [[1, 1, 1], [0.68, 0.77, 1], [1, 0.8, 0.66], [0.7, 0.92, 0.75], [0
  * The pavements' edges where someone may stand, from the routes people walk (traffic.js walkRoutes: the road is on the right of each): every few metres one
  * place, by the houses; at a route's end, by the crossing. A place is taken or not, and by whom, by its own coordinates, so a town has the same people each time.
  */
+/** A number 0..1 for a spot and a purpose, the same in every square that shows the spot: counted from the origin all squares share (town.origin, as scatter.js
+ *  does), to the nearest `grain` metres, so that the last digit of a coordinate cannot change who stands there. */
+export function chance(town, x, z, k, grain = 0.5) {
+  const o = town?.origin || [0, 0]; let h = Math.imul(Math.round((x + o[0]) / grain) | 0, 0x9e3779b1) ^ Math.imul(Math.round((z + o[1]) / grain) | 0, 0x85ebca6b) ^ Math.imul(k | 0, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+const LATTICE = 7;
 export function standingPlaces(walks, town) {
-  const out = [], hash = (x, z, k) => frac(Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453);
-  for (const w of walks) { const pts = w.pts; let along = 0, next = 3;
-    for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], b = pts[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 1e-3) continue; const ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len;
-      while (next < along + len) { const t = next - along, cx = a[0] + ux * t, cz = a[1] + uz * t, h = hash(cx, cz, 1), last = w.length - next < 4 && w.next; next += 6 + hash(cx, cz, 2) * 5;
-        if (h > 0.62 && !last) continue; const side = last ? -0.35 : 1.0 + hash(cx, cz, 3) * 0.5, x = cx + uz * side, z = cz - ux * side;                        // (+: away from the road)
-        if (Math.max(Math.abs(x), Math.abs(z)) > town.half - 4 || !town.walkable(x, z, null)) continue; const along0 = Math.atan2(ux, uz), k = hash(cx, cz, 4);
-        if (last) out.push({ x, z, heading: along0, kind: 'wait', look: hash(cx, cz, 5) });                                                                        // at the corner, looking across
-        else if (k < 0.38) { const dx = ux * 0.42, dz = uz * 0.42; out.push({ x: x - dx, z: z - dz, heading: along0, kind: 'talk', look: hash(cx, cz, 5) }, { x: x + dx, z: z + dz, heading: along0 + Math.PI, kind: 'listen', look: hash(cx, cz, 6) }); }   // two, face to face
-        else out.push({ x, z, heading: along0 + (k < 0.66 ? -Math.PI / 2 : (hash(cx, cz, 7) - 0.5) * 2.4 - Math.PI / 2), kind: k < 0.66 ? 'phone' : k < 0.84 ? 'look' : 'idle', look: hash(cx, cz, 5) }); }   // back to the wall
+  const out = [], [ox, oz] = town.origin || [0, 0], hash = (x, z, k) => chance(town, x, z, k);
+  // someone may stand where a route goes over a line of a lattice that is laid out from the common origin: the same spots in every square, wherever its routes begin
+  const spot = (w, cx, cz, ux, uz, last) => { const h = hash(cx, cz, 1); if (h > 0.45 && !last) return;
+    const wide = w.wide || 0, house = 1.4 * wide + 0.55 + hash(cx, cz, 3) * 0.5, kerb = -(0.6 * wide + 0.55);          // (+: away from the road) beyond the band the walkers of traffic.js keep to: 0.6 wide to the road's side of the line, 1.4 wide to the other
+    const side = last && afoot(town, cx + uz * kerb, cz - ux * kerb, 0.4) ? kerb : house, x = cx + uz * side, z = cz - ux * side;                        // (who waits to cross stands at the kerb where the pavement is broad enough, else with the others)
+    if (Math.max(Math.abs(x), Math.abs(z)) > town.half - 4 || !town.walkable(x, z, null)) return; const along0 = Math.atan2(ux, uz), k = hash(cx, cz, 4);
+    if (last) out.push({ x, z, heading: along0, kind: 'wait', look: hash(cx, cz, 5) });                                                                        // at the corner, looking across
+    else if (k < 0.38) { const dx = ux * 0.42, dz = uz * 0.42; out.push({ x: x - dx, z: z - dz, heading: along0, kind: 'talk', look: hash(cx, cz, 5) }, { x: x + dx, z: z + dz, heading: along0 + Math.PI, kind: 'listen', look: hash(cx, cz, 6) }); }   // two, face to face
+    else out.push({ x, z, heading: along0 + (k < 0.66 ? -Math.PI / 2 : (hash(cx, cz, 7) - 0.5) * 2.4 - Math.PI / 2), kind: k < 0.66 ? 'phone' : k < 0.84 ? 'look' : 'idle', look: hash(cx, cz, 5) }); };   // back to the wall
+  for (const w of walks) { const pts = w.pts; let along = 0;
+    for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], b = pts[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 1e-3) continue; const ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len, at = [];
+      for (const [p, q, o] of [[a[0], b[0], ox], [a[1], b[1], oz]]) { if (Math.abs(q - p) < 1e-6) continue; const lo = Math.min(p, q) + o, hi = Math.max(p, q) + o; for (let n = Math.ceil(lo / LATTICE); n * LATTICE < hi; n++) at.push((n * LATTICE - o - p) / (q - p) * len); }
+      for (const t of at.sort((m, n) => m - n)) if (along + t > 3 && w.length - along - t > 4.5) spot(w, a[0] + ux * t, a[1] + uz * t, ux, uz, false);
+      if (w.next && i + 2 === pts.length && len > 2.5) spot(w, b[0] - ux * 2.5, b[1] - uz * 2.5, ux, uz, hash(b[0], b[1], 8) < 0.4);          // near the corner some wait to cross
       along += len; } }
   return out;
 }
@@ -205,19 +226,27 @@ export function afoot(town, x, z, margin = 0.5) {
 }
 /** Where people sit and where they wait for a bus: the benches and stops scatter.js has put down (userData.seats, userData.stops of what it built). */
 export function sittingPlaces(city, town) {
-  const out = [], hash = (x, z, k) => frac(Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453), ok = (x, z) => Math.max(Math.abs(x), Math.abs(z)) < town.half - 4;
+  const out = [], ok = (x, z) => Math.max(Math.abs(x), Math.abs(z)) < town.half - 4;          // (who sits where is decided by the bench or the stop and the seat's number: chance, the same in every square)
   city?.traverse(o => {
     for (const b of o.userData.seats || []) { const c = Math.cos(b.rot), s = Math.sin(b.rot);          // one or two on a bench, not on every bench
-      for (const side of [-1, 1]) { const x = b.x + c * side * b.wide * 0.27 - s * 0.04, z = b.z - s * side * b.wide * 0.27 - c * 0.04; if (hash(x, z, 1) < 0.5 && ok(x, z)) out.push({ x, z, heading: b.rot, kind: 'sit', up: b.up, look: hash(x, z, 5) }); } }
+      for (const side of [-1, 1]) { const x = b.x + c * side * b.wide * 0.27, z = b.z - s * side * b.wide * 0.27;          /* (the middle of the seat: how far before the back the hips come to lie is each body's own matter, see sitBack) */ if (chance(town, b.x, b.z, side + 2) < 0.5 && ok(x, z)) out.push({ x, z, heading: b.rot, kind: 'sit', up: b.up, base: b.y, back: b.back ?? 0.2, lean: b.lean || 0, look: chance(town, b.x, b.z, side + 12) }); } }
     for (const p of o.userData.stops || []) { const c = Math.cos(p.rot), s = Math.sin(p.rot);          // beside the pole, looking the way the bus comes
-      for (const [lx, lz, k] of [[0.9, -0.2, 1], [1.7, -0.45, 2], [-2.5, -0.3, 3]]) { const x = p.x + c * lx + s * lz, z = p.z - s * lx + c * lz; if (hash(x, z, k) < 0.6 && ok(x, z) && town.walkable(x, z, null)) out.push({ x, z, heading: p.rot + (hash(x, z, 7) - 0.3) * 0.9, kind: k === 2 ? 'phone' : 'wait', look: hash(x, z, 5) }); } }
+      for (const [lx, lz, k] of [[0.9, -0.2, 1], [1.7, -0.45, 2], [-2.5, -0.3, 3]]) { const x = p.x + c * lx + s * lz, z = p.z - s * lx + c * lz; if (chance(town, p.x, p.z, 20 + k) < 0.6 && ok(x, z) && town.walkable(x, z, null)) out.push({ x, z, heading: p.rot + (chance(town, p.x, p.z, 30 + k) - 0.3) * 0.9, kind: k === 2 ? 'phone' : 'wait', look: chance(town, p.x, p.z, 40 + k) }); } }
   });
   return out;
+}
+/** Whether a place is out of the way of everyone who walks: half a metre and more from the band of each route (any route: at a corner and where paths meet another's runs by). */
+export function clearOf(walks, x, z, berth = 0.5) {
+  for (const w of walks) { const wide = w.wide || 0, lo = -(0.6 * wide + berth), hi = 1.4 * wide + berth, pts = w.pts; if (w.box && (x < w.box[0] || x > w.box[2] || z < w.box[1] || z > w.box[3])) continue;
+    if (!w.box) { let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity; for (const q of pts) { x0 = Math.min(x0, q[0]); z0 = Math.min(z0, q[1]); x1 = Math.max(x1, q[0]); z1 = Math.max(z1, q[1]); } w.box = [x0 - 3, z0 - 3, x1 + 3, z1 + 3]; if (x < w.box[0] || x > w.box[2] || z < w.box[1] || z > w.box[3]) continue; }
+    for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz); if (len < 1e-3) continue; const ux = dx / len, uz = dz / len, t = (x - a[0]) * ux + (z - a[1]) * uz, side = (x - a[0]) * uz - (z - a[1]) * ux;
+      if (t > -berth && t < len + berth && side > lo && side < hi) return false; } }
+  return true;
 }
 /** Every place to stand or sit in a town: those of the routes and of the benches and stops, less whatever is not ground to stand on or lies in a parking bay. */
 export function placesIn(town, walks, city = null) {
   const parked = []; city?.traverse(o => { if (o.userData.parked) parked.push(...o.userData.parked); });
-  return [...sittingPlaces(city, town), ...standingPlaces(walks, town)].filter(p => afoot(town, p.x, p.z, p.kind === 'wait' ? 0.4 : 0.5) && !parked.some(c => Math.hypot(c.x - p.x, c.z - p.z) < 2.6));
+  return [...sittingPlaces(city, town), ...standingPlaces(walks, town)].filter(p => afoot(town, p.x, p.z, p.kind === 'wait' ? 0.4 : 0.5) && clearOf(walks, p.x, p.z) && !parked.some(c => Math.hypot(c.x - p.x, c.z - p.z) < 2.6));
 }
 /** Who stood about in the last square goes on doing so in the next (shift: from its places to the new ones), but for those who are no longer on a pavement or
     a lawn there. Whoever sits keeps the seat only where the next square has it too: without it they sat on air. */
@@ -240,7 +269,7 @@ export function createPeople({ lite = false, warm = null } = {}) {
   function sharpen() {
     const room = lite || quality.people <= 10 ? 0 : quality.people >= 24 ? 7 : 6; if (loaded.some(b => b.busy)) return;
     for (const b of loaded) b.nearest = Infinity; for (const s of states.values()) if (s.rig.root.visible && s.far < s.rig.body.nearest) s.rig.body.nearest = s.far;
-    const sharp = loaded.filter(b => b.sharp), most = sharp.reduce((a, b) => !a || b.nearest > a.nearest ? b : a, null), next = loaded.filter(b => !b.sharp && b.nearest < 12).reduce((a, b) => !a || b.nearest < a.nearest ? b : a, null);
+    const sharp = loaded.filter(b => b.sharp), most = sharp.reduce((a, b) => !a || b.nearest > a.nearest ? b : a, null), next = loaded.filter(b => !b.sharp && b.nearest < 12 && !(b.tries >= 3) && !(b.wait > performance.now())).reduce((a, b) => !a || b.nearest < a.nearest ? b : a, null);
     if (sharp.length > room) refine(most, false); else if (next && sharp.length < room) refine(next, true); else if (next && most && most.nearest > Math.max(25, next.nearest * 3)) refine(most, false);
   }
   function fetchNext(people, eye) {   // the body wished for by whoever is nearest and has not got it
@@ -259,21 +288,23 @@ export function createPeople({ lite = false, warm = null } = {}) {
     let tint = Math.floor(frac(o.look * 29.3) * TINTS.length); for (let k = 0; k < TINTS.length && tints & (1 << tint); k++) tint = (tint + 1) % TINTS.length;
     return { body: best, tint };
   }
+  /** Whether someone within 25 m wears the same body in the same colour. */
+  const twin = (o, self) => { for (const s of states.values()) if (s !== self && s.rig.body === self.rig.body && s.tint === self.tint && Math.hypot(s.o.x - o.x, s.o.z - o.z) < 25) return true; return false; };
   function enlist(o, self = null) {
     if (!loaded.length) return null; const { body, tint } = choose(o, self), rig = spare.get(body)?.pop() || makeRig(body, { shadow: !lite, first: lite ? 1 : 0 }), sex = body.info.sex, C = lib.clips;
     const walks = ['stroll', 'walk', 'brisk'].map(k => C[`${sex}_${k}`]), high = 1 + (frac(o.look * 3.71) - 0.5) * 0.12, build = high * (1 + (frac(o.look * 9.17) - 0.5) * 0.1);          // six in a hundred taller or shorter, and broader or slighter
     const walk = walks.reduce((best, c) => Math.abs(c.speed * body.tall * high - (o.pace || 1.2)) < Math.abs(best.speed * body.tall * high - (o.pace || 1.2)) ? c : best);
     rig.tint.setRGB(...TINTS[tint]); rig.root.scale.set(build, high, build); group.add(rig.root);
     const idle = C[`${sex}_${o.kind || (frac(o.look * 17.7) < 0.5 ? 'idle' : 'look')}`] || C[`${sex}_idle`];
-    return { o, rig, tint, bodies: loaded.length, far: 0, walk, idle, phone: o.kind === 'phone', phase: frac(o.look * 37.9), still: frac(o.look * 11.3), move: o.v > 0.3 ? 1 : 0, seen: 0, lids: 1 + 4 * frac(o.look * 23.9), glance: 0, gaze: 0 };
+    return { o, rig, tint, bodies: loaded.length, far: 0, walk, idle, phone: o.kind === 'phone', phase: frac(o.look * 37.9), still: frac(o.look * 11.3), move: o.v > 0.3 ? 1 : 0, seen: 0, turn: Math.floor(frac(o.look * 61.7) * 45), lids: 1 + 4 * frac(o.look * 23.9), glance: 0, gaze: 0 };
   }
   /** Who stands about now: the nearest places, as many as there may be; someone new comes only out of sight or far off, and stays until left well behind. */
   function gather(me, frustum) {
     const most = off || !loaded.length ? 0 : Math.round(quality.people * (lite ? 0.25 : STAND));
-    for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i], d = Math.hypot(o.x - me.x, o.z - me.z); if (d > 100 || (standing.length > most && (d > 60 || !frustum.intersectsSphere(ball.set(va.set(o.x, o.y + 1, o.z), 1.6))))) { o.place.taken = false; standing.splice(i, 1); } }
+    for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i], d = Math.hypot(o.x - me.x, o.z - me.z); if (d > 115 || (standing.length > most && (d > 60 || !frustum.intersectsSphere(ball.set(va.set(o.x, o.y + 1, o.z), 1.6))))) { o.place.taken = false; standing.splice(i, 1); } }
     if (standing.length >= most) return; let tries = 0;
-    for (const p of places) { if (p.taken) continue; const d = Math.hypot(p.x - me.x, p.z - me.z); if (d > 80 || d < 5) continue; const y = town.ground(p.x, p.z, me.y); if (!Number.isFinite(y) || Math.abs(y - me.y) > 12) continue;
-      if (d < 55 && frustum.intersectsSphere(ball.set(va.set(p.x, y + 1, p.z), 1.6))) continue; if (standing.some(o => Math.hypot(o.x - p.x, o.z - p.z) < 0.6)) continue;
+    for (const p of places) { if (p.taken) continue; const d = Math.hypot(p.x - me.x, p.z - me.z); if (d > 100 || d < 5) continue; const y = town.ground(p.x, p.z, me.y); if (!Number.isFinite(y) || Math.abs(y - me.y) > 12) continue;
+      if (d < 78 && frustum.intersectsSphere(ball.set(va.set(p.x, y + 1, p.z), 1.6))) continue; if (standing.some(o => Math.hypot(o.x - p.x, o.z - p.z) < 0.6)) continue;
       p.taken = true; standing.push({ id: 'at' + (++names), x: p.x, y, z: p.z, heading: p.heading, look: p.look, kind: p.kind, up: p.up || 0, v: 0, place: p }); if (standing.length >= most || ++tries > 6) break; }
   }
   return { group, get bodies() { return loaded.length; }, get states() { return states; }, get standing() { return standing; }, get places() { return places; },
@@ -296,6 +327,7 @@ export function createPeople({ lite = false, warm = null } = {}) {
       for (const list of [people, standing]) for (const o of list) {
         let s = states.get(o.id);
         if (s && s.bodies !== loaded.length && (!s.rig.root.visible || s.far > 25)) { s.bodies = loaded.length; if (choose(o, s).body !== s.rig.body) { retire(s); states.delete(o.id); s = null; } }   // a body that has come since may suit better: changed where it is not noticed
+        if (s && (serial + s.turn) % 45 === 0 && (!s.rig.root.visible || s.far > 30) && loaded.length > 1 && twin(o, s)) { retire(s); states.delete(o.id); s = null; }          // two alike have come near each other: the one nobody looks at changes
         if (!s) { s = enlist(o); if (!s) continue; states.set(o.id, s); }
         s.seen = serial; const rig = s.rig, size = rig.root.scale.y; rig.root.position.set(o.x, o.y, o.z); rig.root.rotation.y = o.heading;
         s.move += (smooth(0.05, 0.45, o.v) - s.move) * (1 - Math.exp(-dt * 7)); s.phase = frac(s.phase + dt * o.v / (reach(s.walk, rig) * size * rate(s.walk, s.phase))); s.still = frac(s.still + dt / (s.idle.seconds || 1));
@@ -303,9 +335,19 @@ export function createPeople({ lite = false, warm = null } = {}) {
         if (!rig.root.visible) continue; if (d < 70 && dark < 96) shades.setMatrixAt(dark++, spot.compose(va.set(o.x, o.y + 0.03, o.z), turn.setFromAxisAngle(UP, o.heading), wide.set(0.62 * size, 1, (0.62 + 0.3 * s.move) * size)));
         const lod = d < near ? 0 : d < near * 2.2 ? 1 : 2; rig.show(lod); drawn[rig.lod]++; calls += rig.parts[rig.lod] * (rig.lod < 2 && !lite ? 2 : 1);
         sample(s.walk, s.phase, A); if (s.move < 0.995) blend(A, sample(s.idle, s.still, B), 1 - s.move); pose(rig, A);
-        if (o.kind === 'sit') {          // on the seat, feet on the ground: the shins take up what the bench is lower or higher than the chair of the clip
-          rig.root.updateMatrixWorld(true); rig.root.position.y += o.y + o.up + 0.09 * size - rig.pelvis.getWorldPosition(vc).y;
-          if (d < near) { rig.root.updateMatrixWorld(true); rig.root.getWorldDirection(vh); for (const [thigh, calf, foot] of rig.legs) { foot.getWorldPosition(T); calf.getWorldPosition(H).addScaledVector(vh, 0.3); T.y = o.y + 0.1 * size; reachFor(thigh, calf, foot, T, H); } } }
+        if (o.kind === 'sit') {          // on the seat, the back against the back rest, the feet on the ground that is under them: the shins take up what the bench is lower or higher than the chair of the clip
+          const P = o.place || o, base = Number.isFinite(P.base) ? P.base : o.y, seat = base + o.up;          // (the bench stands level on its own ground, which on a slope is not the ground under the sitter)
+          rig.root.updateMatrixWorld(true); rig.pelvis.getWorldPosition(vc); rig.root.position.y += seat + 0.09 * size - vc.y; rig.root.getWorldDirection(vh);
+          if (lod === 0 && rig.lods[0] && s.sat !== size) { s.sat = size; rig.root.updateMatrixWorld(true); s.fore = sitBack(rig, vh, seat, P.back ?? 0.2, P.lean || 0); }          // (measured once on the body itself, so that a thick one sits further forward than a thin one)
+          const fore = s.fore ?? Math.max(-0.12, Math.min(0.12, 0.24 * size - (P.back ?? 0.2) - 0.4 * (P.lean || 0)));          // (from afar: what the bodies measure on the average)
+          rig.root.updateMatrixWorld(true); rig.pelvis.getWorldPosition(vc); rig.root.position.x += o.x + vh.x * fore - vc.x; rig.root.position.z += o.z + vh.z * fore - vc.z;          // the hips themselves on the place (the clip's chair is not under the middle of the body)
+          if (d < near) { rig.root.updateMatrixWorld(true);          // the thighs lie on the seat (the knee no lower than their thickness above it), and the shins go from there to the ground: forward where the seat is low for the legs, never through the slats
+            for (const [thigh, calf, foot] of rig.legs) { calf.getWorldPosition(H); foot.getWorldPosition(T); const shin = H.distanceTo(T); let out = 0.1, floor = base, knee = 0, drop = 0;
+              for (let k = 0; k < 2; k++) { const g = town.ground(H.x + vh.x * out, H.z + vh.z * out, seat); floor = Math.min(seat, Number.isFinite(g) && g > base - 0.6 ? g : base) + 0.1 * size;          /* (ground that rises before the bench lifts the feet, at most to the seat) */ knee = Math.max(seat + 0.03 * size, Math.min(Math.max(H.y, seat + 0.06 * size), floor + shin)); drop = knee - floor; out = drop < shin ? Math.sqrt(shin * shin - drop * drop) : 0; }
+              const fx = H.x + vh.x * out, fz = H.z + vh.z * out; T.set(fx, knee - Math.min(drop, shin), fz); H.y = knee + 0.3; H.addScaledVector(vh, 0.3); reachFor(thigh, calf, foot, T, H);
+              if (drop <= shin + 0.02) { const a = town.ground(fx + vh.x * 0.16, fz + vh.z * 0.16, seat), b = town.ground(fx - vh.x * 0.06, fz - vh.z * 0.06, seat), toe = rig.toes[rig.legs[0][2] === foot ? 0 : 1]; let tilt = Math.atan2(a - b, 0.22); if (!Number.isFinite(tilt) || Math.abs(tilt) > 0.35) tilt = 0;          // the sole lies as the ground lies, and the toes do not dip into it
+                if (toe) { thigh.updateMatrixWorld(true); toe.getWorldPosition(vd); const g = town.ground(vd.x, vd.z, seat), reach = Math.hypot(vd.x - fx, vd.z - fz) || 0.15, low = (Number.isFinite(g) ? g : floor - 0.1 * size) + 0.022 * size - (vd.y + Math.tan(tilt) * reach); if (low > 0) tilt += Math.min(0.5, low / reach); }
+                if (Math.abs(tilt) > 0.02) { rig.root.getWorldQuaternion(qa); turnWorld(foot, qr.setFromAxisAngle(ve.copy(X).applyQuaternion(qa).normalize(), -tilt)); } } } } }
         else if (d < Math.min(near, 25) && seen) plant(rig, town.ground, o.y);
         if (d < 12 && seen) {          // a face that lives: the lids shut for a moment every few seconds, and whoever comes close is looked at for a while
           if ((s.lids -= dt) < -0.13) s.lids = 1.6 + 4 * frac(s.lids * 91.7 + o.look * 13); rig.face.x = s.lids < 0 ? 1 : 0;

@@ -205,7 +205,8 @@ export class Builder {
   async rigsAbout(x: number, n: number, square: number, reach: number) {
     const h = square / 2, out: { paint: Paint; v: number[]; i: number[] }[] = [], towers: string[] = [], by = new Map<Paint, (typeof out)[0]>(), into = (p: Paint) => { let m = by.get(p); if (!m) { m = { paint: p, v: [], i: [] }; by.set(p, m); out.push(m); } return m; };
     for (const q of await this.hung([x - h, n - h, x + h, n + h])) {
-      const { r } = q, line = (a: number, b: number) => r.way(a, b), put = (o: Shape, paint: Paint, at?: DeckPoint | null) => { const m = into(paint), k = m.v.length / 5; for (let i = 0; i < o.v.length; i += 3) { const d = at ?? line(o.v[i], o.v[i + 1]); if (!d) { m.v.push(o.v[i], o.v[i + 1], 0, o.v[i], o.v[i + 1]); continue; } m.v.push(o.v[i], o.v[i + 1], o.v[i + 2] - d.z, d.x, d.n); } for (const i of o.i) m.i.push(k + i); };
+      // (of two decks only the upper is drawn there: what holds the lower one ends at the beams of the upper)
+      const { r } = q, line = (a: number, b: number) => r.way(a, b), put = (o: Shape, paint: Paint, at?: DeckPoint | null) => { const m = into(paint), k = m.v.length / 6; for (let i = 0; i < o.v.length; i += 3) { const d = at ?? line(o.v[i], o.v[i + 1]); if (!d) { m.v.push(o.v[i], o.v[i + 1], 0, o.v[i], o.v[i + 1], o.v[i + 2]); continue; } m.v.push(o.v[i], o.v[i + 1], at ? o.v[i + 2] - d.z : Math.max(-3, o.v[i + 2] - d.z), d.x, d.n, d.z); } for (const i of o.i) m.i.push(k + i); };
       towers.push(...Builder.towers([q])); for (const { o, paint, tower } of this.shapes(q, (a, b) => Math.hypot(a - x, b - n) < reach, false)) put(o, paint, tower && line(tower.x, tower.n));
       // past the square's edge the street view draws no roads: a plain deck goes on there
       const [a, b] = [r.from, r.to], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, un = (b[1] - a[1]) / L, w = Math.max(3, r.held.reduce((m, o) => Math.max(m, o[2]), 0) - 6);

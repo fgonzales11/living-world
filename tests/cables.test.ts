@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { bridges, carried, paintOf, rig, unsaid, type DeckPoint, type HungProp, type HungSpan, type Tall } from '../web/src/stream/cables.ts';
 import { packHung, openHung } from '../web/src/stream/hung.ts';
+// @ts-expect-error (plain JavaScript)
+import { buildHung } from '../web/street/src/hung-bridges.js';
 import { makeFrame } from '../web/src/stream/frame.ts';
 
 type P2 = [number, number];
@@ -39,6 +41,17 @@ describe('hung bridges', () => {
   });
   it('knows a great bridge by its towers where the map does not say that it hangs', () => {
     const pl = (lat: number, lon: number): P2 => [(lon + 73.9964) * 84000, (lat - 40.7057) * 111000], s = unsaid([prop(-243, { h: 83 }), prop(243, { h: 83 })], pl); expect(s.map((q) => q.name)).toEqual(['Brooklyn Bridge']); expect(unsaid([prop(-243, { h: 83 })], pl)).toHaveLength(0);
+  });
+  it('stands everything on the upper of two decks, not on each by turns', () => {
+    const two = deck(1000).flatMap((d, i) => [d, { ...d, x: d.x + (i % 2 ? 3 : -3), z: 50 }]), r = rig([span(1000)], [], [tower(-640), tower(640)], two)!;
+    for (let x = -600; x <= 600; x += 7) expect(r.way(x, 0)!.z).toBe(60);
+  });
+  it('goes on over the deck of the map past the edge of a town, and stands on it alone where no deck is in the town', () => {
+    const v: number[] = [], i: number[] = []; for (let x = 0; x <= 400; x += 20) { v.push(x, 5, 0, x, 0, 40 + x / 10); i.push(x / 20); }
+    const heights = (hung: unknown, y: number) => { const it = buildHung({ size: 200, terrain: { minElevation: 2 }, hung }, { groundAt: () => y }); let s = it.next(); while (!s.done) s = it.next(); const p = (s.value as any).children[0].geometry.attributes.position; return Array.from({ length: p.count }, (_, k) => p.getY(k)); };
+    const mesh = (dx: number) => [{ color: '#a9adad', v: v.map((q, k) => (k % 6 === 0 || k % 6 === 3 ? q + dx : q)), i }];
+    const a = heights(mesh(0), 12); expect(a[0]).toBeCloseTo(17); expect(a[4]).toBeCloseTo(17); expect(a[20]).toBeCloseTo(17 + 32); for (let k = 5; k < 20; k++) expect(a[k + 1] - a[k]).toBeCloseTo(2);
+    const b = heights(mesh(500), 12); b.forEach((y, k) => expect(y).toBeCloseTo(5 + 40 + 2 * k - 2));
   });
   it('comes back from hung.json as it went in', () => {
     const f = makeFrame(37.8, -122.4, 12), h = { span: [span(500)], prop: [prop(20, { h: 12, pylon: true })] }, o = openHung(f, packHung(f, h));

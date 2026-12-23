@@ -32,3 +32,8 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
   square as the same cars in the same paint (`carryKerb`, `joinKerb`), and between looks one that stands stays until it is left well behind (`chooseSlots`).
 - **Walkers mind each other.** `src/traffic.js`: those who walk go round whoever stands about (`town.still`, the standing people of `people.js`) and past whoever comes the other way, never off the pavement.
 - **Benches and play equipment** stand in the same places in every square that shows a park (`src/park-things.js`, new), and whoever sits keeps the seat only where the next square has it too.
+- **Hung bridges past the square** (`src/hung-bridges.js`) stand on the deck as the map has it, high over the sea, and always on the upper of two decks; the cables no longer go up and down with the shore at the square's edge.
+- **The same in the next square.** Whatever is made up for a town is counted from `raw.origin` (`src/same-place.js`, new): seats and who sits in them, weeds, pots, rocks, reeds, lids, signs, lamps and the cars of car parks.
+- **Memory.** `src/style/lighten.js` (new): big shapes and wall pictures leave the page once the graphics card has them, and are read back from the card for a GLB; big shapes are split, so none takes long to send.
+  When the browser takes the graphics context away, the street opens afresh where one stood.
+- **Seas below zero, and piers.** `src/waterline.js` takes the sea's level from its own shore (Baku lies below zero); `src/quays.js` gives a pier one unbroken edge and keeps it level to its end.
