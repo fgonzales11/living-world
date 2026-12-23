@@ -13,6 +13,8 @@ ANIMALS = {
     'shepherd': dict(file='Dog_GermanShepard_01', tex='shepherd_dog', size=1024, lod=[4, 1, 0.3], drop=['Eye'], lift=1.0, shine=(0.92, 0.7)),
     'beagle':   dict(file='Dog_Beagle_01', tex='beagle', size=1024, lod=[4, 1, 0.3], drop=['Eye'], lift=0.92, shine=(0.92, 0.6)),
     'sparrow':  dict(file='Bird_Sparrow_01', tex='sparrow', size=512, lod=[1, 0.35], drop=['Toe', 'Mouth'], lift=1.0, shine=(0.85, 0.6)),
+    'pigeon':   dict(file='Bird_Sparrow_01', tex='sparrow', size=512, lod=[1, 0.35], drop=['Toe', 'Mouth'], lift=1.0, shine=(0.8, 0.5), made='pigeon'),      # (there is none in the library: the sparrow in another shape and other feathers)
+    'gull':     dict(file='Bird_Sparrow_01', tex='sparrow', size=256, lod=[1, 0.35], drop=['Toe', 'Mouth'], lift=1.0, shine=(0.85, 0.3), made='gull'),
     'mallard':  dict(file='Bird_Duck_Male_01', tex='duck_male', size=512, lod=[1, 0.4], drop=['Clavicle', 'Arm', 'Hand', 'Finger', 'Mouth'], lift=1.0, shine=(0.8, 0.9)),
     'hen':      dict(file='Bird_Duck_Female_01', tex='duck_female', size=512, lod=[], drop=['Clavicle', 'Arm', 'Hand', 'Finger', 'Mouth'], lift=1.0, shine=(0.8, 0.9)),
     'goose':    dict(file='Bird_Goose_Grey_01', tex='goose_gray', size=512, lod=[1, 0.35], drop=['Clavicle', 'Arm', 'Hand', 'Mouth'], lift=1.0, shine=(0.8, 0.9)),
@@ -81,6 +83,106 @@ def level(body, share, index):
         out[name] = dict(position=co[vi[s]], normal=no[s], uv=uv[s], joints=J[vi[s]], weights=Q[vi[s]], index=inverse.reshape(-1))
     ob.to_mesh_clear(); return out
 
+def strands(n=256, m=512, seed=3):
+    """A picture of hair: four locks side by side, root at the top, thinning out towards the tips. Colour and coverage."""
+    r = np.random.default_rng(seed); a = np.zeros((m, n)); c = np.zeros((m, n)); y = np.linspace(0, 1, m); X = np.arange(n)
+    for lock in range(4):
+        w = n / 4; mid = w * (lock + 0.5)
+        for _ in range(80):
+            x0 = mid + r.uniform(-0.44, 0.44) * w; end = 0.3 + 0.7 * r.random() ** 1.5; bow = r.uniform(-0.1, 0.1) * w; x = x0 + (mid - x0) * 0.42 * y ** 1.6 + bow * np.sin(y * np.pi * r.uniform(0.7, 1.6)); thick = r.uniform(1.0, 2.5); tone = r.uniform(0.35, 1)
+            wide = thick * np.clip((end - y) / (0.35 * end), 0, 1) ** 0.6; k = np.clip(wide[:, None] / 2 + 0.5 - np.abs(X[None] - x[:, None]), 0, 1) * (y[:, None] < end); c = np.where(k > 0.3, tone, c); a = np.maximum(a, k)
+    for _ in range(3): grown = np.maximum(c, np.maximum(np.roll(c, 1, 1), np.roll(c, -1, 1))); c = np.where(c > 0, c, grown)       # (colour runs a little past the edge, so that no light seam shows)
+    return c, a
+
+def hair(body, joints):
+    """The horse's tail and mane as locks of hair, besides the painted ones: strips that hang from the dock and from the crest of the neck. uv.y runs from root to tip."""
+    r = np.random.default_rng(5); name = {j['name']: i for i, j in enumerate(joints)}; P, N, U, J, W, I = [], [], [], [], [], []; pos, jo, we = body['position'], body['joints'], body['weights']
+    def strip(line, side, normal, lock, skin):
+        base = len(P); n = len(line) - 1
+        for k, p in enumerate(line):
+            for e in (-1, 1): P.append(p + side[k] * e); N.append(normal[k]); U.append([(lock + 0.5 + e * 0.48) / 4, k / n]); q, w = skin(k / n, p); J.append(q); W.append(w)
+        for k in range(n): a = base + k * 2; I.extend([a, a + 2, a + 1, a + 1, a + 2, a + 3])
+    dock = joints[name['Tail']]['at']; tail = [joints[name[t]]['at'][2] for t in ('Tail', 'Tail1', 'Tail2', 'Tail3')]; ids = [name[t] for t in ('Tail', 'Tail1', 'Tail2', 'Tail3')]
+    def along(_, p):
+        z = p[2]; k = max(0, sum(z < t for t in tail) - 1); f = np.clip((tail[k] - z) / ((tail[k] - tail[k + 1]) if k < 3 else 0.3), 0, 1) if k < 3 else 0; f = max(0, (f - 0.35) / 0.65); return [ids[k], ids[min(3, k + 1)], 0, 0], [1 - f, f, 0, 0]
+    for i in range(58):
+        a = r.uniform(0, 2 * np.pi); start = r.uniform(0.02, 0.42) ** 1.2; long = r.uniform(0.62, 1.0) * (1 - start * 0.35); d = np.array([np.cos(a), np.sin(a), 0]); swell = r.uniform(0.02, 0.075); line, side, nor = [], [], []; tw = r.uniform(-0.6, 0.6)
+        for k in range(8):
+            t = k / 7; rad = 0.022 + swell * np.sin(min(1, t * 1.25) * np.pi * 0.62) * (1 - 0.35 * t); p = np.array([dock[0], 1.40 - 0.02 * t, dock[2] - 0.06 - start * 0.8 - long * t]) + d * rad; q = a + np.pi / 2 + tw * t; line.append(p); side.append(np.array([np.cos(q), np.sin(q), 0]) * (0.021 + 0.012 * np.sin(np.pi * t)) * (1 - 0.45 * t ** 3)); nor.append(d * 0.9 + np.array([0, 0.3, 0]))
+        strip(line, side, nor, i % 4, along)
+    top = {}
+    for z0 in np.arange(0.3, 1.04, 0.02):
+        near = (np.abs(pos[:, 2] - z0) < 0.03) & (np.abs(pos[:, 0]) < 0.035) & (pos[:, 1] > 1.45)
+        if near.any(): top[z0] = pos[near, 1].max()
+    zs = np.array(sorted(top)); ys = np.array([top[z] for z in zs]); crest = lambda z: float(np.interp(z, zs, ys))
+    for i in range(150):
+        z0 = r.uniform(0.36, 1.03); y0 = crest(z0) - 0.014; way = np.array([0, (crest(z0 + 0.04) - crest(z0 - 0.04)) / 0.08, 1.0]); way /= np.linalg.norm(way); long = r.uniform(0.17, 0.27) * (0.65 + 0.35 * np.sin((z0 - 0.3) / 0.75 * np.pi)); away = -1 if r.random() < 0.8 else 1; lean = r.uniform(-0.05, 0.02); line, side, nor = [], [], []
+        for k in range(6):
+            t = k / 5; out = 0.004 + (0.1 + r.uniform(-0.004, 0.01)) * (1 - (1 - min(1, t * 1.25)) ** 2) + 0.012 * t; line.append(np.array([away * out, y0 + 0.02 * np.sin(min(1, t * 1.6) * np.pi) - long * t ** 1.25, z0 + lean * t - 0.09 * t * long / 0.2 * 0.5])); side.append((way * (1 - t) + np.array([0, 0.3, 0.95]) * t) * 0.026 * (1 - 0.5 * t ** 2)); nor.append(np.array([away * (0.35 + 0.6 * t), 0.75 - 0.5 * t, 0.0]))
+        near = np.argmin(((pos - line[0]) ** 2).sum(1) + (np.abs(pos[:, 0]) > 0.05) * 1.0); strip(line, side, nor, i % 4, lambda t, p, near=near: (list(jo[near]), list(we[near])))
+    for i in range(12):                                                             # the forelock, between the ears and down the brow
+        x0 = r.uniform(-0.028, 0.028); long = r.uniform(0.12, 0.2); line = [np.array([x0 * (1 + t), 1.975 - long * t ** 1.1, 1.075 + 0.075 * min(1, t * 1.6) + 0.055 * t + 0.012]) for t in np.linspace(0, 1, 5)]; strip(line, [np.array([0.017 * (1 - 0.6 * t * t), 0, 0]) for t in np.linspace(0, 1, 5)], [np.array([x0 * 6, 0.45, 0.88])] * 5, i % 4, lambda t, p: ([name['Head'], 0, 0, 0], [1, 0, 0, 0]))
+    N = np.array(N); return dict(position=np.array(P), normal=N / np.linalg.norm(N, axis=1, keepdims=True), uv=np.array(U), joints=np.array(J), weights=np.array(W, float), index=np.array(I))
+
+def smooth(p, index):
+    """Normals of a shape that has been bent: the mean over the faces round each place."""
+    key = np.unique(np.round(p * 1e5).astype(int), axis=0, return_inverse=True)[1].reshape(-1); t = index.reshape(-1, 3); f = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]); n = np.zeros((key.max() + 1, 3))
+    for k in range(3): np.add.at(n, key[t[:, k]], f)
+    n = n[key]; return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+ease = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((np.asarray(v, float) - a) / (b - a), 0, 1))
+WING = ('Clavicle', 'UpperArm', 'Forearm', 'Hand', 'Finger0')
+def share_of(part, joints, names): ids = [i for i, j in enumerate(joints) if any(n in j['name'] for n in names)]; return (part['weights'] * np.isin(part['joints'], ids)).sum(1)
+
+def spread(p, w, left):
+    """A folded wing laid out sideways: its long edge to the side, its outside up, its lower edge ahead. Returns the places and how far out each is, 0 to 1."""
+    s = 1 if left else -1; root = np.array([0.008 * s, 0.104, 0.03]); a = np.array([-0.004 * s, -0.062, -0.111]); long = np.linalg.norm(a); a /= long; n = np.array([s, 0, 0]) - a * a[0] * s; n /= np.linalg.norm(n); c = np.cross(a, n) * s; q = p - root; return q @ a / long, q @ n, q @ c, root
+
+def reshape(kind, part, joints):
+    """From a sparrow to a pigeon or a gull (wings out: it is only ever seen flying). Changes the places of the shape and of the joints."""
+    p = part['position'].copy(); at = {j['name']: j for j in joints}; head = share_of(part, joints, ['Head']); H = at['Head']['at'].copy(); small, to = (0.66, [0, 0.013, 0.004]) if kind == 'pigeon' else (0.7, [0, -0.012, 0.022]); wing = share_of(part, joints, WING)
+    bill = ease(0.0775, 0.083, p[:, 2]) * (head > 0.9); q = p.copy(); axis = np.array([0, 0.1135, 0.078]); thin = (0.62, 0.42, 0.95) if kind == 'pigeon' else (0.6, 0.62, 1.35); q += (np.where(True, axis + (p - axis) * thin, 0) - p) * bill[:, None]
+    q = q + ((H + to + (q - H) * small) - q) * head[:, None]; p = q
+    if kind == 'pigeon': p[:, 1] += 0.004 * ease(0.03, 0.06, p[:, 1]); p[:, 0] *= 1 + 0.1 * ease(0.02, 0.05, p[:, 1]) * (1 - head)
+    else: tail = share_of(part, joints, ['Tail']); p[:, 2] += 0.03 * tail; p[:, 1] = p[:, 1] + (0.074 + (p[:, 1] - 0.074) * 0.86 + 0.55 * np.clip(-p[:, 2] - 0.0, 0, 0.2) - 0.16 * np.clip(p[:, 2], 0, 0.1) - p[:, 1]) * (1 - wing) * ease(0.012, 0.03, p[:, 1]); at['Tail']['at'][1] += 0.035
+    at['Head']['at'] = H + to; at['Neck']['at'] = at['Neck']['at'] + np.array(to) * 0.5
+    if kind == 'gull':
+        q = part['position']
+        for left in (True, False):
+            s = 1 if left else -1; mine = share_of(part, joints, [('L' if left else 'R') + n for n in WING]); out, up, chord, root = spread(q, mine, left); o = np.clip(out, -0.1, 1.1); goal = np.stack([s * (0.012 + o * 0.30), 0.096 + up * 0.35 + 0.02 * np.sin(np.clip(o, 0, 1) * 2.4), 0.03 + chord * (1.55 - 0.75 * ease(0.45, 1, o)) + 0.035 * ease(0, 0.45, o) - 0.075 * ease(0.45, 1.05, o)], 1); k = ease(0.35, 0.75, mine)[:, None]; p = p + (goal - p) * k
+            ids = [next(i for i, j in enumerate(joints) if j['name'] == ('L' if left else 'R') + n) for n in ('UpperArm', 'Forearm', 'Hand')]; sel = np.nonzero(k[:, 0] > 0.5)[0]; f = np.clip(o[sel] * 1.0, 0, 1); wa, wc = 1 - ease(0.15, 0.5, f), ease(0.4, 0.75, f); part['joints'][sel] = [*ids, 0]; part['weights'][sel] = np.stack([wa, 1 - wa - wc, wc, 0 * f], 1)
+            for n, o1 in (('Clavicle', 0), ('UpperArm', 0.02), ('Forearm', 0.33), ('Hand', 0.58), ('Finger0', 0.9)): at[('L' if left else 'R') + n]['at'] = np.array([s * (0.012 + o1 * 0.3), 0.1 + 0.02 * np.sin(o1 * 2.4), 0.03 + 0.02 * ease(0, 0.45, o1)])
+        legs = share_of(part, joints, ['Thigh', 'Calf', 'HorseLink', 'Foot']) > 0.3; p[legs] = np.array([0, 0.045, -0.05]) + (p[legs] - [0, 0.03, 0]) * [0.4, 0.15, 0.4]
+    big = dict(pigeon=1.36, gull=1.75)[kind]; part['position'] = p * big; part['normal'] = smooth(part['position'], part['index'])
+    for j in joints: j['at'] = j['at'] * big
+    return part
+
+def atlas(part, joints, size):
+    """What lies under each point of the picture: its place at rest, and whether it is wing, head, leg or tail."""
+    uv = part['uv'] * size; pos = np.zeros((size, size, 3)); kind = np.zeros((size, size, 4)); has = np.zeros((size, size), bool); w = np.stack([share_of(part, joints, n) for n in (WING, ['Head'], ['Calf', 'HorseLink', 'Foot'], ['Tail'])], 1)
+    for t in part['index'].reshape(-1, 3):
+        a, b, c = uv[t]; lo = np.maximum(np.floor(np.min([a, b, c], 0)).astype(int) - 1, 0); hi = np.minimum(np.ceil(np.max([a, b, c], 0)).astype(int) + 2, size); d = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+        if abs(d) < 1e-9: continue
+        x, y = np.meshgrid(np.arange(lo[0], hi[0]) + 0.5, np.arange(lo[1], hi[1]) + 0.5); u = ((b[0] - x) * (c[1] - y) - (c[0] - x) * (b[1] - y)) / d; v = ((c[0] - x) * (a[1] - y) - (a[0] - x) * (c[1] - y)) / d; q = 1 - u - v; m = (u > -0.03) & (v > -0.03) & (q > -0.03); X, Y = (x - 0.5).astype(int)[m], (y - 0.5).astype(int)[m]; W = np.stack([u[m], v[m], q[m]], 1)
+        pos[Y, X] = W @ part['position'][t]; kind[Y, X] = W @ w[t]; has[Y, X] = True
+    for _ in range(10):
+        for ax, by in ((0, 1), (0, -1), (1, 1), (1, -1)): h2 = np.roll(has, by, ax) & ~has; pos[h2] = np.roll(pos, by, ax)[h2]; kind[h2] = np.roll(kind, by, ax)[h2]; has |= h2
+    return pos, kind
+
+def feathers(kind, c, o, part, joints):
+    """New feathers over the sparrow's own: the painted light and dark stay, the colours change by place. The blue of the second picture marks what shimmers."""
+    size = c.shape[0]; pos, k = atlas(part, joints, size); x, y, z = np.abs(pos[..., 0]), pos[..., 1], pos[..., 2]; wing, head, leg, tail = (k[..., i] for i in range(4)); lum = c @ [0.3, 0.59, 0.11]; soft = np.asarray(Image.fromarray(np.uint8(lum * 255)).filter(ImageFilter.GaussianBlur(size / 42)), float) / 255; fine = np.clip(1 + (lum - soft) * 1.7, 0.55, 1.5)[..., None]
+    out = np.zeros_like(c); lay = lambda col, m: out.__setitem__(slice(None), out + (np.array(col) / 255 - out) * np.clip(m, 0, 1)[..., None]); wob = 0.004 * np.sin(z * 900 + y * 700)
+    if kind == 'pigeon':
+        lay((132, 140, 152), np.ones_like(x)); lay((150, 157, 168), ease(0.05, 0.03, y)); neck = ease(0.022, 0.04, z + (y - 0.08) * 0.5 + wob) * ease(0.062, 0.078, y + wob); lay((72, 92, 98), neck); lay((104, 78, 108), neck * ease(0.092, 0.08, y + wob)); lay((52, 104, 88), neck * ease(0.086, 0.094, y + wob) * 0.75); lay((82, 92, 108), ease(0.55, 0.85, head)); lay((168, 174, 182), ease(0.4, 0.6, wing)); span = 0.062 * (-(z - 0.03)) / 0.111 + (0.108 - y) * 0.0
+        along = np.clip((0.03 - z) / 0.12, 0, 1.2); w = ease(0.4, 0.6, wing)
+        for a, b in ((0.42, 0.52), (0.62, 0.72)): lay((44, 47, 54), w * ease(a - 0.02, a, along + (y - 0.075) * 1.4) * ease(b + 0.02, b, along + (y - 0.075) * 1.4))
+        lay((70, 74, 82), w * ease(0.8, 0.95, along)); lay((118, 126, 138), ease(0.4, 0.7, tail)); lay((46, 49, 56), ease(0.4, 0.7, tail) * ease(-0.118, -0.126, z)); lay((176, 72, 66), ease(0.2, 0.4, leg) * ease(0.034, 0.028, y))
+        beak = ease(0.6, 0.9, head) * ease(0.0785, 0.081, z); lay((58, 56, 58), beak); lay((206, 204, 200), ease(0.6, 0.9, head) * ease(0.0772, 0.0785, z) * ease(0.0835, 0.082, z) * ease(0.114, 0.1165, y)); mark = neck * (1 - ease(0.55, 0.85, head) * 0.5); ring = (206, 104, 42)
+    else:
+        lay((244, 245, 245), np.ones_like(x)); w = ease(0.4, 0.6, wing); lay((168, 176, 186), w); along = np.clip((0.03 - z) / 0.12, 0, 1.2); lay((40, 42, 46), w * ease(0.74, 0.84, along)); lay((242, 243, 243), w * ease(0.95, 1.0, along) * 0.8); beak = ease(0.6, 0.9, head) * ease(0.0785, 0.081, z); lay((226, 178, 62), beak); lay((214, 150, 120), ease(0.2, 0.4, leg) * ease(0.034, 0.028, y)); mark = 0 * x; ring = (226, 200, 90); fine = 1 + (fine - 1) * 0.5
+    out = np.clip(out * fine, 0, 1); eye = np.hypot(np.hypot(y - 0.1205, z - 0.0665), (x - 0.0145) * 0.4) + (head < 0.5) * 9; m = ease(0.0042, 0.0036, eye)[..., None]; out = out + (np.array(ring) / 255 - out) * m; m = ease(0.0026, 0.0022, eye)[..., None]; out = out * (1 - m) + 0.02 * m
+    o = o.copy(); q = np.asarray(Image.fromarray(np.uint8(np.clip(mark, 0, 1) * 255)).resize((size // 2, size // 2)), float) / 255; o[..., 2] = q; o[..., 1] = np.where(q > 0.3, 0.42, 0.72); e = np.asarray(Image.fromarray(np.uint8((eye < 0.0042) * 255)).resize((size // 2, size // 2)), float) / 255; o[..., 1] = np.where(e > 0.4, 0.15, o[..., 1]); return out, o
+
 def merge(a, b): n = len(a['position']); return {k: np.concatenate([a[k], b[k] + n if k == 'index' else b[k]]) for k in a}
 
 class Glb:
@@ -115,11 +217,21 @@ for name, spec in ANIMALS.items():
     print(name); folder = f"{SRC}/Assets/Animals/{spec['file']}/Textures"; g = Glb(); s = spec['size']; c, n, o = pictures(folder, spec['tex'], (s, s), spec['lift'], spec['shine'])
     if not spec['lod']:                                                             # another coat for a body that is already there: only its colours
         open(f'{OUT}/{name}.webp', 'wb').write(webp(c, 82)); print('  ', name, os.path.getsize(f'{OUT}/{name}.webp') // 1024, 'KB'); continue
-    body, joints, index = read(spec); g.skeleton(joints); hide = g.material('coat', c, n, o); strap = None
+    body, joints, index = read(spec); strap = None; bent = [level(body, k, index)['sparrow'] for k in spec['lod']] if 'made' in spec else None
+    if bent:
+        c, o = feathers(spec['made'], c, o, bent[0], joints); rest = [dict(j) for j in joints]
+        for b in bent:
+            for j, r in zip(joints, rest): j['at'] = np.array(r['at'])
+            reshape(spec['made'], b, joints)
+    g.skeleton(joints); hide = g.material('coat', c, n, o)
     if 'horse' in spec['tex']: strap = g.material('reins', *pictures(folder, 'horse_reins', (512, 128), 1.6, (0.8, 1.6)))
+    if strap: tone, cover = strands(); t = 0.05 + 0.13 * tone[..., None]; rgba = np.concatenate([t * [1.0, 0.86, 0.8], cover[..., None]], -1); g.j['materials'].append(dict(name='hair', alphaMode='MASK', alphaCutoff=0.4, doubleSided=True, pbrMetallicRoughness=dict(baseColorTexture=dict(index=g.texture(webp(rgba, 80, exact=True))), metallicFactor=0, roughnessFactor=0.78)))
     for k, share in enumerate(spec['lod']):
-        parts = level(body, share, index); print('   level', k, {m: (len(p['position']), len(p['index']) // 3) for m, p in parts.items()}); coat = None
+        parts = {'coat': bent[k]} if bent else level(body, share, index); print('   level', k, {m: (len(p['position']), len(p['index']) // 3) for m, p in parts.items()}); coat = None
         for m, p in parts.items():
             if m != 'reins': coat = merge(coat, p) if coat else p
-        g.mesh(f'{name}.{k}', [(coat, hide)] + ([(parts['reins'], strap)] if 'reins' in parts else []), k)
+        if strap: q = coat['position']; t = np.clip((-0.88 - q[:, 2]) / 1.08, 0, 1) * (np.abs(q[:, 0]) < 0.1) * (q[:, 1] > 1.2); q[:, 2] += t * 1.08 * 0.34; q[:, 0] *= 1 - 0.75 * t; q[:, 1] = q[:, 1] * (1 - 0.75 * t) + 1.365 * 0.75 * t       # (the painted tail becomes the core of the one made of locks)
+        more = [(parts['reins'], strap)] if 'reins' in parts else []
+        if strap and k < 2: locks = locks if k else hair(coat, joints); more.append((locks, strap + 1))
+        g.mesh(f'{name}.{k}', [(coat, hide)] + more, k)
     g.save(f'{OUT}/{name}.glb')

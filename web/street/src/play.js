@@ -88,7 +88,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   if (code) scene3.add(headlight, headlight.target);
   function take(next) {                                                   // makes `next` the mount in use
     if (mount && kind !== next) { unpark(); mount.group.visible = false; }
-    kind = next; if (!mounts[kind]) { mounts[kind] = makeMount(kind, { code, side: world?.scene.region?.side === 'right' ? 'right' : 'left' }); fill.install(mounts[kind].group); mounts[kind].group.rotation.order = 'YXZ'; scene3.add(mounts[kind].group); }
+    kind = next; if (!mounts[kind]) { mounts[kind] = makeMount(kind, { code, side: world?.scene.region?.side === 'right' ? 'right' : 'left' }); fill.install(mounts[kind].group); mounts[kind].whenReal?.(g => { fill.install(g); return renderer.compileAsync(g, camera, scene3); }); mounts[kind].group.rotation.order = 'YXZ'; scene3.add(mounts[kind].group); }
     mount = mounts[kind]; mount.group.visible = true;
   }
   // the few people and cars that are about (street-life.js)

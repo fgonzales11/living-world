@@ -7,11 +7,11 @@ export const KINDS = {
   horse: { toes: { fore: [0.15, 0, 0.6], hind: [0.131, 0, -0.608] }, centre: [1.2, -0.1], bob: 0.06, rock: 0.05, nod: 0.05, clavicle: 0.6, leg: 1.2,
     fore: { chain: ['UpperArm', 'Forearm', 'Hand'], foot: ['Finger0', 'Finger01'], bend: [-0.5, 1.15], open: [-1, 0], least: -0.5, most: 1.9 }, hind: { chain: ['Thigh', 'Calf', 'Foot'], foot: ['Toe0', 'Toe01'], bend: [1, -0.95], open: [1, -0.8], least: -0.62, most: 1.6 },
     step: { slow: 0.12, most: 1.16, reach: 0.34, shuffle: 0.2, quick: 0.42, lift: 0.13, order: ['walk', 'trot', 'canter', 'gallop'], change: { trot: 2.1, canter: 4.6, gallop: 8.6 }, stride: v => 1.22 + 0.385 * v } },
-  shepherd: { toes: { fore: [0.112, 0, 0.35], hind: [0.092, 0, -0.29] }, centre: [0.5, 0], bob: 0.022, rock: 0.03, nod: 0.05, clavicle: 0.6, leg: 0.5, tail: 'down',
-    fore: { chain: ['UpperArm', 'Forearm', 'Hand'], foot: ['Finger0'], bend: [-0.75, 0.9], open: [-1, -0.75], least: -0.32, most: 1.7 }, hind: { chain: ['Thigh', 'Calf', 'Foot'], foot: ['Toe0'], bend: [1, -0.9], open: [1, -0.65], least: -0.9, most: 1.75 },
+  shepherd: { toes: { fore: [0.112, 0, 0.35], hind: [0.092, 0, -0.29] }, centre: [0.5, 0], sit: 0.584, bob: 0.022, rock: 0.03, nod: 0.05, clavicle: 0.6, leg: 0.5, tail: 'down',
+    fore: { chain: ['UpperArm', 'Forearm', 'Hand'], foot: ['Finger0'], bend: [-0.75, 0.9], open: [-1, -0.75], least: -0.32, most: 1.7 }, hind: { chain: ['Thigh', 'Calf', 'Foot'], foot: ['Toe0'], bend: [1, -0.9], open: [1, -0.65], least: -0.9, most: 2.5 },
     step: { slow: 0.08, most: 0.46, reach: 0.17, shuffle: 0.07, quick: 0.24, lift: 0.06, order: ['walk', 'trot', 'canter', 'gallop'], change: { trot: 1.25, canter: 3.1, gallop: 6 }, stride: v => 0.52 + 0.4 * v } },
-  beagle: { toes: { fore: [0.085, 0, 0.196], hind: [0.063, 0, -0.235] }, centre: [0.3, 0], bob: 0.014, rock: 0.035, nod: 0.05, clavicle: 0.6, leg: 0.3, tail: 'up',
-    fore: { chain: ['UpperArm', 'Forearm', 'Hand'], foot: ['Finger0'], bend: [-0.75, 0.9], open: [-1, 0], least: -0.5, most: 1.7 }, hind: { chain: ['Thigh', 'Calf', 'Foot'], foot: ['Toe0'], bend: [1, -0.9], open: [1, -0.84], least: -0.5, most: 1.75 },
+  beagle: { toes: { fore: [0.085, 0, 0.196], hind: [0.063, 0, -0.235] }, centre: [0.3, 0], sit: 0.338, bob: 0.014, rock: 0.035, nod: 0.05, clavicle: 0.6, leg: 0.3, tail: 'up',
+    fore: { chain: ['UpperArm', 'Forearm', 'Hand'], foot: ['Finger0'], bend: [-0.75, 0.9], open: [-1, 0], least: -0.5, most: 1.7 }, hind: { chain: ['Thigh', 'Calf', 'Foot'], foot: ['Toe0'], bend: [1, -0.9], open: [1, -0.84], least: -0.5, most: 2.5 },
     step: { slow: 0.06, most: 0.27, reach: 0.11, shuffle: 0.045, quick: 0.19, lift: 0.04, order: ['walk', 'trot', 'canter', 'gallop'], change: { trot: 0.95, canter: 2.5, gallop: 4.6 }, stride: v => 0.33 + 0.36 * v } },
 };
 
@@ -25,7 +25,7 @@ export class Quadruped {
   }
   /** How far the neck must be let down for the mouth to reach the ground. */
   bow() { const sk = this.sk, head = sk.index.Head, mouth = this.horse ? [0, 1.42, 1.33] : this.kind === 'beagle' ? [0, 0.41, 0.37] : [0, 0.61, 0.68]; let lo = 0, hi = 1.6; for (let k = 0; k < 16; k++) { const t = (lo + hi) / 2; sk.reset(); this.bend(t); sk.solveAll(); if (sk.point(head, mouth)[1] > (this.horse ? 0.05 : 0.03)) lo = t; else hi = t; } sk.reset(); return hi; }
-  bend(t) { const sk = this.sk; if (this.horse) { sk.add('Neck', 0.72 * t); sk.add('Neck1', 0.62 * t); sk.add('Neck2', 0.4 * t); sk.add('Head', -0.35 * t); sk.add('Spine2', 0.06 * t); } else { sk.add('Spine2', 0.16 * t); sk.add('Neck', 0.75 * t); sk.add('Neck1', 0.6 * t); sk.add('Neck2', 0.35 * t); sk.add('Head', -0.45 * t); } }
+  bend(t) { const sk = this.sk; if (this.horse) { sk.add('Spine2', 0.08 * t); sk.add('Neck', 0.72 * t); sk.add('Neck1', 0.66 * t); sk.add('Neck2', 0.18 * t); sk.add('Head', -0.95 * t); } else { sk.add('Spine2', 0.16 * t); sk.add('Neck', 0.8 * t); sk.add('Neck1', 0.62 * t); sk.add('Neck2', 0.2 * t); sk.add('Head', -1.0 * t); } }
   update(dt, s) {
     const { K, sk, step, legs, horse } = this, t = this.clock += dt, ease = 1 - exp(-dt * 6), v = s.v || 0; step.update(dt, s.x, s.z, s.h, s.air ? 0 : v, s.ground); sk.reset();
     if (this.flew && !s.air) step.place(s.x, s.z, s.h, s.ground); this.flew = s.air;
@@ -34,22 +34,23 @@ export class Quadruped {
     let fore = 0, hind = 0, under = 0; step.feet.forEach((f, i) => { const w = f.down ? sin(PI * f.s) : 0; if (legs[i].fore) fore += w; else { hind += w; under += f.lz - legs[i].toe[2]; } }); fore *= go; hind *= go;
     const even = go * 4 * step.duty * 0.6366 / 2, lift = spring(this.y, K.bob * step.bob * (even - (fore + hind) / 2), dt, 420, 30) - go * K.leg * (0.03 + haste * 0.03) - sat * 0, tilt = spring(this.p, K.rock * step.bob * (fore - hind) * 0.75, dt, 300, 26);
     const tuck = go * clamp(under * 0.5 / K.leg, -0.3, 0.3) * (0.1 + haste * 0.35), breath = sin(t * (1.5 + haste * 4)) * K.leg * 0.0022;
-    let pitch = (s.pitch || 0) + tilt, y = lift + breath + (s.rise || 0), z = 0; const drop = sat * K.leg * 0.56, sitting = sat * 0.62; pitch -= sitting;
-    { const [cy, cz] = K.centre, r = sk.rest[0], dy = r[1] - cy, dz = r[2] - cz, c = cos(pitch), d = sin(pitch); y += cy + dy * c - dz * d - r[1]; z += cz + dy * d + dz * c - r[2]; if (sat > 0.001) { y -= drop * 0.62; z -= sat * K.leg * 0.05; } }
-    sk.move[0] = (1 - go) * sin(t * 0.31) * K.leg * 0.008; sk.move[1] = y; sk.move[2] = z; sk.set('Pelvis', pitch - tuck, 0, go * (step.feet[0].down === step.feet[2].down ? 0 : step.feet[0].down ? 1 : -1) * 0.012); sk.set('Spine', tuck * 0.6, 0, 0); sk.set('Spine1', tuck * 0.3 + sat * 0.12, -(s.turn || 0) * 0.03, 0); sk.set('Spine2', tuck * 0.1 + sat * 0.1, -(s.turn || 0) * 0.03, 0);
+    let pitch = (s.pitch || 0) + tilt, y = lift + breath + (s.rise || 0), z = 0;
+    { const [cy, cz] = K.centre, r = sk.rest[0], dy = r[1] - cy, dz = r[2] - cz, c = cos(pitch), d = sin(pitch); y += cy + dy * c - dz * d - r[1]; z += cz + dy * d + dz * c - r[2]; }
+    if (sat > 0.001) { const low = sk.rest[0][1] * 0.58 * sat, long = K.sit; pitch -= Math.asin(min(0.9, low / long)) + sat * 0.03; y -= low; z += long * (1 - Math.sqrt(1 - (low / long) ** 2)) - sat * K.leg * 0.06; }                // (sitting: the hips go down, the shoulders stay)
+    sk.move[0] = (1 - go) * sin(t * 0.31) * K.leg * 0.008; sk.move[1] = y; sk.move[2] = z; sk.set('Pelvis', pitch - tuck, 0, go * (step.feet[0].down === step.feet[2].down ? 0 : step.feet[0].down ? 1 : -1) * 0.012); sk.set('Spine', tuck * 0.6, 0, 0); sk.set('Spine1', tuck * 0.3 - sat * 0.05, -(s.turn || 0) * 0.03, 0); sk.set('Spine2', tuck * 0.1 - sat * 0.05, -(s.turn || 0) * 0.03, 0);
     for (const n of [0, 1, 2, 3]) sk.solve(n);
     // legs
     legs.forEach((l, i) => { const f = step.feet[i], sc = horse ? 1 : 0.7; let { lx: x, lz: q } = f, h = (s.ground ? f.y - s.y : 0) + f.rise * (l.fore ? 1 : 0.8), heel, mid;
       if (f.down) { heel = go * (soft(0.72, 1, f.s) * 0.62 - (1 - soft(0, 0.12, f.s)) * 0.1); mid = heel - go * sin(PI * f.s) * (0.2 + 0.12 * step.bob) * (horse ? 1 : 0); }
       else { const k = f.s, amp = f.timed ? 0.5 : 0.75 + haste * 0.35 + step.lift * 0.25; heel = (0.62 * (1 - soft(0, 0.25, k)) * go + sin(PI * k ** 0.72) * 1.05 * amp) - soft(0.8, 1, k) * 0.12; mid = heel + sin(PI * k) * 0.35 * amp * (horse ? 1 : 0); }
       if (air > 0.002) { const up = l.fore ? [0.62, 0.62, 1.5] : [0.5, -0.92, 1.25]; h = mix(h, up[0] * K.leg, air); q = mix(q, up[1] * K.leg * (l.fore ? 0.75 : 1), air); x = mix(x, l.toe[0], air); heel = mix(heel, up[2], air); mid = mix(mid, up[2] + 0.2, air); }
-      if (sat > 0.002) { if (l.fore) q -= sat * K.leg * 0.03; else { q += sat * K.leg * 0.3; x += l.s * sat * K.leg * 0.09; } }
+      if (sat > 0.002) { if (!l.fore) { q += sat * K.leg * 0.56; x += l.s * sat * K.leg * 0.08; } }
       heel *= sc; mid *= sc; const a = l.fore ? -atan2(q - l.toe[2], K.leg) * K.clavicle : 0; if (l.clavicle) { sk.set(l.clavicle, a - pitch * 0.4 * sat); sk.solve(sk.index[l.clavicle]); } l.to(x, h, q, heel, mid, K.leg * 0.05); });
     // neck, head and ears
     const nod = spring(this.nod, (fore - go * step.duty * 1.273) * K.nod * (1 + haste * 0.6), dt, 160, 18), up = -(s.pitch || 0) * 0.5, look = spring(this.look, (s.look || 0) + (1 - go) * (1 - graze) * 0.28 * sin(t * 0.37 + this.seed * 9) * soft(0.1, 0.9, sin(t * 0.21)), dt, 14, 7), turn = -(s.turn || 0) * 0.22 + look, calm = (1 - go) * (1 - air);
     this.bend(graze * this.graze * (0.94 + 0.06 * sin(t * 2.3)) + sniff * this.sniffing * (0.93 + 0.05 * sin(t * 5.1)));
     if (horse) { sk.add('Neck', nod + 0.05 + haste * 0.2 + calm * 0.05 - air * 0.12, turn * 0.3); sk.add('Neck1', nod * 0.6 + 0.04 + haste * 0.14 + up, turn * 0.35); sk.add('Neck2', haste * 0.1 - 0.02, turn * 0.35); sk.add('Head', -nod * 1.1 - 0.02 - haste * 0.3 - calm * 0.04 + graze * 0.05 * sin(t * 4.2), turn * 0.3); }
-    else { const free = 1 - sniff; sk.add('Neck', nod + free * (0.1 * go + haste * 0.25) + up - pitch * 0.25 + sat * 0.02, turn * 0.3 * free); sk.add('Neck1', nod * 0.6 + free * 0.06 * go, turn * 0.35 * free); sk.add('Neck2', 0, turn * 0.35 * free + sniff * 0.12 * sin(t * 2.1)); sk.add('Head', -nod - free * (0.08 * go + haste * 0.2) - sat * 0.02, turn * 0.45 * free + sniff * 0.1 * sin(t * 3.3), free * (1 - go) * 0.16 * sin(t * 0.23 + this.seed * 5) * soft(0.6, 0.95, sin(t * 0.17 + this.seed * 7))); }
+    else { const free = 1 - sniff; sk.add('Neck', nod + free * (0.1 * go + haste * 0.25) + up - pitch * 0.25 + sat * 0.3, turn * 0.3 * free); sk.add('Neck1', nod * 0.6 + free * 0.06 * go, turn * 0.35 * free); sk.add('Neck2', 0, turn * 0.35 * free + sniff * 0.12 * sin(t * 2.1)); sk.add('Head', -nod - free * (0.08 * go + haste * 0.2) - sat * 0.02, turn * 0.45 * free + sniff * 0.1 * sin(t * 3.3), free * (1 - go) * 0.16 * sin(t * 0.23 + this.seed * 5) * soft(0.6, 0.95, sin(t * 0.17 + this.seed * 7))); }
     const flick = [0, 1].map(i => max(0, sin(t * 0.7 + i * 2.1 + this.seed * 8) - 0.93) * 6); ['EarL', 'EarR'].forEach((n, i) => { const e = this.ear[i], flop = this.kind === 'beagle'; if (flop) sk.set(n, clamp(spring(e, -(this.y.v * 2.4) - haste * 0.4, dt, 130, 9), -0.7, 0.6), 0, (i ? 1 : -1) * clamp(e.x * 0.3 - go * 0.05, -0.3, 0.1)); else sk.set(n, -haste * 0.55 + flick[i] * 0.4 - sniff * 0.15, (i ? 1 : -1) * flick[i], 0); });
     if (!horse) sk.set('Mouth', (s.pant ? 0.2 + 0.05 * sin(t * 17) : 0) + haste * 0.25);
     // the tail hangs, streams behind when it is fast, and swings after the rest
