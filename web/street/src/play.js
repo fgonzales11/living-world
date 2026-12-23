@@ -81,7 +81,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   // the character (walker.js, until a GLB is opened)
   const player = new THREE.Group(), avatar = new THREE.Group();
   player.add(avatar); scene3.add(player);
-  const walker = code ? makeRider() : makePlayer(makeHelmeted(), { lite, ground: (x, z, y) => world ? surface().groundAt(x, z, y) : y }), proxy = walker.group, was = new THREE.Vector3(); avatar.add(proxy);
+  const walker = code ? makeRider() : makePlayer(makeHelmeted(), { lite, ground: (x, z, y) => world ? surface().groundAt(x, z, y) : y, mount: () => mount?.group }), proxy = walker.group, was = new THREE.Vector3(); avatar.add(proxy);
   const fill = characterFill(player.matrixWorld); fill.install(proxy);
   const lantern = new THREE.PointLight('#ffd8a8', 0, 13, 1.5);           // A small light near the character at night. It is not a child of the character, so the number of lights stays the same when the reflection is drawn
 
