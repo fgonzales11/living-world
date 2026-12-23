@@ -103,12 +103,22 @@ export function* townSteps(scene, preset, options = {}) {
     const G = preset.ground, land = new THREE.Color(G.lot).lerp(new THREE.Color(G.grass), 0.1).lerp(new THREE.Color(mood.fog), 0.5);
     // (it claims nothing about what is out there: one plain tone of open ground, thinning out to nothing by 700 m, so that the sky's own horizon shows)
     if (mood.beyond !== false) land.copy(new THREE.Color('#6f6e6a').lerp(new THREE.Color(mood.fog), 0.3));                    // (under the roofs that carry on, the ground is street and yard, not open sand)
-    const rings = [0, 10, 22, 36, 52, 70, 90, 125, 160, 200, 250, 310, 380, 460, 550, 640, 700, scene.size * 3.2], fade = d => (d > 690 ? 0 : 1 - ease(d / 700) ** 0.8), wetV = [], pos = [], col = [], idx = [], ease = t => { t = Math.min(1, t); return t * t * (3 - 2 * t); };
+    const rings = [0, 10, 22, 36, 52, 70, 90, 125, 160, 200, 250, 310, 380, 460, 550, 640, 700, Math.max(1000, scene.size * 3.2), 1500, 2100, 2800], fade = d => (d > 690 ? 0 : 1 - ease(d / 700) ** 0.8), wetV = [], pos = [], col = [], idx = [], ease = t => { t = Math.min(1, t); return t * t * (3 - 2 * t); };
     for (const [r, d] of rings.entries()) { yield 'apron ring'; const near = d > 500 ? 140 : d > 120 ? 60 : (rings[r + 1] - d) / 2; rim.forEach(p => { const x = p[0] * (half + d) / half, z = p[1] * (half + d) / half, w = d < 5 ? out.wet(x, z) : out.broad(x, z, near), k = (half + (w && !d ? -0.5 : d)) / half,   /* (under the sea's own edge the apron starts half a metre inside, or the bare bed shows as a pale strip where the water's mesh stops) */ y = (w ? out.level(p[0] * k, p[1] * k) : out.heightAt(p[0] * k, p[1] * k)) - 0.06; wetV.push(w); pos.push(p[0] * k, y, p[1] * k); col.push(land.r, land.g, land.b, fade(d)); }); }   /* (the sea does not thin out: it runs on to its own horizon) */
     // (two meshes: the sea is solid and writes depth like any ground, so the finishing passes treat it as ground; the land thins out, so it is drawn as glass)
     const m = rim.length, seaIdx = [], wetAt = i => wetV[i]; for (let r = 0; r + 1 < rings.length; r++) for (let i = 0; i < m; i++) { const a = r * m + i, b = r * m + (i + 1) % m, c = a + m, e = b + m; for (const q of [[a, b, c], [b, e, c]]) (q.every(wetAt) ? seaIdx : idx).push(...q); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(idx); g.computeVertexNormals();
     const apron = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide })); apron.name = 'Land beyond'; apron.frustumCulled = false; apron.renderOrder = -4; environment.add(apron);
+    // from the street it thins out as said; seen from above it stays ground: it keeps its tone and goes over into the haze by its distance from the eye (all haze by 1.9 km), so that no land turns the sky's blue and reads as water
+    apron.material.onBeforeCompile = shader => { shader.uniforms.uApronBase = { value: base || 0 };
+      shader.vertexShader = 'varying vec3 vApron;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vApron = (modelMatrix * vec4(position, 1.0)).xyz;');
+      shader.fragmentShader = 'uniform float uApronBase; varying vec3 vApron;\n' + shader.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>
+        { float high = smoothstep(25.0, 70.0, cameraPosition.y - uApronBase), far = distance(vApron, cameraPosition);
+          #ifdef USE_FOG
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, high * smoothstep(900.0, 1900.0, far));
+          #endif
+          gl_FragColor.a = mix(gl_FragColor.a, 1.0 - smoothstep(2100.0, 2700.0, far), high); }`); };
+    apron.material.customProgramCacheKey = () => 'land-beyond-haze';
     surface.beyondHeight = (x, z) => out.heightAt(x, z) - (Math.max(Math.abs(x), Math.abs(z)) > half ? 0.06 : 0);   // the apron's own height, for what stands on it (style/foliage.js)
     yield 'apron';
     // The town beyond. Seen from the air (a camera coming down from a height) the square of the map used to lie on bare ground. Where the map's own edge is
