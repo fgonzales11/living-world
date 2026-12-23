@@ -94,7 +94,7 @@ export function windowWalls(material,night,measure){
       // Seen from the side, a room is hidden behind the reveal of its window.
       float facing=smoothstep(.04,.6,abs(dot(normalize(vNormal),normalize(vViewPosition))));
       float visibleRoom=mix((.16+.08*office)*coverage*facing,pane*openRoom,resolved);
-      totalEmissiveRadiance+=kelvin*visibleRoom*evening*intensity*(1.-smoothstep(310.,810.,gl_FragCoord.z/gl_FragCoord.w));
+      totalEmissiveRadiance+=kelvin*visibleRoom*evening*intensity*(1.-smoothstep(310.,810.,1./gl_FragCoord.w));
     `);
   };
   material.customProgramCacheKey=()=>'window-walls'+measure;
