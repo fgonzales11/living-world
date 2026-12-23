@@ -164,17 +164,18 @@ const FRAG_MIRROR = `
 export function* dressWater(mesh, { scene, preset, surface, reflection, surf, ripple }) {
   const mood = preset.mood || {}, m = mesh.material, wet = surface.wet, wn = wet.n, half = scene.size / 2;
   // a map of the water, one texel per cell: r metres from the bank (x4), g how exposed the water is, b salt (1) or fresh (0)
-  const kinds = new Grid(wet.size, wet.cell), salt = new Grid(wet.size, wet.cell);
-  for (const w of [...scene.water].sort((a, b) => exposureOf(a.kind) - exposureOf(b.kind))) { fillPolygon(kinds, w.rings, Math.max(1, Math.round(exposureOf(w.kind) * 255))); if (exposureOf(w.kind) >= 0.8) fillPolygon(salt, w.rings, 255); }
+  const kinds = new Grid(wet.size, wet.cell * 4), salt = new Grid(wet.size, wet.cell * 4), KN = kinds.n, coarse = i => Math.min(KN - 1, (i / wn | 0) >> 2) * KN + Math.min(KN - 1, (i % wn) >> 2);   // (the kinds on a grid four times as coarse: a bay's polygon is filled in one go, and at the map's own fineness that took a frame or two)
+  for (const w of [...scene.water].sort((a, b) => exposureOf(a.kind) - exposureOf(b.kind))) { yield 'water kinds'; fillPolygon(kinds, w.rings, Math.max(1, Math.round(exposureOf(w.kind) * 255))); if (exposureOf(w.kind) >= 0.8) fillPolygon(salt, w.rings, 255); }
   yield 'water kinds';
   // (each step below is cut into rows, a few thousand cells at a time: the next square is built between the frames of this one)
-  const shore = new Float32Array(wn * wn), open = new Float32Array(wn * wn), tmp = new Float32Array(wn * wn), ROWS = 48, D2 = Math.SQRT2;
-  for (let i = 0; i < shore.length; i++) shore[i] = wet.data[i] ? 1e9 : 0;                 // metres to the bank: geo.js distanceField, in slices
+  const shore = new Float32Array(wn * wn), open = new Float32Array(wn * wn), tmp = new Float32Array(wn * wn), ROWS = 16, D2 = Math.SQRT2;
+  yield 'water shore';
+  for (let r = 0; r < wn; r++) { if (r % (ROWS * 4) === 0) yield 'water shore'; for (let i = r * wn, e = i + wn; i < e; i++) shore[i] = wet.data[i] ? 1e9 : 0; }                 // metres to the bank: geo.js distanceField, in slices
   for (let r = 0; r < wn; r++) { if (r % ROWS === 0) yield 'water shore'; for (let c = 0; c < wn; c++) { const i = r * wn + c; let v = shore[i]; if (!v) continue;
     if (c > 0) v = Math.min(v, shore[i - 1] + 1); if (r > 0) { v = Math.min(v, shore[i - wn] + 1); if (c > 0) v = Math.min(v, shore[i - wn - 1] + D2); if (c < wn - 1) v = Math.min(v, shore[i - wn + 1] + D2); } shore[i] = v; } }
   for (let r = wn - 1; r >= 0; r--) { if (r % ROWS === 0) yield 'water shore'; for (let c = wn - 1; c >= 0; c--) { const i = r * wn + c; let v = shore[i]; if (!v) continue;
     if (c < wn - 1) v = Math.min(v, shore[i + 1] + 1); if (r < wn - 1) { v = Math.min(v, shore[i + wn] + 1); if (c < wn - 1) v = Math.min(v, shore[i + wn + 1] + D2); if (c > 0) v = Math.min(v, shore[i + wn - 1] + D2); } shore[i] = v * wet.cell; } }
-  for (let r = 0; r < wn; r++) { if (r % (ROWS * 2) === 0) yield 'water shore'; for (let i = r * wn, e = i + wn; i < e; i++) open[i] = wet.data[i] ? (kinds.data[i] || 30) / 255 * Math.min(1, Math.max(0, (shore[i] - 3) / 45)) : -1; }
+  for (let r = 0; r < wn; r++) { if (r % (ROWS * 2) === 0) yield 'water shore'; for (let i = r * wn, e = i + wn; i < e; i++) open[i] = wet.data[i] ? (kinds.data[coarse(i)] || 30) / 255 * Math.min(1, Math.max(0, (shore[i] - 3) / 45)) : -1; }
   // how exposed: the kind's own roughness where there is a long reach of water about, spread out so a quay on the bay gets the bay's waves and a side canal none
   // (a running sum along rows, then along columns: the same work however wide the spread)
   const R = Math.max(2, Math.round(9 / wet.cell));
@@ -185,8 +186,8 @@ export function* dressWater(mesh, { scene, preset, surface, reflection, surf, ri
       if (t + R < wn) { const v = src[i + R * stride]; if (v >= 0) { sum += v; count++; } }
       if (t - R - 1 >= 0) { const v = src[i - (R + 1) * stride]; if (v >= 0) { sum -= v; count--; } }
       dst[i] = wet.data[i] === 0 ? -1 : count ? Math.max(0, sum / count) : 0; } }
-  const data = new Uint8Array(wn * wn * 4);
-  for (let r = 0; r < wn; r++) { if (r % (ROWS * 2) === 0) yield 'water map'; for (let i = r * wn, e = i + wn; i < e; i++) { data[i * 4] = Math.min(255, Math.round(shore[i] * 4)); data[i * 4 + 1] = Math.round(255 * Math.max(0, open[i])); data[i * 4 + 2] = salt.data[i]; data[i * 4 + 3] = 255; } }
+  yield 'water map'; const data = new Uint8Array(wn * wn * 4);
+  for (let r = 0; r < wn; r++) { if (r % (ROWS * 2) === 0) yield 'water map'; for (let i = r * wn, e = i + wn; i < e; i++) { data[i * 4] = Math.min(255, Math.round(shore[i] * 4)); data[i * 4 + 1] = Math.round(255 * Math.max(0, open[i])); data[i * 4 + 2] = salt.data[coarse(i)]; data[i * 4 + 3] = 255; } }
   // (land beside water takes its neighbour's exposure and salt, so the filtered edge does not fade them out)
   for (let pass = 0; pass < 2; pass++) for (let r = 1; r < wn - 1; r++) { if (r % (ROWS * 2) === 1) yield 'water edge'; for (let c = 1; c < wn - 1; c++) { const i = r * wn + c; if (wet.data[i] || data[i * 4 + 3] !== 255) continue; let g = 0, b = 0, hit = 0; for (const k of [i - 1, i + 1, i - wn, i + wn]) if (wet.data[k] || (pass && data[k * 4 + 3] === 254)) { g = Math.max(g, data[k * 4 + 1]); b = Math.max(b, data[k * 4 + 2]); hit = 1; } if (hit) { data[i * 4 + 1] = g; data[i * 4 + 2] = b; data[i * 4 + 3] = 254 - pass; } } }
   const shoreMap = new THREE.DataTexture(data, wn, wn, THREE.RGBAFormat); shoreMap.magFilter = shoreMap.minFilter = THREE.LinearFilter; shoreMap.needsUpdate = true;

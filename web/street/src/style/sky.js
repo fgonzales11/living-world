@@ -76,7 +76,7 @@ void main() {
 const FRAGMENT = /* glsl */`
 precision highp float;
 varying vec3 vDirection;
-uniform float clearAir, naturalSky;
+uniform float clearAir, naturalSky, lamp;
 uniform vec3 topColor, horizonColor, groundColor, cloudColor, sunColor, sunDirection;
 uniform float cover, sunPower, stars, time, cloudRun, highCloud, duskScatter;
 ${CLOUD_GLSL}
@@ -172,6 +172,7 @@ void main() {
     }
     color = mix(color, lit, density * fade * 0.94);
   }
+  color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), lamp);
   gl_FragColor = vec4(color, 1.0);
 }`;
 
@@ -186,7 +187,7 @@ function uniformsFor(weather, sunDirection, tint) {
     s={...s,top:'#366eac',horizon:'#e6eff5'};
   }
   return {
-    naturalSky:{value:tint?.natural ? 1 : 0},
+    naturalSky:{value:tint?.natural ? 1 : 0}, lamp:{value:0},
     duskScatter:{value:weather==='sunny' && tint?.clearDay && tint.sunPower ? 1 : 0},
     clearAir: { value: weather === 'sunny' && tint?.clearDay && !tint.sunPower && tint.cover < .52 ? .92 : 0 },
     topColor: { value: c(s.top) }, horizonColor: { value: c(s.horizon) }, groundColor: { value: c(s.ground) }, cloudColor: { value: c(s.cloud) },
@@ -205,7 +206,10 @@ export function createSkyDome(renderer, weather, sunDirection = new T.Vector3(-2
   // Light the world from the same sky. Rendered once per course load.
   const envScene = new T.Scene(), envMesh = new T.Mesh(mesh.geometry, material);
   envMesh.scale.setScalar(50); envScene.add(envMesh);
-  const bake = () => { const pmrem = new T.PMREMGenerator(renderer), made = pmrem.fromScene(envScene, 0, 0.1, 100); pmrem.dispose(); return made; };
+  // By day, what the light of the sky does to a wall in the shade is painted with half the sky's blue and with ground in the sun below: a camera set for daylight sees shade as grey with a touch
+  // of blue, and here the whole of the sky's colour went into every shadow, which made a street between towers look like dusk.
+  const day = weather === 'sunny' && !(tint?.sunPower > 0), ground = material.uniforms.groundColor.value, sunlit = new T.Color('#b3a48c');
+  const bake = () => { const pmrem = new T.PMREMGenerator(renderer), was = ground.clone(); if (day) { material.uniforms.lamp.value = 0.55; ground.copy(sunlit); } const made = pmrem.fromScene(envScene, 0, 0.1, 100); material.uniforms.lamp.value = 0; ground.copy(was); pmrem.dispose(); return made; };
   let target = bake();
 
   return {

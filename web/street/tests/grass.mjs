@@ -38,5 +38,5 @@ for (const [name, lat, lon, want] of [['Los Angeles', 34.03, -118.2, 'dry'], ['S
   const a = survey(0, [51.5, 0]), b = survey(60, [51.5, 0]), mean = (w, z) => { let t = 0; for (let c = 0; c < w.n; c++) t += w.cover[Math.floor((z + 100) / 2) * w.n + c]; return t / w.n; };
   for (let r = 0; r < a.n; r++) for (let c = 66; c < a.n - 36; c++) assert.ok(Math.abs(a.cover[r * a.n + c] - b.cover[r * a.n + c - 30]) < 0.02, 'the same ground in the next square');
   assert.ok(mean(a, 25) > 0.6, 'a motorway has a green side'); assert.ok(mean(a, 17.5) < 0.3, 'and a shoulder of stones'); assert.ok(mean(survey(0, [33.4, -112]), 60) < 0.3, 'little grows in a desert'); assert.ok(a.bushes.some(q => q.z > 20 && q.z < 32), 'shrubs along it'); }
-assert.equal(dimness(0, 0.8), 0, 'at noon the picture stays as it was'); assert.ok(dimness(0, 0.1) > 0.9 && dimness(0.9, 0.8) === 0.9); assert.equal(dimness(-1, 0), 0, 'and in a drawn look at any hour');
+assert.equal(dimness(0, 0.8), 0, 'at noon the picture stays as it was'); assert.ok(dimness(0, 0.05) > 0.9 && dimness(0, 0.3) < 0.3 && dimness(0.55, 0.8) === 0.55); assert.equal(dimness(-1, 0), 0, 'and in a drawn look at any hour');
 console.log('grass ok');

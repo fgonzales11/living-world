@@ -961,7 +961,7 @@ export function* buildWater(scene, preset, surface) {
     fx[i] = slope ? x / slope * speed : 0; fz[i] = slope ? z / slope * speed : 0;
   }
   const flowAt = (x, z) => { const c = Math.max(0, Math.min(n - 1, Math.round((x + half) / step))), r = Math.max(0, Math.min(n - 1, Math.round((z + half) / step))), i = r * n + c; return [fx[i], fz[i], ok(i) && wetV[i] ? sheet[i] : NaN]; };
-  yield 'buildWater'; for (let r = 0; r < n - 1; r++) for (let c = 0; c < n - 1; c++) {
+  for (let r = 0; r < n - 1; r++) for (let c = 0; c < n - 1; c++) { if (c === 0 && r % 12 === 0) yield 'buildWater';   // (in short steps: the next square is built between this one's frames)
     const i = r * n + c, ids = [i, i + n, i + 1, i + 1, i + n, i + n + 1];
     if (!(wetV[i] || wetV[i + 1] || wetV[i + n] || wetV[i + n + 1])) continue;
     if (ids.some(k => Number.isNaN(sheet[k]))) continue;
@@ -970,20 +970,20 @@ export function* buildWater(scene, preset, surface) {
   if (!pos.length) return null;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 2));
-  g.computeVertexNormals();
-  const map = waterTexture(scene.water.some(w => w.kind === 'ocean') ? (preset.water.seaColor || '#4f8dab') : preset.water.color);   // the sea is bluer than a river, but not ink: seen from the air it is a soft grey-blue
-  const ripple = rippleNormal(); ripple.repeat.set(2.3, 2.3);
+  yield 'buildWater'; g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).map((v, k) => (k % 3 === 1 ? 1 : 0)), 3));   // (level: the waves' own normals are worked out as it is drawn, style/water.js)
+  const map = null;   // (its colour is style/water.js's)
+  yield 'buildWater'; const ripple = (buildWater.ripple ??= rippleNormal());   // (one for every town: it is drawn once, and no town's leaving throws it away)
   yield 'buildWater'; const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, normalMap: ripple, normalScale: new THREE.Vector2(0.55, 0.55), transparent: true, opacity: Math.min(1, preset.water.opacity + 0.06), roughness: 0.07, metalness: 0.1, envMapIntensity: 1.6, depthWrite: false }));
   mesh.name = 'Water'; mesh.receiveShadow = true; mesh.renderOrder = 1;
-  mesh.userData.flow = map; mesh.userData.ripple = ripple;
+  mesh.userData.flow = true; mesh.userData.ripple = ripple;
   let sumY = 0; for (let i = 1; i < pos.length; i += 3) sumY += pos[i];
   yield 'buildWater'; mesh.userData.level = sumY / (pos.length / 3);
   // reflection (each frame play.js hands in the picture from a camera mirrored in the water surface)
   // The water is shown only where the map has water. The ground is a 2 m mesh, so beside a narrow canal it dips below the water level for a metre or two
   // past the real bank, and a plain flat sheet would flood that strip (and the feet of the houses along it). A mask made from the water cells cuts it off there.
   const wetGrid = surface.wet, wn = wetGrid.n, wide = new Uint8Array(wn * wn), soft = new Uint8Array(wn * wn);
-  wide.set(wetGrid.data.map(v => (v ? 1 : 0)));
-  for (let r = 0; r < wn; r++) { if (r % 64 === 0) yield 'water mask'; for (let c = 0; c < wn; c++) { let sum = 0, count = 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const rr = Math.min(wn - 1, Math.max(0, r + dr)), cc = Math.min(wn - 1, Math.max(0, c + dc)); sum += wide[rr * wn + cc]; count++; } soft[r * wn + c] = Math.round(255 * sum / count); } }
+  yield 'water mask'; for (let i = 0; i < wide.length; i++) wide[i] = wetGrid.data[i] ? 1 : 0;
+  for (let r = 0; r < wn; r++) { if (r % 10 === 0) yield 'water mask'; for (let c = 0; c < wn; c++) { let sum = 0, count = 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const rr = Math.min(wn - 1, Math.max(0, r + dr)), cc = Math.min(wn - 1, Math.max(0, c + dc)); sum += wide[rr * wn + cc]; count++; } soft[r * wn + c] = Math.round(255 * sum / count); } }
   // Reuse the shore mask sampler. G stores metres from surveyed sand,
   // including the wet side of the beach. Inland rivers pay no extra cost.
   const surf=preset.architecturalDetail && scene.water.some(w=>w.kind==='ocean') &&
