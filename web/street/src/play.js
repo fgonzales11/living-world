@@ -311,25 +311,28 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     life.prepare(next); yield 'traffic';
     lighten(renderer.getContext(), next.city, next.environment); yield 'lighten';
     surfaceFinish(next.city, finishMode === 'real'); next.urbanNight?.(finishMode === 'real'); next.setQuality?.(); yield 'finish';
-    const stage = new THREE.Scene(), target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), eye = new THREE.PerspectiveCamera(50, 1, 0.2, 6000), lights = [], solids = [], seen = new Set();
+    const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), eye = new THREE.PerspectiveCamera(50, 1, 0.2, 6000), lights = [], solids = [], seen = new Set();
     next.city.updateMatrixWorld(); next.environment.updateMatrixWorld(); yield 'matrices';
     for (const root of [next.city, next.environment]) root.traverse(o => { if (o.isLight) lights.push(o); else if (o.isMesh || o.isPoints || o.isLine || o.isSprite) solids.push(o); });
     scene3.traverse(o => { if (o.isLight && o !== world.sun && o !== world.hemi && !world.environment.getObjectById(o.id)) lights.push(o); });
-    stage.fog = next.fog; stage.matrixWorldAutoUpdate = false;
+    // Each thing is made ready in the scene itself, holding for that moment only the lights and the thing: three.js keeps a material's program by the scene's own
+    // account of its lights, and one made ready in another scene was looked up afresh, every material of the town, in the frame that first drew it (0.5 s and more).
+    const staged = (list, draw) => { const was = [scene3.children, scene3.fog, scene3.matrixWorldAutoUpdate, scene3.onBeforeRender, scene3.onAfterRender]; scene3.children = list; scene3.fog = next.fog; scene3.matrixWorldAutoUpdate = false; scene3.onBeforeRender = scene3.onAfterRender = () => {};
+      try { return draw(); } finally { [scene3.children, scene3.fog, scene3.matrixWorldAutoUpdate, scene3.onBeforeRender, scene3.onAfterRender] = was; } };
     try {
       // the shaders first, and time for the graphics card to make them on its own
       const met = new Set(), waits = []; let left = 0;
-      for (const o of solids) for (const m of [o.material].flat()) if (m && !met.has(m)) { met.add(m); const into = renderer.getRenderTarget(); left++; stage.environment = scene3.environment; stage.children = lights;
-        try { renderer.setRenderTarget(target); waits.push(renderer.compileAsync(o, eye, stage).catch(() => {}).then(() => { left--; })); } finally { renderer.setRenderTarget(into); stage.children = []; } yield 'shader'; }
+      for (const o of solids) for (const m of [o.material].flat()) if (m && !met.has(m)) { met.add(m); const into = renderer.getRenderTarget(); left++;
+        try { renderer.setRenderTarget(target); waits.push(staged(lights, () => renderer.compileAsync(o, eye, scene3)).catch(() => {}).then(() => { left--; })); } finally { renderer.setRenderTarget(into); } yield 'shader'; }
       for (const until = performance.now() + 6000; left > 0 && performance.now() < until;) yield WAIT;
       for (const o of solids) {
         for (const m of [o.material].flat()) for (const v of [m?.map, m?.emissiveMap, m?.normalMap, m?.roughnessMap, m?.aoMap]) if (v?.isTexture && v.image && !seen.has(v)) { seen.add(v); renderer.initTexture(v); yield 'texture'; }
         if (o.isMesh && !o.isInstancedMesh && !o.geometry.boundingSphere) { o.geometry.boundingSphere = ball(o.geometry.attributes.position.array); yield 'ball'; }
         // drawn once, alone, into a picture of four by four that nobody sees
         const was = [o.visible, o.frustumCulled, o.castShadow], shadows = renderer.shadowMap.autoUpdate, into = renderer.getRenderTarget();
-        stage.environment = scene3.environment; stage.children = [...lights, o]; o.visible = true; o.frustumCulled = false; renderer.shadowMap.autoUpdate = false;
-        try { renderer.setRenderTarget(target); renderer.render(stage, eye); }
-        finally { stage.children = []; [o.visible, o.frustumCulled, o.castShadow] = was; renderer.shadowMap.autoUpdate = shadows; renderer.setRenderTarget(into); }
+        o.visible = true; o.frustumCulled = false; renderer.shadowMap.autoUpdate = false;
+        try { renderer.setRenderTarget(target); staged([...lights, o], () => renderer.render(scene3, eye)); }
+        finally { [o.visible, o.frustumCulled, o.castShadow] = was; renderer.shadowMap.autoUpdate = shadows; renderer.setRenderTarget(into); }
         yield 'upload';
       }
     } finally { target.dispose(); }

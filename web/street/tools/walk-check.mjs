@@ -1,5 +1,5 @@
 // Walks in a straight line through several squares of the built street page and fails when walking on would stop the picture or fill the memory:
-//   npm run live:build && node web/street/tools/walk-check.mjs dist-live "at=37.8080,-122.4100&name=SF&size=250" [squares=3] [heading=2.42] [--draw] [--gpu] [--alloc] [--step=15] [--grow=25] [--speed=10] [--quality=ultra] [--profile=out.cpuprofile] [--slow=120]
+//   npm run live:build && node web/street/tools/walk-check.mjs dist-live "at=37.8080,-122.4100&name=SF&size=250" [squares=3] [heading=2.42] [--draw] [--gpu] [--alloc] [--census] [--step=15] [--grow=25] [--speed=10] [--quality=ultra] [--profile=out.cpuprofile] [--slow=120]
 // It says: the longest steps of the background job (play.js, hakoniwaTrace), the frames above --slow ms and what was in them, the programs linked and the
 // largest uploads inside frames, whether each town left behind was collected (WeakRef + gc), and the heap and the graphics memory after each crossing.
 // Without --draw the picture itself is not drawn (no graphics card here: SwiftShader would take seconds a frame); everything else is as in the page.
@@ -32,6 +32,16 @@ await pg.waitForFunction(() => globalThis.hakoniwa?.state?.world && document.get
 await pg.evaluate(async ({ draw, level }) => { window.__hold = true; const g = hakoniwa.game; g.setQuality(level); g.setAuto(false); if (!draw) g.pipeline.render = () => {};
   for (let i = 0; i < 40; i++) { g.stepFrame(33); await new Promise(r => setTimeout(r, 5)); } }, { draw, level });
 const cdp = await pg.context().newCDPSession(pg);
+// --census: everything alive of the kinds that hold the bulk (array buffers, canvases, bitmaps), whether or not the scene still names it
+async function census(label) { if (!flag('census', false)) return; await pg.evaluate(() => { gc(); gc(); });
+  const count = async (proto, fn) => { const { result } = await cdp.send('Runtime.evaluate', { expression: proto }), { objects } = await cdp.send('Runtime.queryObjects', { prototypeObjectId: result.objectId });
+    const r = await cdp.send('Runtime.callFunctionOn', { objectId: objects.objectId, functionDeclaration: fn, returnByValue: true }); await cdp.send('Runtime.releaseObject', { objectId: objects.objectId }); return r.result.value; };
+  const sizes = `function () { const by = {}; let total = 0; for (const o of this) { const b = SIZE; total += b; const k = KEY; const e = by[k] ||= [0, 0]; e[0]++; e[1] += b; } return Math.round(total / 1048576) + ' MB in ' + this.length + ': ' + Object.entries(by).sort((a, b) => b[1][1] - a[1][1]).slice(0, 14).map(([k, e]) => k + ' x' + e[0] + ' ' + Math.round(e[1] / 1048576) + 'MB').join(', '); }`;
+  console.log(`census ${label}: heap ${await pg.evaluate(() => Math.round(performance.memory.usedJSHeapSize / 1048576))} MB`);
+  console.log('  array buffers ' + await count('ArrayBuffer.prototype', sizes.replace('SIZE', 'o.byteLength').replace('KEY', "(o.byteLength >= 1048576 ? Math.round(o.byteLength / 1048576) + 'M' : o.byteLength >= 65536 ? Math.round(o.byteLength / 65536) * 64 + 'k' : '<64k')")));
+  console.log('  canvases ' + await count('HTMLCanvasElement.prototype', sizes.replace('SIZE', 'o.width * o.height * 4').replace('KEY', "o.width + 'x' + o.height + (o.isConnected ? ' on the page' : '')")));
+  console.log('  bitmaps ' + await count('ImageBitmap.prototype', sizes.replace('SIZE', 'o.width * o.height * 4').replace('KEY', "o.width + 'x' + o.height"))); }
+await census('at the start');
 if (profileTo) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
 const out = await pg.evaluate(async ({ squares, h, speed, slowMs }) => {
   const g = hakoniwa.game, p = g.player.position, mem = () => { gc(); gc(); return Math.round(performance.memory.usedJSHeapSize / 1048576); }, gpu = () => ({ ...g.renderer.info.memory, programs: g.renderer.info.programs.length });
@@ -45,7 +55,7 @@ const out = await pg.evaluate(async ({ squares, h, speed, slowMs }) => {
     frames.push(ms); for (const [name, t] of calls) { const e = inFrame.calls[name] ||= [0, 0, 0]; e[0]++; e[1] += t; e[2] = Math.max(e[2], t); }
     if (ms > slowMs) slow.push([Math.round(a - T0), Math.round(ms), steps.filter(e => e[1] > 8).map(e => e[0] + ':' + Math.round(e[1])).join(' '), calls.filter(c => c[1] > 8).map(c => `${c[0]}${c[2] ? '(' + c[2] + ')' : ''}:${Math.round(c[1])}`).join(' '), Math.round(ms - steps.reduce((s, e) => s + e[1], 0))]);
     if (hakoniwa.state.world !== w) {                                                               // crossed: stand still until the town left behind is taken apart, then measure what is held
-      towns.push(new WeakRef(w)); for (const [k, o] of Object.entries(parts(w))) if (o) (kept[k] ||= []).push(new WeakRef(o)); w = null; g.keys.delete('KeyW'); const links = __gl.links, at = Math.round(a - T0), end = performance.now() + 30000; let idle = 0;
+      towns.push(new WeakRef(w)); for (const [k, o] of Object.entries(parts(w))) if (o) (kept[k] ||= []).push(new WeakRef(o)); w = null; g.keys.delete('KeyW'); const links = __gl.links, at = Math.round(a - T0), end = performance.now() + 180000; let idle = 0;
       while (performance.now() < end && idle < 30) { const n = hakoniwaTrace.length; g.stepFrame(33); idle = hakoniwaTrace.length === n ? idle + 1 : 0; await new Promise(r => setTimeout(r, 5)); }
       await new Promise(r => setTimeout(r, 50)); gc(); await new Promise(r => setTimeout(r, 50));
       swaps.push({ at, frame: Math.round(ms), links, heap: mem(), ...gpu(), alive: towns.filter(t => t.deref()).length, held: Object.fromEntries(Object.entries(kept).map(([k, l]) => [k, l.filter(t => t.deref()).length]).filter(e => e[1])) }); console.log('walk: crossed ' + JSON.stringify(swaps.at(-1))); __gl.take(); w = hakoniwa.state.world; w.raw0 = hakoniwa.state.raw; g.keys.add('KeyW'); last = performance.now(); lastEnd = 0; }
@@ -58,6 +68,7 @@ const out = await pg.evaluate(async ({ squares, h, speed, slowMs }) => {
     calls: Object.entries(inFrame.calls).sort((a, b) => b[1][2] - a[1][2]).map(([n, e]) => `${n} n${e[0]} sum${Math.round(e[1])} max${Math.round(e[2])}`),
     steps: Object.entries(by).sort((a, b) => b[1][2] - a[1][2]).map(([n, e]) => [n, e[0], Math.round(e[1]), Math.round(e[2] * 10) / 10]), took: Math.round((performance.now() - T0) / 1000) };
 }, { squares: +squares, h: +heading, speed, slowMs });
+await census('at the end');
 if (heapCdp) { const { profile } = await heapCdp.send('HeapProfiler.getSamplingProfile'), self = new Map(), tot = new Map();
   const walk = (n, path) => { const f = n.callFrame, name = `${f.functionName || '(anon)'} ${f.url.split('/').pop()}:${f.lineNumber + 1}`, here = [...path, name]; if (n.selfSize) { self.set(name, (self.get(name) || 0) + n.selfSize); for (const m of new Set(here)) tot.set(m, (tot.get(m) || 0) + n.selfSize); } for (const c of n.children || []) walk(c, here); };
   walk(profile.head, []); const top = (m, k) => [...m].sort((a, b) => b[1] - a[1]).slice(0, k).map(([n, v]) => `  ${(v / 1048576).toFixed(1)} MB ${n}`).join('\n');

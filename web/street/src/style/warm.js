@@ -14,15 +14,18 @@ export function createWarm(renderer, pipeline, scene, camera) {
     if ((m.alphaMap && m.alphaTest > 0) || (m.map && m.alphaTest > 0) || m.alphaToCoverage) { if (!stands.has(m)) stands.set(m, depth(m, side)); return stands.get(m); }
     if (!plain.has(side)) plain.set(side, depth(null, side)); return plain.get(side);
   }
-  return function warm(group) {
-    const into = renderer.getRenderTarget(), waits = [], swapped = [];
+  const pause = () => new Promise(done => setTimeout(done, 0));
+  function one(o, waits) {                                                       // one thing, in both ways
+    const into = renderer.getRenderTarget(), was = o.material, kids = o.children;
     try {
-      group.updateMatrixWorld(true); waits.push(pipeline.precompile(group, camera, scene));
-      if (renderer.shadowMap.enabled) {
-        group.traverse(o => { if (!o.isMesh || !o.castShadow || !o.material) return; swapped.push([o, o.material]); o.material = Array.isArray(o.material) ? o.material.map(m => shadowOf(o, m)) : shadowOf(o, o.material); });
-        renderer.setRenderTarget(target); if (swapped.length) waits.push(renderer.compileAsync(group, camera, scene).catch(() => {}));
-      }
-    } catch { /* then it is made when it is first drawn, as before */ } finally { for (const [o, m] of swapped) o.material = m; renderer.setRenderTarget(into); }
+      o.children = []; waits.push(pipeline.precompile(o, camera, scene));        // (its children are made ready in their own turn)
+      if (renderer.shadowMap.enabled && o.isMesh && o.castShadow) { o.material = Array.isArray(was) ? was.map(m => shadowOf(o, m)) : shadowOf(o, was); renderer.setRenderTarget(target); waits.push(renderer.compileAsync(o, camera, scene).catch(() => {})); }
+    } catch { /* then it is made when it is first drawn, as before */ } finally { o.material = was; o.children = kids; renderer.setRenderTarget(into); }
+  }
+  /** A thing at a time, and the page's turn given back whenever four milliseconds have gone: a body of forty parts took 60 ms in one piece, between two frames. */
+  return async function warm(group) {
+    const list = [], waits = []; group.updateMatrixWorld(true); group.traverse(o => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.material) list.push(o); });
+    let t = performance.now(); for (const o of list) { one(o, waits); if (performance.now() - t > 4) { await pause(); t = performance.now(); } }
     return Promise.all(waits);
   };
 }
