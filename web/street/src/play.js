@@ -308,7 +308,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   /** Makes a town ready to be drawn while another is on screen: its shaders, textures and shapes go to the graphics card one by one, and the ground is painted finely where one will arrive. */
   function* ready(next, shift) {
     if (code) { next.environment.add(buildCodeSigns(next.lots || [], next.scene.buildings)); next.signed = true; yield 'signs'; }
-    life.prepare(next); yield 'traffic';
+    life.prepare(next); yield 'traffic'; for (const step of life.prepareKerb(next)) yield step;   // (where cars may stand along its kerbs: in small pieces)
     lighten(renderer.getContext(), next.city, next.environment); yield 'lighten';
     surfaceFinish(next.city, finishMode === 'real'); next.urbanNight?.(finishMode === 'real'); next.setQuality?.(); yield 'finish';
     const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), eye = new THREE.PerspectiveCamera(50, 1, 0.2, 6000), lights = [], solids = [], seen = new Set();
