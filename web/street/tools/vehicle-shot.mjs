@@ -1,9 +1,9 @@
-// Pictures of the vehicles alone, without a town: node web/street/tools/vehicle-shot.mjs <out.png> '<json: [{ kind, x, z, rot, paint, head, brake, driver }]>' '<json: [[eye], [target]]>' [width height near night]
+// Pictures of the vehicles alone, without a town: node web/street/tools/vehicle-shot.mjs <out.png> '<json: [{ kind, x, z, rot, paint, head, brake, driver }]>' '<json: [[eye], [target]]>' [width height near night fail]
 // It draws them with vehicles.js itself (the fleet, its levels of detail and materials) under a plain sky, with the software renderer.
 import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 const { chromium } = require('playwright'); const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const [,, out, cars = '[{"kind":"sedan"}]', view = '[[4,1.6,5],[0,0.6,0]]', w = '960', h = '540', near = '45', night = ''] = process.argv;
+const [,, out, cars = '[{"kind":"sedan"}]', view = '[[4,1.6,5],[0,0.6,0]]', w = '960', h = '540', near = '45', night = '', fail = ''] = process.argv;   // fail: a file of models/vehicles that the server refuses, e.g. sedan03
 const T = { '.html': 'text/html', '.js': 'text/javascript', '.glb': 'model/gltf-binary' };
 const page = `<!doctype html><body style="margin:0"><script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script><script type="module">
 import * as THREE from 'three'; import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'; import { Sky } from 'three/addons/objects/Sky.js';
@@ -19,7 +19,7 @@ if (NIGHT) { scene.remove(sky); scene.background = new THREE.Color('#0b0f1a'); s
 for (const c of cars) if (c.kind === 'ride') { const m = makeConcept({ group: new THREE.Group(), update() {} }, c); m.group.position.set(c.x || 0, 0, c.z || 0); m.group.rotation.y = c.rot || 0; scene.add(m.group); await new Promise(r => setTimeout(r, 2500)); m.update(0.3, c.steer || 0); }
 r.render(scene, cam); r.render(scene, cam); window.done = { tris: r.info.render.triangles, calls: r.info.render.calls };
 </script>`;
-const srv = http.createServer((q, r) => { const u = decodeURIComponent(q.url.split('?')[0]); if (u === '/') { r.writeHead(200, { 'Content-Type': 'text/html' }); return r.end(page); } const p = path.join(root, u); if (!fs.existsSync(p)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': T[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(r); }).listen(0);
+const srv = http.createServer((q, r) => { const u = decodeURIComponent(q.url.split('?')[0]); if (u === '/') { r.writeHead(200, { 'Content-Type': 'text/html' }); return r.end(page); } const p = path.join(root, u); if (!fs.existsSync(p) || (fail && u.endsWith('/' + fail + '.glb'))) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': T[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(r); }).listen(0);
 await new Promise(r => srv.on('listening', r));
 const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }); const pg = await b.newPage({ viewport: { width: +w, height: +h } });
 pg.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|swiftshader/i.test(m.text())) console.log(m.type(), m.text().slice(0, 900)); }); pg.on('pageerror', e => console.log('PAGEERR', e.message));

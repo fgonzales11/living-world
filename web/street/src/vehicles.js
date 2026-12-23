@@ -25,7 +25,7 @@ const FILES = {                                                              // 
   van92: new URL('../models/vehicles/van92.glb', import.meta.url),
   bus: new URL('../models/vehicles/bus.glb', import.meta.url),
 };
-const loading = new Map();
+const loading = new Map(), RETRY = [800, 2400, 7000];                       // the pauses before a file that failed is asked for again, ms
 /** A file's shapes: { lods: [parts, parts, parts], wheels: [parts, parts], driver, sign, steer, x: its measures }, a part being { geometry, mat }. */
 export function loadVehicle(file) {
   if (!loading.has(file)) loading.set(file, new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(FILES[file].href).then(gltf => {
@@ -114,6 +114,9 @@ export function seatsOf(k, x) {
 export function createFleet({ lite = false, skin = m => m } = {}) {
   const group = new THREE.Group(); group.name = 'Vehicles'; const M = vehicleMaterials(skin), models = {}, batches = new Map(); let ready = false, started = false, eye = null, parked = [], warming = null, people = [];
   const frustum = new THREE.Frustum(), clip = new THREE.Matrix4(), ball = new THREE.Sphere(), B = new THREE.Matrix4(), W = new THREE.Matrix4(), t = new THREE.Matrix4(), e = new THREE.Euler(0, 0, 0, 'YXZ'), color = new THREE.Color(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tilt = new THREE.Quaternion(), v = new THREE.Vector3();
+  /** The kind drawn in place of one whose file did not come: the nearest in length among those that did, no longer than it if there is such a one. */
+  const stood = new Map(), standIn = kind => { if (!stood.has(kind)) { const k = KINDS[kind]; let best = null, least = Infinity;
+    for (const [name, o] of Object.entries(KINDS)) { if (!models[o.file] || !(o.share || o.parks)) continue; const d = Math.abs(o.long * (o.scale || 1) - k.long * (k.scale || 1)) + (o.long * (o.scale || 1) > k.long * (k.scale || 1) + 0.05 ? 10 : 0); if (d < least) { least = d; best = name; } } stood.set(kind, best); } return stood.get(kind); };
   const plates = new Map(), plateOf = part => { if (!plates.has(part.map)) { const m = M.plate.clone(); m.map = part.map; plates.set(part.map, m); } return plates.get(part.map); };   // a number plate's letters are a picture of the file's own
   function batch(key, part, tinted) {
     let b = batches.get(key); if (b && b.n < b.cap) return b;
@@ -129,7 +132,7 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
    * spin: how far the wheels have turned, steer, pitch, roll: how the body leans on its springs, head, brake: how brightly the lamps are lit, driver: 1 or -1 for the side where one sits }.
    */
   function add(kind, at, paint, o) {
-    const k = KINDS[kind], m = models[k.file]; if (!m) return; const a = at.elements; ball.center.set(a[12], a[13] + 1, a[14]); ball.radius = k.long + 7; if (!frustum.intersectsSphere(ball)) return;
+    let k = KINDS[kind], m = models[k.file]; if (!m) { k = KINDS[standIn(kind)]; m = k && models[k.file]; if (!m) return; } const a = at.elements; ball.center.set(a[12], a[13] + 1, a[14]); ball.radius = k.long + 7; if (!frustum.intersectsSphere(ball)) return;
     const d = eye.distanceTo(ball.center) / (k.long > 4 ? 1.8 : 1); let lod = level(d); if (o.lod != null && lod !== o.lod) lod = level(d * (lod > o.lod ? 0.92 : 1.08)); o.lod = lod;
     const size = k.scale || 1, R = m.x.R * size, key = k.file + lod; B.copy(at); if (size !== 1) B.scale(s.setScalar(size));
     if (lod < 2) for (const [i, z] of m.x.axles.entries()) for (const side of [1, -1]) {
@@ -152,9 +155,12 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
       return { calls, triangles: Math.round(triangles), megabytes: +(bytes / 1048576).toFixed(1) }; },
     /** Fetches the shapes, once, when the street is already on screen. */
     load(warm = null) { if (started) return; started = true; const files = [...new Set(Object.values(KINDS).filter(k => k.share || k.parks).map(k => k.file))];
-      return Promise.all(files.map(f => loadVehicle(f).then(m => { models[f] = m; }))).then(async () => {
+      // each file on its own: one that does not come is asked for again a few times, after longer and longer pauses, and then left out (its kinds are drawn as the nearest that did come)
+      const fetchOne = async f => { for (let turn = 0; ; turn++) { try { models[f] = await loadVehicle(f); return; } catch (error) { loading.delete(f); if (turn >= RETRY.length) { console.warn('A vehicle is left out:', f, error?.message || error); return; } await new Promise(done => setTimeout(done, RETRY[turn])); } } };
+      return Promise.all(files.map(fetchOne)).then(async () => {
+        const first = files.find(f => models[f]); if (!first) throw new Error('none of their files came');
         if (warm) {                                                        // one of each material, drawn as the fleet draws them, so that their programs are made before the first car and not in its frame
-          const g = new THREE.Group(), m = models[files[0]], seen = new Set(), one = (part, material) => { if (seen.has(material)) return; seen.add(material); const i = new THREE.InstancedMesh(part.geometry, material, 1);
+          const g = new THREE.Group(), m = models[first], seen = new Set(), one = (part, material) => { if (seen.has(material)) return; seen.add(material); const i = new THREE.InstancedMesh(part.geometry, material, 1);
             i.setMatrixAt(0, B.identity()); if (['paint', 'lampF', 'lampB', 'cabin'].includes(part.mat)) i.setColorAt(0, color.set('#ffffff')); i.castShadow = part.mat === 'paint' || part.mat === 'trim'; i.receiveShadow = true; g.add(i); };
           for (const part of [...m.lods[0], ...m.wheels[0], ...m.mirrored]) { one(part, part.mat === 'paint' ? M.fine : part.map ? plateOf(part) : M[part.mat]); if (part.mat === 'paint') one(part, M.plain); }
           await warm(g).catch(() => {}); g.scale.setScalar(0.002); for (const i of g.children) i.frustumCulled = false; group.add(g); warming = { g, frames: 3 };   // then three frames before the eye, too small to see: the shadow and mirror passes make theirs, and the shapes go to the card

@@ -88,6 +88,7 @@ export function createStreetLife({ lite = false, code = false, warm = null } = {
   }
   /** Which cars stand along the kerb now: those of the town's places that are near, as many as the level of quality allows. */
   function stand(me) {
+    if (!fleet.ready) return;                                                // (nothing that cannot be drawn yet is solid)
     const most = kerbMost(quality.level, lite); if (!kerb.slots.length || (kerb.at && kerb.level === most && Math.hypot(me.x - kerb.at[0], me.z - kerb.at[1]) < 12)) return;
     if (!kerb.at) kerb.slots = kerb.slots.filter(o => away(o, me.x, me.z) > 1.5);                // (nobody finds a car parked on top of them when they arrive)
     kerb.at = [me.x, me.z]; kerb.level = most; const shown = chooseSlots(kerb.slots, me.x, me.z, most); if (shown.length === kerb.shown.length && shown.every((o, i) => o === kerb.shown[i])) return;
