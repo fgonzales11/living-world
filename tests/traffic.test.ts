@@ -45,7 +45,7 @@ describe('cars', () => {
     const t = makeTraffic(TRAFFIC, dice(5)); t.enter(town()); let went = 0; const who = me();
     run(t, 240, who, () => { for (const c of t.cars) { went += c.v / 30; expect(Math.abs(c.y - c.x * 0.05)).toBeLessThan(0.3); expect(Math.hypot(c.x - who.x, c.z - who.z)).toBeLessThan(TRAFFIC.carsGone + 5); for (const o of t.cars) if (o !== c) expect(overlap(c, o)).toBe(false); } });
     expect(t.cars.length).toBe(TRAFFIC.cars); expect(went / 240 / TRAFFIC.cars).toBeGreaterThan(3);
-  });
+  }, 60_000);   // four minutes of driving, each car checked thirty times a second: eleven seconds of work on a free computer
   it('stop for someone in the road, and go on when they have left', () => {
     const t = makeTraffic({ ...TRAFFIC, people: 0, cars: 1 }, dice(3)); t.enter(town()); run(t, 1, me()); const c = t.cars[0]; for (let i = 0; i < 900 && (c.legs[0].turn || c.legs[0].track.length - c.s < 27); i++) t.step(1 / 30, me(), null);
     const [x, z] = [c.x + Math.sin(c.heading) * 22, c.z + Math.cos(c.heading) * 22];
