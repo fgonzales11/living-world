@@ -55,11 +55,11 @@ people are generic adults in everyday and business dress: nobody real, no brand,
 
 ## Vehicles (models/vehicles/*.glb)
 
-The cars and the van of traffic and of the kerb (compact07, hatchback07, hatchback11, sedan90, sedan91, sedan94, sedan95, sedan98, sedan99, sedan03, suv65,
+The cars and the van of traffic and of the kerb (compact07, hatchback07, hatchback11, sedan90, sedan91, sedan94, sedan95, sedan98, sedan99, sedan03,
 van92, wagon80 .glb): the `generic_*` vehicles of openx-assets (https://github.com/bounverif/openx-assets, `src/vehicles/generic_<kind>_<year>`),
 © 2026 Dogan Ulus (Boğaziçi University), derived from models © 2020–2025 Daniel Zhabotinsky (https://sketchfab.com/DanielZhabotinsky) licensed under
 CC-BY-4.0. Licence of the files as we took them, by each one's `.xoma` and the repository's README: MPL-2.0 AND CC-BY-4.0
-(https://www.mozilla.org/MPL/2.0/, https://creativecommons.org/licenses/by/4.0/). The thirteen name no other licence.
+(https://www.mozilla.org/MPL/2.0/, https://creativecommons.org/licenses/by/4.0/). The thirteen name no other licence. Twelve are shipped: generic_suv_1965 is left out, its upright slotted grille being one maker's sign.
 **Changed by us** (`tools/convert-openx.py`, `tools/convert-openx-all.sh`): turned into GLB with three levels of detail (thinned meshes), one wheel kept and
 drawn four times, brake calipers and their number plates left out and plates of invented letters put on, a plain seated driver and (sedans) a taxi sign added,
 their materials sorted into ours (paint that takes any colour, glass, bright metal, dark trim, lamps), meshopt compression. These files stay under MPL-2.0;

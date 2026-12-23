@@ -13,7 +13,6 @@ export const KINDS = {
   hatch: { file: 'hatchback07', long: 2.16, half: 0.89, axle: 1.28, share: 15, parks: 17, fits: 'sedan' },
   hatch11: { file: 'hatchback11', long: 1.92, half: 0.91, axle: 1.2, share: 15, parks: 17, fits: 'sedan' },
   compact: { file: 'compact07', long: 1.35, half: 0.87, axle: 0.93, share: 5, parks: 6, fits: 'sedan' },
-  suv: { file: 'suv65', long: 1.99, half: 0.86, axle: 1.33, share: 2, parks: 3, fits: 'sedan' },
   van: { file: 'van92', long: 2.47, half: 1.17, axle: 1.57, share: 7, parks: 0 },
   taxi: { file: 'sedan03', long: 2.22, half: 0.95, axle: 1.32, share: 5, parks: 0, sign: true, paint: '#e2b21c' },
   taxi99: { file: 'sedan99', long: 2.21, half: 0.93, axle: 1.29, share: 3, parks: 0, sign: true, paint: '#e2b21c' },

@@ -20,7 +20,6 @@ const FILES = {                                                              // 
   hatchback07: new URL('../models/vehicles/hatchback07.glb', import.meta.url),
   hatchback11: new URL('../models/vehicles/hatchback11.glb', import.meta.url),
   compact07: new URL('../models/vehicles/compact07.glb', import.meta.url),
-  suv65: new URL('../models/vehicles/suv65.glb', import.meta.url),
   van92: new URL('../models/vehicles/van92.glb', import.meta.url),
   bus: new URL('../models/vehicles/bus.glb', import.meta.url),
 };
