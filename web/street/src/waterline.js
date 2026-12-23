@@ -2,7 +2,7 @@
 // The ground is a grid of heights two metres apart, which cannot show a wall: between a quay and the harbour bed it made a slope four metres wide, and the
 // road, the pier or the house on it slid down into the water. So the land and the bed are kept apart along every built-up shore: `land` carries the ground on
 // level to the shoreline of the map and a little past it, `heights` has the bed, and which of the two holds at a point is asked of the map. Depends on neither the DOM nor three.js.
-import { Grid, fillPolygon } from './geo.js';
+import { Grid, fillPolygon, pacer } from './geo.js';
 
 /** distanceField of geo.js, stopping now and then. */
 export function* distanceSteps(grid, inside) {
@@ -60,9 +60,9 @@ export function* keepDry(orig, { n, wetV, waterY, sea, hardAt }) {
  * such a shoreline runs through; bed: the heights of the bottom there. In those squares the map says which of land and bed is met.
  */
 export function* splitShore({ n, step, half, heights, wetV, waterLevel, wet, hardAt, pierTop }) {
-  const land = heights.slice(), split = new Uint8Array(n * n), known = new Uint8Array(n * n), per = Math.round(step / wet.cell); for (let i = 0; i < n * n; i++) { if (pierTop && !Number.isNaN(pierTop[i]) && wetV[i]) { land[i] = pierTop[i]; known[i] = 1; } else if (!wetV[i]) known[i] = 1; }
+  const land = heights.slice(), split = new Uint8Array(n * n), known = new Uint8Array(n * n), per = Math.round(step / wet.cell), late = pacer(); for (let i = 0; i < n * n; i++) { if (i % n === 0 && late()) yield 'shore land'; if (pierTop && !Number.isNaN(pierTop[i]) && wetV[i]) { land[i] = pierTop[i]; known[i] = 1; } else if (!wetV[i]) known[i] = 1; }
   yield 'shore land';
-  const mixed = []; for (let r = 0; r < n - 1; r++) for (let c = 0; c < n - 1; c++) { const i = r * n + c; if (!(wetV[i] || wetV[i + 1] || wetV[i + n] || wetV[i + n + 1])) continue; let w = 0; for (let a = 0; a < per; a++) for (let b = 0; b < per; b++) if (wet.data[(r * per + a) * wet.n + c * per + b]) w++; if (w && w < per * per) mixed.push(i); else if (!w) mixed.push(i); }
+  const mixed = []; for (let r = 0; r < n - 1; r++) { if (late()) yield 'shore mixed'; for (let c = 0; c < n - 1; c++) { const i = r * n + c; if (!(wetV[i] || wetV[i + 1] || wetV[i + n] || wetV[i + n + 1])) continue; let w = 0; for (let a = 0; a < per; a++) for (let b = 0; b < per; b++) if (wet.data[(r * per + a) * wet.n + c * per + b]) w++; if (w && w < per * per) mixed.push(i); else if (!w) mixed.push(i); } }
   yield 'shore mixed';
   // a point in the water takes the height of the land next to it
   for (let pass = 0; pass < 3; pass++) { const add = []; for (const i0 of mixed) for (const i of [i0, i0 + 1, i0 + n, i0 + n + 1]) { if (known[i]) continue; const c = i % n, r = (i - c) / n; let sum = 0, count = 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const rr = r + dr, cc = c + dc; if (rr < 0 || cc < 0 || rr >= n || cc >= n) continue; const j = rr * n + cc; if (known[j]) { const w = dr && dc ? 0.7 : 1; sum += land[j] * w; count += w; } } if (count) add.push([i, sum / count]); } for (const [i, h] of add) { land[i] = h; known[i] = 1; } }

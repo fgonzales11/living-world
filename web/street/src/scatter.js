@@ -369,7 +369,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
           #include <opaque_fragment>`);
     };
   }
-  shrubKinds(bySpecies, spec, preset, scene.origin);
+  shrubKinds(bySpecies, spec, preset, scene.origin, surface);
   const lod = treeLod(); group.userData.lod = lod; group.userData.spec = spec; lod.absent = name => plantGrown(group, lod, name, spec.species[name], [], scene);                        // how far each is drawn, and as what (style/foliage.js)
   const plain = new Map([material, barkMaterial, cardMaterial].map(m => { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; lod.fade(m); return [m, c]; })); { const shade = group.getObjectByName('Contact shadows (plants)'); if (shade) lod.fade(shade.material, 'whole'); }   // (pots keep materials that do not thin out: they have no far picture)
   for (const [species, items] of Object.entries(bySpecies)) if (items.length) { yield 'species';
@@ -967,7 +967,7 @@ export function buildShore(scene, preset, surface) {
   // Tall weeds on vacant ground. An empty lot in a town is not a smooth sheet of sand: knee-high to waist-high grasses stand in clumps on it,
   // thickest along its edges and in its corners where nobody walks, with the middle left bare. (Placed by a fixed pattern, not by the random
   // stream, so nothing else in the town moves.)
-  { const weeds = [], hsh = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); }, half2 = scene.size / 2, step = 2;
+  if (!preset.natural) { const weeds = [], hsh = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); }, half2 = scene.size / 2, step = 2;
     const lot = (x, z) => surface.classAt(x, z) === C.LOT && !surface.hardAt?.(x,z) && !surface.parkAt?.(x,z) && !surface.forecourtAt?.(x,z) && !surface.cycleAt?.(x,z) && !surface.wet.at(x, z) && !surface.deck.at(x, z) && !surface.underViaduct(x, z);
     for (let j = 0, z = -half2 + 1; z < half2 - 1; z += step, j++) for (let i = 0, x = -half2 + 1; x < half2 - 1; x += step, i++) {
       const px = x + (hsh(i, j, 1) - 0.5) * step, pz = z + (hsh(i, j, 2) - 0.5) * step; if (!lot(px, pz)||surface.stationSquare?.maintained(px,pz)) continue;
