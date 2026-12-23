@@ -11,7 +11,7 @@ import { createEye, EYE } from './eye.js';
 // A finish may change the look of a weather: FINISH_LOOK[finish][weather] is laid over WEATHER_LOOK[weather].
 export const FINISH_LOOK = {
   real: {
-    sunny: { exposure: 1.04, contrast: 1.035, saturation: .92, ao: 1.34, tint: [1.01,1,.985], bloom: .13, threshold: 1.15, vignette: .13, air: .00145 },
+    sunny: { exposure: 1.04, contrast: 1.035, saturation: .92, ao: 1.34, tint: [1.01,1,.985], bloom: .13, threshold: 1.15, vignette: .13, air: .00145, even: 1 },
     rain: { exposure: 1.08, saturation: .86, contrast: 1.045, ao: 1.08, bloom: .19, air: .0021 },
     snow: { saturation: .86, ao: .82, bloom: .2, air: .0026 },
     night: { saturation: .82, ao: .87, bloom: .41, contrast: 1.015, tint: [1.035,1,.965] },
@@ -170,7 +170,7 @@ uniform sampler2D tColor;
 uniform sampler2D tBloom;
 uniform sampler2D tAO;
 uniform sampler2D tDepth;
-uniform float air;
+uniform float air, even;
 uniform vec3 skyElevation;
 uniform sampler2D tEye;
 uniform float exposure, bloomStrength, aoStrength, saturation, contrast, vignette;
@@ -257,7 +257,8 @@ void main() {
   }
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(luma), c, saturation);
-  c = max((c - 0.5) * contrast + 0.5, c * 0.45);   // contrast, with a floor: the plain formula sent every dark colour in shade below zero, so dark things in shadow (a manhole, a tree trunk, a charcoal wall) came out as flat black shapes
+  { float l = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4); c = mix(max((c - 0.5) * contrast + 0.5, c * 0.45), c * max((l - 0.5) * contrast + 0.5, l * 0.45) / l, even); }   // contrast, with a floor: the plain formula sent every dark colour in shade below zero, so dark things in shadow (a manhole, a tree trunk, a charcoal wall) came out as flat black shapes
+  // (that takes the same from red as from blue, so that dark grey in the shade turned navy: here the colour keeps its shares and only its strength changes)
   if (air > 0.0 && !sky) {
     // Keep the foreground clear and separate successive blocks with distance.
     float distanceM = max(0.0, toonDepth(vUv) - 14.0);
@@ -294,7 +295,7 @@ export function createPostPipeline(renderer, { code = false } = {}) {
   const bright = pass(BRIGHT_FRAG, { tColor: { value: null }, threshold: { value: 0.9 } });
   const down = pass(DOWN_FRAG, { tColor: { value: null }, texel: { value: new T.Vector2() } });
   const up = pass(UP_FRAG, { tColor: { value: null }, tBase: { value: null }, texel: { value: new T.Vector2() } });
-  const final = pass(FINAL_FRAG, { skyElevation:{value:new T.Vector3()}, air: { value: 0 }, toon: { value: 0 }, toonTexel: { value: new T.Vector2() }, toonWidth: { value: 1.6 }, toonInk: { value: 0.85 }, toonPx: { value: 0.001 }, camNearT: { value: 0.2 }, camFarT: { value: 6000 }, sunScreen: { value: new T.Vector2(0.5, 0.5) }, shaftStrength: { value: 0 }, shaftColor: { value: new T.Vector3(1, 0.8, 0.55) }, dofStrength: { value: 0 }, dofFocus: { value: 10 }, dofRange: { value: 5 }, camNear: { value: .1 }, camFar: { value: 350 }, dofTexel: { value: new T.Vector2() },
+  const final = pass(FINAL_FRAG, { skyElevation:{value:new T.Vector3()}, air: { value: 0 }, even: { value: 0 }, toon: { value: 0 }, toonTexel: { value: new T.Vector2() }, toonWidth: { value: 1.6 }, toonInk: { value: 0.85 }, toonPx: { value: 0.001 }, camNearT: { value: 0.2 }, camFarT: { value: 6000 }, sunScreen: { value: new T.Vector2(0.5, 0.5) }, shaftStrength: { value: 0 }, shaftColor: { value: new T.Vector3(1, 0.8, 0.55) }, dofStrength: { value: 0 }, dofFocus: { value: 10 }, dofRange: { value: 5 }, camNear: { value: .1 }, camFar: { value: 350 }, dofTexel: { value: new T.Vector2() },
     tColor: { value: null }, tEye: { value: black }, tBloom: { value: black }, tAO: { value: white }, tDepth: { value: null },
     exposure: { value: 1.05 }, bloomStrength: { value: 0.2 }, aoStrength: { value: 0.6 },
     saturation: { value: 1 }, contrast: { value: 1 }, vignette: { value: 0.15 }, tint: { value: new T.Vector3(1, 1, 1) },
@@ -344,7 +345,7 @@ export function createPostPipeline(renderer, { code = false } = {}) {
   }
 
   return {
-    get active() { return settings.post; },
+    get active() { return settings.post; }, get eyePoint() { return pupil?.point; },
     configure(next) { settings = { ...settings, ...next }; build(); },
     setWeather(weather, finish) { base = { ...(WEATHER_LOOK[weather] || WEATHER_LOOK.sunny), ...(FINISH_LOOK[finish]?.[weather] || {}), ...(writing ? CODE_GRADE : {}), eye: EYE[weather] ?? EYE.sunny }; if (kept !== weather + finish) forget(); kept = weather + finish; },
     /** After a cut (another place, another hour): the picture is neither averaged with the last ones nor is the eye still used to them. */
@@ -418,7 +419,7 @@ export function createPostPipeline(renderer, { code = false } = {}) {
         bloomTexture = source.texture;
       }
 
-      const u = final.uniforms; u.air.value = look.air || 0;
+      const u = final.uniforms; u.air.value = look.air || 0; u.even.value = look.even || 0;
       const eye=camera.matrixWorld.elements, lens=camera.projectionMatrix.elements;
       u.skyElevation.value.set(eye[1]/lens[0],eye[5]/lens[5],-eye[9]);
       u.tColor.value = picture; u.tDepth.value = sceneTarget.depthTexture; u.tBloom.value = bloomTexture; u.tAO.value = aoTexture;

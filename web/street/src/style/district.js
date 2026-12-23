@@ -31,20 +31,26 @@ export function neighbourhood(scene) {
 
 // Windows, storeys and lights for buildings that are only seen from afar. `measure` is the shader text that says, for a corner, where on its wall it is
 // (block: across, up, a number of the building's own, 1 on a roof) and how many windows and storeys the wall has (metric).
+// How much of a pixel w wide about x lies between lo and hi of a pattern that repeats with every whole number.
+const PULSE=`float ran(float x,float lo,float hi){return floor(x)*(hi-lo)+clamp(fract(x)-lo,0.,hi-lo);}
+  float pulse(float x,float lo,float hi,float w){return (ran(x+.5*w,lo,hi)-ran(x-.5*w,lo,hi))/w;}
+`;
 export function windowWalls(material,night,measure){
   material.onBeforeCompile=s=>{
     s.uniforms.evening={value:night?1:0};
     s.vertexShader='varying vec4 block; varying vec2 metric;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n'+measure);
-    s.fragmentShader='uniform float evening;varying vec4 block; varying vec2 metric;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+    s.fragmentShader='uniform float evening;varying vec4 block; varying vec2 metric;\n'+PULSE+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
       vec2 grid=block.xy*metric;
-      // At oblique angles and long range individual windows shimmer.
-      // Preserve the mean glass coverage while filtering room contrast.
-      float resolved=1.-smoothstep(.22,.78,max(fwidth(grid.x),fwidth(grid.y)));
+      // Windows, piers and storeys are laid down by how much of a pixel they cover (the
+      // integral of the pattern over it), each way by itself: nothing shimmers at any range,
+      // and a front far off is still storeys when its single windows can no longer be told apart.
+      vec2 foot=max(fwidth(grid),vec2(.0001));
+      float resolved=1.-smoothstep(.45,1.25,max(foot.x,foot.y));
       vec3 baseTone=diffuseColor.rgb;
-      vec2 aa=min(vec2(.43),max(vec2(.01),fwidth(grid)*.5));
+      vec2 aa=min(vec2(.43),max(vec2(.01),foot*.5));
       vec2 edge=abs(fract(grid)-vec2(.5,.54));
       vec2 span=vec2(block.z>.68?.385:.245,.235);
-      vec2 windowMask=1.-smoothstep(span-aa,span+aa,edge);
+      vec2 windowMask=vec2(pulse(grid.x,.5-span.x,.5+span.x,foot.x),pulse(grid.y,.54-span.y,.54+span.y,foot.y));
       float pane=windowMask.x*windowMask.y*(1.-block.w);
       float sill=1.-smoothstep(.015,.033+aa.y,abs(fract(grid.y)-.24));
       vec2 cell=fract((floor(grid)+block.z*37.)*vec2(.1031,.11369));
@@ -79,10 +85,21 @@ export function windowWalls(material,night,measure){
       finish*=1.-.27*joint;
       diffuseColor.rgb=mix(diffuseColor.rgb,finish,relief);
       float coverage=4.*span.x*span.y*(1.-block.w);
-      vec3 average=mix(baseTone*(.85-.2*highRise),vec3(.082,.117,.154),coverage);
+      // From afar: the glass of a storey as a dark line, strong piers every few bays, rows with
+      // blinds down or lamps on in patches, a plant floor now and then, and a crown. A tower
+      // of glass (some of them) mirrors the sky, more towards its top, between thin lines.
+      float glassy=highRise*step(.80,fract(block.z*7.31)), wide=mix(windowMask.x,mix(.93,pulse(grid.x,.06,1.,foot.x),.8),glassy), high=mix(windowMask.y,pulse(grid.y,.20,1.,foot.y),glassy);
+      float bays=3.+floor(fract(block.z*13.7)*4.), pier=highRise*(1.-glassy*.7)*(1.-pulse(grid.x/bays,.0,1.-.34/bays,foot.x/bays));
+      float every=11.+floor(fract(block.z*5.3)*9.), plant=highRise*step(18.,metric.y)*(1.-pulse(grid.y/every+.31,.0,1.-1.25/every,foot.y/every));
+      vec2 patchAt=grid/vec2(bays,2.), patchFoot=foot/vec2(bays,2.); float some=fract(sin(dot(floor(patchAt),vec2(12.98,78.23))+block.z*91.)*4375.85);
+      float patchy=(some-.5)*(1.-smoothstep(.4,1.1,max(patchFoot.x,patchFoot.y)));
+      vec3 mirror=mix(vec3(.16,.22,.28),vec3(.34,.47,.60),smoothstep(.1,1.,block.y)), dark=mix(vec3(.050,.066,.084)+.075*(patchy+.3),mirror*(1.+.35*patchy),glassy);
+      vec3 plain=baseTone*(.98-.10*highRise)*(1.-.10*highRise*(1.-pulse(grid.y,.05,1.,foot.y)));
+      vec3 average=mix(plain,dark,wide*high*(1.-pier)*(1.-block.w)*.94);
+      average=mix(average,vec3(.075,.08,.085),plant*.72*(1.-block.w)); average*=1.-.22*highRise*(1.-block.w)*smoothstep(.0,1.,(block.y-1.)*metric.y+1.);
       diffuseColor.rgb=mix(average,diffuseColor.rgb,resolved);
-      float mist=(1.-evening)*smoothstep(85.,630.,1./gl_FragCoord.w);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.46,.59,.73),mist*.32);
+      float mist=(1.-evening)*smoothstep(120.,1500.,1./gl_FragCoord.w);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.46,.59,.73),mist*.3);
       // Each floor shares a lighting schedule and colour temperature.
       // Keep the mean radiance when the panes become subpixel.
       float row=fract(17.41*block.z+.6021*floor(grid.y));
@@ -97,7 +114,7 @@ export function windowWalls(material,night,measure){
       totalEmissiveRadiance+=kelvin*visibleRoom*evening*intensity*(1.-smoothstep(310.,810.,1./gl_FragCoord.w));
     `);
   };
-  material.customProgramCacheKey=()=>'window-walls'+measure;
+  material.customProgramCacheKey=()=>'window-walls-2'+measure;
   return material;
 }
 

@@ -30,7 +30,7 @@ import { createFollowRig } from './style/follow-rig.mjs';
 // What a finish changes in the light itself, per weather: sky colours, sun (key), sky light (fill), reflections (env). See also FINISH_LOOK in post-pipeline.js.
 export const FINISH_LIGHT = {
   real: {
-    sunny: { sky: { clearDay: true }, sun: 1.84, fill: 1.04, env: .52, bounce: '#cbbda9', skyMix: ['#c8ddef', .70] },
+    sunny: { sky: { clearDay: true }, sun: 1.84, fill: 1.04, env: .52, bounce: '#cbbda9', skyMix: ['#dde3ea', .78] },
     rain: { fill: 1.12, env: .85, bounce: '#b3aca0' },
     night: { fill: .84, env: .72, bounce: '#6b594b', sun:.78 },
   },

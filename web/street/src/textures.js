@@ -177,6 +177,11 @@ const FACADES = {
   },
   tower(ctx, S, wall, part, random) {
     const f = finishNow;
+    if (part === 'ground' && !['stone', 'masonry', 'granite'].includes(f)) {   // the street floor of a tower is a lobby behind tall panes between stone piers, not the wall of glass above carried down to the pavement
+      const st = mix(wall, '#b8b2a6', 0.75); ctx.fillStyle = st; ctx.fillRect(0, 0, S, S); speckle(ctx, S, S, random, 0.035); ctx.fillStyle = 'rgba(50,44,36,0.16)'; for (const y of [36, 70, 104]) ctx.fillRect(0, y, S, 1);
+      ctx.fillStyle = '#2b2f32'; ctx.fillRect(11, 12, 106, 108); glass(ctx, 14, 15, 100, 103, '#8c989c'); const g = ctx.createLinearGradient(0, 15, 0, 118); g.addColorStop(0, 'rgba(255,226,178,0.34)'); g.addColorStop(0.35, 'rgba(120,104,84,0.22)'); g.addColorStop(1, 'rgba(30,28,26,0.30)'); ctx.fillStyle = g; ctx.fillRect(14, 15, 100, 103); raise(14, 15, 100, 103, GLASS);
+      ctx.fillStyle = '#33383b'; for (const r of [[62, 15, 4, 103], [14, 38, 100, 3]]) { ctx.fillRect(...r); raise(...r, FRAME); } ctx.fillStyle = shade(st, -0.18); ctx.fillRect(0, 120, S, 8); ctx.fillStyle = shade(st, 0.12); ctx.fillRect(0, 0, S, 5); return;
+    }
     if (f === 'stone' && part !== 'door') {                          // a tower faced in stone, with paired windows
       const st = mix(wall, '#cfc8b8', 0.75); ctx.fillStyle = st; ctx.fillRect(0, 0, S, S); speckle(ctx, S, S, random, 0.03);
       for (const x of [10, 70]) { glass(ctx, x, 20, 48, 78, wall); raise(x, 20, 48, 78, GLASS); ctx.fillStyle = '#3a3f42'; ctx.fillRect(x + 23, 20, 2, 78); }
