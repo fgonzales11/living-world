@@ -79,7 +79,7 @@ export function windowWalls(material,night,measure){
       finish*=1.-.27*joint;
       diffuseColor.rgb=mix(diffuseColor.rgb,finish,relief);
       float coverage=4.*span.x*span.y*(1.-block.w);
-      vec3 average=mix(baseTone*.85,vec3(.082,.117,.154),coverage);
+      vec3 average=mix(baseTone*(.85-.2*highRise),vec3(.082,.117,.154),coverage);
       diffuseColor.rgb=mix(average,diffuseColor.rgb,resolved);
       float mist=(1.-evening)*smoothstep(85.,630.,1./gl_FragCoord.w);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.46,.59,.73),mist*.32);
@@ -91,7 +91,9 @@ export function windowWalls(material,night,measure){
       vec3 kelvin=mix(vec3(.63,.78,1.),vec3(1.18,.575,.215),warmth);
       float openRoom=step(.64+.14*row-.13*office,room);
       float intensity=.27+.34*fract(31.7*block.z);
-      float visibleRoom=mix((.27+.13*office)*coverage,pane*openRoom,resolved);
+      // Seen from the side, a room is hidden behind the reveal of its window.
+      float facing=smoothstep(.04,.6,abs(dot(normalize(vNormal),normalize(vViewPosition))));
+      float visibleRoom=mix((.16+.08*office)*coverage*facing,pane*openRoom,resolved);
       totalEmissiveRadiance+=kelvin*visibleRoom*evening*intensity*(1.-smoothstep(310.,810.,gl_FragCoord.z/gl_FragCoord.w));
     `);
   };
