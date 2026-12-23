@@ -93,14 +93,6 @@ function comeBack() {
   location.replace(`${location.pathname}?${q}`);
 }
 let shown = false;
-/** The graphics card took the picture away and gave it back (a phone that slept, a driver that restarted). The town's big shapes are no longer on the page
- *  (style/lighten.js), so it cannot be sent again: the page is opened afresh where one stands, at the hour chosen. Once: a card that keeps failing is left alone. */
-function comeBack() {
-  const now = Date.now(), last = Number(sessionStorage.getItem('lb.street.back') || 0); if (now - last < 60000) return; sessionStorage.setItem('lb.street.back', String(now));
-  const w = where(), q = new URLSearchParams(location.search), hour = (document.getElementById('time') as HTMLInputElement | null)?.value;
-  if (w) { q.set('at', `${w.lat.toFixed(5)},${w.lon.toFixed(5)}`); if (w.raw.name) q.set('name', w.raw.name); } if (hour && !start.matrix) q.set('hour', hour);
-  location.replace(`${location.pathname}?${q}`);
-}
 g.HAKONIWA_START = {
   lang: new URLSearchParams(location.search).get('lang') === 'ja' ? 'ja' : 'en',
   ...(start.at ? { lat: start.at.lat, lon: start.at.lon, size: start.size } : {}),
