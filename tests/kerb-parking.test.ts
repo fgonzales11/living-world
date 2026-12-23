@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 // @ts-expect-error plain JavaScript
-import { KERB, kerbSlots, chooseSlots, kerbMost, lanePaths, along, away, touch } from '../web/street/src/kerb-parking.js';
+import { KERB, kerbSlots, chooseSlots, kerbMost, carryKerb, joinKerb, toneAt, lanePaths, along, away, touch } from '../web/street/src/kerb-parking.js';
 // @ts-expect-error plain JavaScript
 import { carRoutes, track, nearestOn, placeOn, makeTraffic, TRAFFIC } from '../web/street/src/traffic.js';
 // @ts-expect-error plain JavaScript
@@ -66,6 +66,37 @@ describe('cars along the kerb', () => {
       const moved = chooseSlots(slots, 80, 10, kerbMost(level)); expect(moved.filter((o: any) => shown.includes(o)).length).toBeGreaterThanOrEqual(most - 3);      // a few steps on, the same cars stand
     }
     expect(kerbMost('ultra', true)).toBeLessThanOrEqual(6); expect(chooseSlots(slots, 5000, 5000, 40)).toEqual([]);
+  });
+  it('do not come or go before one\'s eyes on a walk through a town', () => {
+    const slots = kerbSlots({ ...drawn(), routes: [] });
+    for (const most of [40, 12]) {
+      let shown: any[] = chooseSlots(slots, 80, -200, most), came = 0, went = 0; expect(shown.length).toBeGreaterThan(0);
+      for (let z = -190; z <= 200; z += 10) {                                // down the wide street, a look every ten metres
+        const next = chooseSlots(slots, 80, z, most, undefined, shown); expect(next.length).toBeLessThanOrEqual(most);
+        for (const o of next) if (!shown.includes(o)) { came++; expect(Math.hypot(o.x - 80, o.z - z), 'a car came close by').toBeGreaterThanOrEqual(KERB.fresh); expect(Math.hypot(o.x - 80, o.z - z)).toBeLessThanOrEqual(KERB.within); }
+        for (const o of shown) if (!next.includes(o)) { went++; expect(Math.hypot(o.x - 80, o.z - z), 'a car went close by').toBeGreaterThan(KERB.within + KERB.keep - 10); }
+        shown = next;
+      }
+      expect(came).toBeGreaterThan(0); expect(went).toBeGreaterThan(0);
+      // standing still, nothing changes; and when fewer may stand, the furthest go
+      expect(chooseSlots(slots, 80, 200, most, undefined, shown)).toEqual(shown); const fewer = chooseSlots(slots, 80, 200, 3, undefined, shown), far = (o: any) => Math.hypot(o.x - 80, o.z - 200);
+      expect(fewer.length).toBe(Math.min(3, shown.length)); for (const o of shown) if (!fewer.includes(o)) for (const k of fewer) expect(far(o)).toBeGreaterThanOrEqual(far(k));
+    }
+  });
+  it('are the same cars in the same places after one walks on into the next square', () => {
+    const town = drawn(), slots = kerbSlots({ ...town, routes: [] }), me = [80, 150], most = 40, shown = chooseSlots(slots, me[0], me[1], most); expect(shown.length).toBeGreaterThan(5);
+    // the next square: the same streets, seen from a middle 80 m further south (so a place at z is now at z - 80), with half a block of new ground beyond the old edge
+    const shift = [0, -80, 0.5], carried = carryKerb(shown.map((o: any) => ({ ...o, y: 1 })), shift, 250), own = kerbSlots({ ...town, routes: [] }), next = joinKerb(carried, own, me[0] + shift[0], me[1] + shift[1], shift, 250);
+    expect(carried.length).toBe(shown.filter((o: any) => Math.abs(o.z - 80) < 250 - o.long - 1).length); expect(carried.length).toBeGreaterThan(5);
+    for (const c of carried) { const o = shown.find((s: any) => Math.abs(s.x - c.x) < 1e-9 && Math.abs(s.z - 80 - c.z) < 1e-9); expect(o, 'a carried car has moved').toBeDefined(); expect(c.kind).toBe(o.kind); expect(c.heading).toBe(o.heading); expect(c.tone).toBe(toneAt(o.x, o.z)); expect(c.y).toBe(1.5); }
+    // carried once more, a car keeps the paint it had
+    expect(carryKerb(carried, [10, 0, 0], 250).every((c: any, i: number) => c.tone === carried[i].tone)).toBe(true);
+    // none of the town's own places stands on the ground one saw before, near where one is; none touches a carried car; beyond the old edge they may stand at once
+    const fresh = next.filter((o: any) => o.fresh); for (const o of next) { if (carried.includes(o)) continue; const known = Math.abs(o.z + 80) < 249 && Math.abs(o.x) < 249; expect(Boolean(o.fresh)).toBe(!known); if (known) expect(Math.hypot(o.x - me[0], o.z - (me[1] - 80))).toBeGreaterThan(KERB.within + KERB.keep);
+      for (const c of carried) expect(touch(o, c, KERB.apart - 0.01)).toBe(false); }
+    // the first look in the new square: every carried car stands on, and only fresh ground gives new ones
+    const first = chooseSlots(next, me[0], me[1] - 80, most, undefined, carried); for (const c of carried) expect(first.includes(c)).toBe(true); for (const o of first) if (!carried.includes(o)) expect(o.fresh || Math.hypot(o.x - me[0], o.z - (me[1] - 80)) >= KERB.fresh).toBe(true);
+    expect(fresh.length).toBeGreaterThanOrEqual(0); expect(carryKerb(shown, shift, 250, () => false)).toEqual([]);
   });
   it('are in the way of cars and of whoever walks, as all that is solid', () => {
     // one left where it should never be, in both lanes of a street, so that the cars of the town must meet it
