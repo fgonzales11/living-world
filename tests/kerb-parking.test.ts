@@ -98,6 +98,32 @@ describe('cars along the kerb', () => {
     const first = chooseSlots(next, me[0], me[1] - 80, most, undefined, carried); for (const c of carried) expect(first.includes(c)).toBe(true); for (const o of first) if (!carried.includes(o)) expect(o.fresh || Math.hypot(o.x - me[0], o.z - (me[1] - 80)) >= KERB.fresh).toBe(true);
     expect(fresh.length).toBeGreaterThanOrEqual(0); expect(carryKerb(shown, shift, 250, () => false)).toEqual([]);
   });
+  it('stand on through a walk and into the next square, as the street view itself keeps them (street-life.js, without a picture)', async () => {
+    // @ts-expect-error plain JavaScript
+    const { createStreetLife } = await import('../web/street/src/street-life.js'), { C } = await import('../web/street/src/surface.js'), THREE = await import('three');
+    // the streets of the world in its own coordinates; a square sees them from its middle
+    const all = [-320, -240, -160, -80, 0, 80, 160, 240, 320].flatMap((a) => [line('street', a === 80 ? 12 : 7, 2.4, [a, -400], [a, 400]), line(a ? 'street' : 'arterial', a ? 7 : 13, 2.4, [-400, a], [400, a])]);
+    const world = (cx: number, cz: number) => {
+      const clip = (v: number) => Math.max(-250, Math.min(250, v)), roads = all.map((r) => ({ ...r, points: r.points.map(([x, z]) => [clip(x - cx), clip(z - cz)]) })).filter((r) => !(r.points[0][0] === r.points[1][0] && Math.abs(r.points[0][0]) >= 250) && !(r.points[0][1] === r.points[1][1] && Math.abs(r.points[0][1]) >= 250));
+      const graph = buildRoadGraph(roads, 500, { side: 'right' }), classAt = (x: number, z: number) => { let best = 0; for (const r of roads) { const [a, b] = r.points, d = a[0] === b[0] ? Math.abs(x - a[0]) : Math.abs(z - a[1]); if (d < r.width / 2) return C.STREET; if (d < r.width / 2 + r.sidewalk) best = C.SIDEWALK; } return best; };
+      const city = new THREE.Group(); city.userData.parked = [];
+      return { city, scene: { roads, region: { side: 'right' } }, roadGraph: () => graph, signals: () => [], levelCrossings: () => [], pedestrianCrossings: [], look: 'day',
+        surface: { half: 250, classAt, groundAt: (x: number) => 2 + (x + cx) * 0.01, levelOn: null, canWalk: () => true, railAt: () => false, deck: { at: () => false }, solids: { hit: () => false, movers: [] } } };
+    };
+    const life = createStreetLife({ code: true }), camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 2000), me = { x: 80, z: 60, y: 2.8, heading: 0, v: 1.4, half: 0.3, long: 0.3 };
+    const look = () => { camera.position.set(me.x, me.y + 1.6, me.z - 4); camera.lookAt(me.x, me.y + 1.5, me.z + 50); life.update(1 / 30, me, camera); }, key = (o: any, dz = 0) => `${o.x.toFixed(2)},${(o.z + dz).toFixed(2)},${o.kind}`, far = (k: string) => { const [x, z] = k.split(',').map(Number); return Math.hypot(x - me.x, z - me.z); };
+    life.enter(world(0, 0)); look(); let last = new Set<string>(life.kerb.shown.map((o: any) => key(o))), came = 0, went = 0; expect(last.size).toBeGreaterThan(10);
+    for (; me.z < 150; me.z += 1) { for (let i = 0; i < 4; i++) look(); const now = new Set<string>(life.kerb.shown.map((o: any) => key(o)));
+      for (const k of now) if (!last.has(k)) { came++; expect(far(k), 'a car came close by').toBeGreaterThan(KERB.fresh - 13); } for (const k of last) if (!now.has(k)) { went++; expect(far(k), 'a car went close by').toBeGreaterThan(KERB.within); } last = now; }
+    expect(came + went).toBeGreaterThan(0);
+    // the next square, its middle 100 m further on: what stood near stands on, at the same height; nothing new on ground one had seen, unless far off
+    const before = life.kerb.shown.map((o: any) => ({ k: key(o, -100), y: o.y })), moving = life.sim.cars.length; life.enter(world(0, 100), [0, -100, 0]); me.z -= 100; look();
+    const after = new Map<string, any>(life.kerb.shown.map((o: any) => [key(o), o])); let kept = 0;
+    for (const b of before) { const o = after.get(b.k); if (o) { kept++; expect(o.y).toBeCloseTo(b.y, 1); } else if (far(b.k) < KERB.within + KERB.keep - 13) { const [x, z] = b.k.split(',').map(Number); expect(Math.max(Math.abs(x), Math.abs(z)), 'a car that stood near was lost: ' + b.k).toBeGreaterThan(240); } }
+    expect(kept).toBeGreaterThan(before.length * 0.8);
+    for (const [k, o] of after) if (!before.some((b: any) => b.k === k) && Math.abs(o.z + 100) < 249 && Math.abs(o.x) < 249) expect(far(k), 'a new car near, on ground one had seen').toBeGreaterThanOrEqual(KERB.fresh);
+    expect(life.sim.cars.length).toBeGreaterThanOrEqual(moving - 2); for (let i = 0; i < 30; i++) look();
+  });
   it('are in the way of cars and of whoever walks, as all that is solid', () => {
     // one left where it should never be, in both lanes of a street, so that the cars of the town must meet it
     const roads = [-160, -80, 0, 80, 160].flatMap((a) => [line('street', 7, 2.4, [a, -250], [a, 250]), line('street', 7, 2.4, [-250, a], [250, a])]), graph = buildRoadGraph(roads, 500, { side: 'right' });
