@@ -31,7 +31,7 @@ const LAMPLIGHT = { value: 0 };                                               //
 const LIT = shader => {
   shader.uniforms.lamplight = LAMPLIGHT;
   shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float lamplight;')
-    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  { float up = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)); totalEmissiveRadiance += (diffuseColor.rgb * (0.2 + 0.8 * max(up, 0.0)) + vec3(0.5, 0.42, 0.3) * pow(max(up, 0.0), 24.0) * 0.6) * vec3(1.0, 0.86, 0.66) * 0.16 * lamplight; }');
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  { float up = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)); totalEmissiveRadiance += (diffuseColor.rgb * (0.2 + 0.8 * max(up, 0.0)) + vec3(0.5, 0.42, 0.3) * pow(max(up, 0.0), 24.0) * 0.6) * vec3(1.0, 0.86, 0.66) * 0.11 * lamplight; }');
 };
 const COAT = shader => {
   LIT(shader);                                                    // lacquer: flakes under the clear coat, the faint waviness of the coat itself, and the road's dirt along the sills
