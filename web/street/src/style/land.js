@@ -137,8 +137,8 @@ export const LAND_GLSL = `
     float a = blotch(w, 0.0017), b = blotch(mat2(0.8, 0.6, -0.6, 0.8) * w, 0.0113), c = blotch(mat2(0.6, -0.8, 0.8, 0.6) * w, 0.071);
     vec3 col = mix(uLush, uDry, 0.72 * smoothstep(0.46, 1.05, a * 0.42 + b * 0.38 + c * 0.24 + g * 0.24));
     col = mix(col, uDeep, 0.62 * smoothstep(0.62, 0.12, a * 0.3 + b * 0.4 + c * 0.3));
-    /* grass that nobody waters turns to straw in a dry summer, in the hollows last; a kept lawn only pales */
-    float thirst = uParch * mix(0.16, 1.0, smoothstep(0.64, 0.77, loose)); col = mix(col, uGold * (0.78 + 0.42 * b), clamp(thirst * (0.62 + 0.75 * a * 0.5 + 0.35 * c), 0.0, 1.0) * (1.0 - 0.35 * tree));
+    /* grass that nobody waters turns to straw in a dry summer, in the hollows last; a kept lawn only pales, and what grows in sand is straw-coloured all year */
+    float thirst = max(uParch * mix(0.16, 1.0, smoothstep(0.64, 0.77, loose)), 0.6 * smoothstep(0.9, 0.98, loose)); col = mix(col, uGold * (0.78 + 0.42 * b), clamp(thirst * (0.62 + 0.75 * a * 0.5 + 0.35 * c), 0.0, 1.0) * (1.0 - 0.35 * tree));
     col = mix(col, uDeep, tree * 0.3) * (0.88 + 0.24 * c);
     col = mix(col, uLitter * (0.7 + 0.5 * c), tree * smoothstep(0.35, 0.8, blotch(w, 0.19) * 0.7 + tree * 0.35) * 0.48);
     return mix(col, vec3(0.8, 0.84, 0.9), uLandAt.w * 1.12);
@@ -149,7 +149,7 @@ export const LAND_COLOUR = `
       vec4 land = TEX(uLand, vGroundXZ / uLandAt.x + 0.5); vec2 landW = vGroundXZ + uLandAt.yz; vec3 landRelief = vec3(0.0);
       landK = coverOf(land, landW); float lawn = max(smoothstep(0.34, 0.46, land.r), smoothstep(0.02, 0.07, diffuseColor.g - diffuseColor.r)) * (1.0 - smoothstep(0.92, 0.98, land.b)) * (1.0 - uLandAt.w), worn = lawn * (1.0 - landK); looseK = max(land.b * (1.0 - landK), worn);   // (the picture's half-way line is straight however it lies to its squares, a lower one is not: with less than that asked, a pavement's edge ran in waves)  (a lawn without grass is earth, though the painter went on with green; between tufts in sand there is sand)
       { float away = length(vViewPosition), close = 1.0 - smoothstep(12.0, 90.0, away); vec2 dx = dFdx(landW), dy = dFdy(landW);
-        if (max(looseK, lawn) > 0.02) { float soft = smoothstep(0.75, 0.95, land.b) * smoothstep(0.24, 0.5, diffuseColor.g) * smoothstep(0.05, 0.14, diffuseColor.r - diffuseColor.b), broad = blotch(landW, 0.0063), mid = blotch(landW.yx, 0.047);   // what is all loose, pale and yellow is sand; the rest earth and stone
+        if (max(looseK, lawn) > 0.02) { float soft = smoothstep(0.75, 0.95, land.b) * smoothstep(0.17, 0.3, diffuseColor.g) * smoothstep(0.05, 0.14, diffuseColor.r - diffuseColor.b), broad = blotch(landW, 0.0063), mid = blotch(landW.yx, 0.047);   // what is all loose, pale and yellow is sand; the rest earth and stone
           vec3 bare = diffuseColor.rgb * (0.82 + 0.2 * broad + 0.16 * mid); bare = mix(bare, mix(uSoil, uLitter, land.a * 0.6) * (0.75 + 0.5 * mid), lawn);
           vec4 grain = mix(landDetail(landW / 1.7, 1.0, dx / 1.7, dy / 1.7), landDetail(landW / 2.6, 2.0, dx / 2.6, dy / 2.6), soft);
           bare *= mix(1.0, 0.42 + 1.16 * grain.b, close * (1.0 - 0.45 * soft)); landRelief += vec3(grain.r - 0.5, grain.a, grain.g - 0.5) * looseK * close * (1.0 - 0.8 * uLandAt.w); diffuseColor.rgb = mix(diffuseColor.rgb, bare, max(looseK, lawn)); }
