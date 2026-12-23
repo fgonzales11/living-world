@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+// @ts-expect-error plain JavaScript
+import { TRAFFIC, TRAFFIC_LITE, makeTraffic, carRoutes, plan, placeOn, track } from '../web/street/src/traffic.js';
+// @ts-expect-error plain JavaScript
+import { buildRoadGraph } from '../web/street/src/road-graph.js';
+
+/** The same numbers every time. */
+const dice = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
+const line = (kind: string, width: number, sidewalk: number, ...points: number[][]) => ({ kind, width, sidewalk, points });
+/** Blocks of 80 m with pavements, and one narrow lane. */
+const roads = [-160, -80, 0, 80, 160].flatMap((a) => [line('street', 7, 2.4, [a, -250], [a, 250]), line(a ? 'street' : 'arterial', a ? 7 : 13, 2.4, [-250, a], [250, a])]).concat([line('lane', 3.6, 0, [40, 0], [40, 80])]);
+function town(side = 'right', more: object = {}) {
+  const graph = buildRoadGraph(roads, 500, { side });
+  return { graph, roads, side, half: 250, ground: (x: number) => x * 0.05, walkable: () => true, rail: () => false, signals: () => [], crossings: () => [], movers: [], ...more };
+}
+const me = (x = 40, z = 40, more: object = {}) => ({ x, z, y: x * 0.05, heading: 0, v: 0, half: 0.3, long: 0.3, ...more });
+const run = (t: any, seconds: number, who: any, each: () => void = () => {}) => { for (let s = 0; s < seconds; s += 1 / 30) { t.step(1 / 30, who, null, !who.met && (who.met = true)); each(); } };
+/** Whether two cars overlap: by the corners and edges of the one inside the other. */
+const overlap = (a: any, b: any) => [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 0]].some(([l, w]) => { const s = Math.sin(a.heading), c = Math.cos(a.heading), x = a.x + s * a.long * l + c * 0.8 * w - b.x, z = a.z + c * a.long * l - s * 0.8 * w - b.z, S = Math.sin(b.heading), C = Math.cos(b.heading); return Math.abs(x * S + z * C) < b.long && Math.abs(x * C - z * S) < 0.8; });
+
+describe('the lanes cars use', () => {
+  it('leave out lanes too narrow to pass in, tramways, and ways that lead nowhere', () => {
+    const t = town(), all = carRoutes(t.graph, t), narrow = t.graph.roads.filter((r: any) => r.kind === 'lane').map((r: any) => r.id);
+    expect(all.length).toBeGreaterThan(80); expect(all.some((l: any) => narrow.includes(l.road))).toBe(false); for (const l of all) expect(l.leaves || l.next.length > 0).toBe(true);
+    const tram = carRoutes(t.graph, { ...t, rail: (x: number) => Math.abs(x - 80) < 3 }); expect(tram.length).toBeLessThan(all.length); for (const l of tram) for (let d = 0; d < l.track.length; d += 5) { const [a, b] = [placeOn(l.track, d), placeOn(l.track, d + 1)]; if (Math.abs(a[0] - 80) < 3) expect(Math.abs(b[1] - a[1])).toBeLessThan(0.5); }
+  });
+  it('lie on the side of the road the country drives on', () => {
+    for (const side of ['left', 'right']) for (const l of carRoutes(town(side).graph, { side })) { const [a, b] = [l.track.pts[0], l.track.pts.at(-1)]; if (Math.abs(a[0] - 80) > 5 || Math.abs(b[0] - 80) > 5) continue; const south = b[1] > a[1]; expect(a[0] > 80).toBe(side === 'left' ? south : !south); }   // z runs south: going south, east is on the left
+  });
+});
+
+describe('cars', () => {
+  it('drive about without touching each other, on the ground, and only near the one who plays', () => {
+    const t = makeTraffic(TRAFFIC, dice(5)); t.enter(town()); let went = 0; const who = me();
+    run(t, 240, who, () => { for (const c of t.cars) { went += c.v / 30; expect(Math.abs(c.y - c.x * 0.05)).toBeLessThan(0.3); expect(Math.hypot(c.x - who.x, c.z - who.z)).toBeLessThan(TRAFFIC.carsGone + 5); for (const o of t.cars) if (o !== c) expect(overlap(c, o)).toBe(false); } });
+    expect(t.cars.length).toBe(TRAFFIC.cars); expect(went / 240 / TRAFFIC.cars).toBeGreaterThan(3);
+  });
+  it('stop for someone in the road, and go on when they have left', () => {
+    const t = makeTraffic({ ...TRAFFIC, people: 0, cars: 1 }, dice(3)); t.enter(town()); run(t, 1, me()); const c = t.cars[0]; for (let i = 0; i < 900 && (c.legs[0].turn || c.legs[0].track.length - c.s < 27); i++) t.step(1 / 30, me(), null);
+    const [x, z] = [c.x + Math.sin(c.heading) * 22, c.z + Math.cos(c.heading) * 22];
+    run(t, 12, me(x, z)); expect(c.v).toBeLessThan(0.05); expect(Math.hypot(c.x - x, c.z - z)).toBeGreaterThan(c.long + 0.5); run(t, 6, me(x + 30, z + 30)); expect(c.v).toBeGreaterThan(1);
+  });
+  it('wait at a red light', () => {
+    const red = town('right', { signals: () => { const s = []; for (const x of [-160, -80, 0, 80, 160]) for (const z of [-160, -80, 0, 80, 160]) s.push({ x, z, approaches: [[0, 1], [0, -1], [1, 0], [-1, 0]].map((from) => ({ from, car: 'red' })) }); return s; } });
+    const t = makeTraffic({ ...TRAFFIC, people: 0 }, dice(9)); t.enter(red); run(t, 40, me()); for (const c of t.cars) if (Math.max(Math.abs(c.x), Math.abs(c.z)) < 150) { expect(c.v).toBeLessThan(0.1); for (const a of [-80, 0, 80]) for (const b of [-80, 0, 80]) expect(Math.max(Math.abs(c.x - a), Math.abs(c.z - b))).toBeGreaterThan(5); }
+  });
+  it('stop for a light that turns red after they took the junction, while there is still room to', () => {
+    let car = 'green'; const lit = town('right', { signals: () => [-160, -80, 0, 80, 160].flatMap((x) => [-160, -80, 0, 80, 160].map((z) => ({ x, z, approaches: [[0, 1], [0, -1], [1, 0], [-1, 0]].map((from) => ({ from, car })) }))) });
+    let tried = 0; for (let seed = 1; seed < 21; seed++) { car = 'green'; const t = makeTraffic({ ...TRAFFIC, people: 0, cars: 1 }, dice(seed)); t.enter(lit); run(t, 1, me()); const c = t.cars[0], left = () => c.legs[0].track.length - c.s;
+      for (let i = 0; i < 3000 && (c.legs[0].turn || c.v < 5 || left() > 14.5 || left() < 13.5); i++) t.step(1 / 30, me(), null); if (c.legs[0].turn || !t.cars.includes(c) || !c.legs[0].lamp || c.v ** 2 / 7 > left() - 3) continue;   // (no light there, or too fast to stop: it drives on)
+      tried++; car = 'red'; const lane = c.legs[0]; run(t, 8, me()); expect(c.legs[0]).toBe(lane); expect(c.v).toBeLessThan(0.1); car = 'green'; run(t, 6, me()); expect(c.legs[0]).not.toBe(lane); }
+    expect(tried).toBeGreaterThan(3);
+  });
+  it('drive on beneath someone on a bridge', () => {
+    const t = makeTraffic({ ...TRAFFIC, people: 0, cars: 1 }, dice(3)); t.enter(town()); run(t, 1, me()); const c = t.cars[0]; for (let i = 0; i < 900 && (c.legs[0].turn || c.legs[0].track.length - c.s < 27); i++) t.step(1 / 30, me(), null);
+    const [x, z] = [c.x + Math.sin(c.heading) * 18, c.z + Math.cos(c.heading) * 18]; let least = 9; run(t, 2.5, me(x, z, { y: x * 0.05 + 6 }), () => { least = Math.min(least, c.v); }); expect(least).toBeGreaterThan(2); expect(c.why).not.toMatchObject({ long: 0.3 });
+  });
+  it('carry on into the next square from where they are', () => {
+    const t = makeTraffic(TRAFFIC, dice(5)); t.enter(town()); run(t, 20, me()); const before = t.cars.map((c: any) => [c, c.x, c.z, c.heading]);
+    const next = { ...town(), graph: buildRoadGraph(roads.map((r) => ({ ...r, points: r.points.map(([x, z]) => [x - 40, z]) })), 500, { side: 'right' }) }; t.enter(next, [-40, 0, 0], plan(next));
+    expect(t.cars.length).toBeGreaterThan(TRAFFIC.cars / 2); for (const [c, x, z, h] of before) if (t.cars.includes(c)) { expect(Math.hypot(c.x - x + 40, c.z - z)).toBeLessThan(1.7); expect(Math.abs(Math.sin(c.heading - h))).toBeLessThan(0.5); }
+  });
+});
+
+describe('people', () => {
+  it('walk on the pavements, step aside, and are never walked through', () => {
+    const t = makeTraffic({ ...TRAFFIC, cars: 0 }, dice(7)); t.enter(town()); run(t, 120, me(), () => { for (const p of t.people) { const to = Math.min(...[-160, -80, 0, 80, 160].flatMap((a) => [Math.abs(p.x - a), Math.abs(p.z - a)])); expect(to).toBeGreaterThan(2.6); } });
+    expect(t.people.length).toBe(TRAFFIC.people); const p = t.people[0], at = me(p.x + Math.sin(p.heading) * 3, p.z + Math.cos(p.heading) * 3); expect(t.blocks(p.x, p.z, p.y, at)).toBe(true); expect(t.blocks(at.x, at.z, p.y, at)).toBe(false);
+    run(t, 6, at, () => expect(Math.hypot(p.x - at.x, p.z - at.z)).toBeGreaterThan(0.4));
+  });
+  it('are few on a small device, and nobody where there are no streets', () => {
+    const t = makeTraffic(TRAFFIC_LITE, dice(1)); t.enter(town()); run(t, 10, me()); expect(t.cars.length).toBeLessThanOrEqual(3); expect(t.people.length).toBeLessThanOrEqual(4);
+    const none = { ...town(), graph: buildRoadGraph([], 500), roads: [] }; t.enter(none); run(t, 5, me()); expect(t.cars.length + t.people.length).toBe(0); expect(track([[0, 0], [3, 4]]).length).toBe(5);
+  });
+});

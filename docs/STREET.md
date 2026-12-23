@@ -12,10 +12,14 @@ and a finger anywhere else looks round. While one goes on, the next square is fe
 frames of this one, and takes its place in one frame when it is ready.
 
 **On the Matrix basemap** the streets have a look of their own (`&basemap=matrix`): always a wet night, with walls, ground and sky written over in running characters, a black road, and lit signs
-on the fronts. One starts on a motorcycle: W and S to go and to brake, A and D to steer, Shift for more speed, Space to stop hard. `F` gets off and on again, and on foot it is the
-usual walk, run and jump; when the motorcycle has been left far behind, `F` brings it. The rider (Wren, in charcoal armored gear with silver
-panels), the motorcycle (the Moth, black with silver bands), the characters and the signs are this project's own.
-Every other basemap opens the streets described above.
+on the fronts. One starts on the motorcycle there; everywhere else, on foot. The rider (Wren, in charcoal armored gear with silver panels), the characters and the signs are this project's own.
+
+**Something to ride**, in every city and on every basemap: `1` motorcycle, `2` car, `3` horse, or their buttons at the top. W and S go and brake, A and D steer, Shift goes faster. Space
+stops the motorcycle and the car hard, and makes the horse jump. `F` gets off and on again; what one rode stays where it was left, and when that is far away `F` brings it. The car needs a street wide
+enough for it. The motorcycle (the Moth), the car (the Pebble) and the horse (Juniper) are this project's own designs.
+
+**Others about.** Up to nine cars and twelve people near the one who plays, three and four on a phone, and fewer with "Run lighter". The cars keep to the lanes and the country's side of the road, wait at
+red lights and level crossings, take a junction one at a time and stop for whoever is in the way. The people walk round their block and step aside. All are invented; none stands for anyone real.
 
 ## What is real and what is invented
 
@@ -39,7 +43,9 @@ It is an impression of the place, not a survey: a building has the right shape a
 | `web/src/street/terrain.ts` | the ground |
 | `web/src/street/region.ts` | a country's preset, side of the road and language |
 | `web/src/ui/enter.ts` | the button on the map |
-| `web/street/src/style/code-look.js`, `code-signs.js`, `rider.js`, `ride.js` | the Matrix streets: the writing, the signs, the rider and the motorcycle, how it rides |
+| `web/street/src/style/code-look.js`, `code-signs.js`, `rider.js` | the Matrix streets: the writing, the signs, the rider |
+| `web/street/src/ride.js`, `mounts.js`, `rider.js` | how each mount goes, the car and the horse, the motorcycle |
+| `web/street/src/traffic.js`, `street-life.js` | the cars and people about: where they go, and how they are drawn |
 | `web/street/` | HakoniwaCity 0.3.0, with [our changes](../web/street/CHANGES.md) |
 
 `npm test` covers the first group and `npm run test:street` HakoniwaCity's own suite. To add a country, or a language for the invented signs: `region.ts`, and `WORDS` in
@@ -49,7 +55,7 @@ It is an impression of the place, not a survey: a building has the right shape a
 
 - Overture keeps a release for about two months. When `RELEASE` in `web/src/stream/source.ts` is gone, both pages fail until it is moved on.
 - A square takes some seconds to fetch and build. If it is not ready in time the motorcycle eases off towards the edge until it is. On a device that reports less than 4 GB of memory
-  two squares are not held at once, and the picture stands still while the next one is built. Moving traffic and people start afresh in the next square. It wants a computer with a real graphics card; "Run lighter" is in the Town panel.
+  two squares are not held at once, and the picture stands still while the next one is built. It wants a computer with a real graphics card; "Run lighter" is in the Town panel.
 - A phone's browser closes a page that holds too much, so there (`isTouch` in `web/src/engine/device.ts`, `HAKONIWA_START.lite`) a square is 250 m, its larger pictures are half the size
   (`web/street/src/style/slim.js`), it starts in "Run lighter", the picture stands still while the next square is built, and the street opens in place of the map instead of over it.
   In midtown Manhattan that took a square from about 2.4 GB to 0.4 GB (graphics card, canvases and script together, measured in Chromium at a phone's size).
