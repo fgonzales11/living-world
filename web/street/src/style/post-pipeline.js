@@ -20,7 +20,7 @@ export const FINISH_LOOK = {
 };
 // Looks are tuned per weather skin; `exposure` reproduces the v6 exposure values.
 /** How dim the daylight is, 0 to 1, for an eye that has got used to it: a sky full of rain or snow, or the sun near the horizon. A finish that is drawn has none of it. */
-const DIM = { real: { sunny: 0, rain: 0.9, snow: 0.35 }, crisp: { sunny: 0, rain: 0.9, snow: 0.35 } };
+const DIM = { real: { sunny: 0, rain: 0.9, snow: 0.35, night: 0.45 }, crisp: { sunny: 0, rain: 0.9, snow: 0.35, night: 0.45 } };
 export const dimness = (sky, height = 1) => sky < 0 ? 0 : Math.max(sky, 0.95 * Math.min(1, Math.max(0, (0.42 - height) / 0.3)));
 export const WEATHER_LOOK = {
   sunny: { exposure: 1.06, bloom: 0.24, threshold: 0.9, ao: 0.74, saturation: 1.07, contrast: 1.05, tint: [1.03, 1.0, 0.955], vignette: 0.16 },   // a warm, gathered daylight: the greens lean to yellow, the shadows stay soft
@@ -348,7 +348,7 @@ export function createPostPipeline(renderer, { code = false } = {}) {
   return {
     get active() { return settings.post; },
     configure(next) { settings = { ...settings, ...next }; build(); },
-    setWeather(weather, finish, sun) { dim = writing ? null : { sun, sky: DIM[finish]?.[weather] ?? -1 }; base = { ...(WEATHER_LOOK[weather] || WEATHER_LOOK.sunny), ...(FINISH_LOOK[finish]?.[weather] || {}), ...(writing ? CODE_GRADE : {}) }; },
+    setWeather(weather, finish, sun) { dim = writing ? null : { sun: weather === 'night' ? null : sun, sky: DIM[finish]?.[weather] ?? -1 }; base = { ...(WEATHER_LOOK[weather] || WEATHER_LOOK.sunny), ...(FINISH_LOOK[finish]?.[weather] || {}), ...(writing ? CODE_GRADE : {}) }; },
     /** Where the character is, the seconds that have gone by and the way the streets and the nearest one run, for the 'code' style. */
     setCode(...where) { writing?.place(...where); },
     shiftCode(by) { writing?.shift(by); },

@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { quality } from './quality.js';
 import { LAND_GLSL } from './land.js';
 import { lifeTime, leafMark } from '../life.js';
-import { rng } from '../geo.js';
+import { rng, pacer } from '../geo.js';
 
 export const TILE = 2;
 /** Blades to a tile of the finest set, and what share of them the plainer sets hold; by level, how many of them are drawn at all. */
@@ -120,9 +120,9 @@ function heightPicture({ n, heights }) {
 
 /** The tiles of a square that have something on them, and how high they lie. A generator. (Exported for the test.) */
 export function* tileMap(field, surface) {
-  const { n, size, half, data, origin } = field, k = n / size, i0 = Math.floor((origin[0] - half) / TILE), j0 = Math.floor((origin[1] - half) / TILE), m = Math.ceil(size / TILE) + 1, on = new Uint8Array(m * m), y = new Float32Array(m * m);
-  for (let r = 0; r < n; r++) { const j = Math.floor(((r + 0.5) / k - half + origin[1]) / TILE) - j0; for (let c = 0; c < n; c++) { const p = (r * n + c) * 4; if (data[p] > 40 || data[p + 3] > 30) { const t = j * m + Math.floor(((c + 0.5) / k - half + origin[0]) / TILE) - i0; on[t] |= data[p] > 40 ? 3 : 2; } } if (r % 48 === 0) yield 'grass tiles'; }
-  for (let j = 0; j < m; j++) { if (j % 32 === 0) yield 'grass tiles'; for (let i = 0; i < m; i++) if (on[j * m + i]) y[j * m + i] = surface.heightAt((i0 + i + 0.5) * TILE - origin[0], (j0 + j + 0.5) * TILE - origin[1]); }
+  const { n, size, half, data, origin } = field, k = n / size, i0 = Math.floor((origin[0] - half) / TILE), j0 = Math.floor((origin[1] - half) / TILE), m = Math.ceil(size / TILE) + 1, on = new Uint8Array(m * m), y = new Float32Array(m * m), late = pacer(); yield 'grass tiles';
+  for (let r = 0; r < n; r++) { const j = Math.floor(((r + 0.5) / k - half + origin[1]) / TILE) - j0; for (let c = 0; c < n; c++) { const p = (r * n + c) * 4; if (data[p] > 40 || data[p + 3] > 30) { const t = j * m + Math.floor(((c + 0.5) / k - half + origin[0]) / TILE) - i0; on[t] |= data[p] > 40 ? 3 : 2; } } if (r % 8 === 0 && late()) yield 'grass tiles'; }
+  for (let j = 0; j < m; j++) { if (late()) yield 'grass tiles'; for (let i = 0; i < m; i++) if (on[j * m + i]) y[j * m + i] = surface.heightAt((i0 + i + 0.5) * TILE - origin[0], (j0 + j + 0.5) * TILE - origin[1]); }
   return { i0, j0, m, on, y };
 }
 

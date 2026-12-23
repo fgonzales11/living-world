@@ -77,7 +77,8 @@ export function landField(scene, preset, surface) {
     // where people walk the edge is worn: thin and trodden beside a path, gone on it. Beside a pavement the grass comes to the edging stone and stops
     const paths = scene.roads.filter(r => r.kind !== 'rail' && !r.bridge && !r.elevated);
     for (const r of paths) if (r.kind === 'footpath' || r.kind === 'steps') for (const [w, al] of [[2.2, 0.22], [1.2, 0.3], [0.6, 0.4]]) line(r.points, r.width + w, mark(0, 0.05, 0.9), al);
-    for (const r of paths) line(r.points, r.width + (r.sidewalk ? 2 * r.sidewalk + 0.3 : 0.06), PAVED);
+    const laid = r => r.width + (r.sidewalk ? 2 * r.sidewalk + 0.28 : 0.06);     // (in two strokes, half a square wider and half a square narrower: read between its squares, such an edge is straight to a centimetre; one stroke's swayed by five)
+    for (const r of paths) line(r.points, laid(r) + 1 / k, PAVED, 0.5); for (const r of paths) line(r.points, laid(r) - 1 / k, PAVED);
     for (const r of scene.roads) if (r.tram && !r.bridge && !r.elevated) line(r.points, 3.6, PAVED);
     for (const q of surface.parkings || []) if (q.x0 !== undefined) { const h = q.along / 2, at = (u, v) => [q.x0 + q.dx * u + q.nx * v, q.z0 + q.dz * u + q.nz * v]; fill([[at(-h, -0.4), at(h, -0.4), at(h, q.deep), at(-h, q.deep)]], PAVED); } for (const rings of surface.parkingRings || []) fill(rings, PAVED);
     for (const b of scene.buildings) if (!b.style?.hide && !(b.minHeight > 0)) { if (late()) yield 'land'; fill(b.rings, PAVED); }

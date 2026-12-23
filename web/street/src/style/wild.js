@@ -50,7 +50,7 @@ export function* wildLand(scene, surface, { season = 'summer', dress = hex => he
   for (const b of scene.buildings) if (!b.style?.hide) for (const ring of b.rings) yield* near([...ring, ring[0]], 0, 7, wall);
 
   const { heights, n: hn, step } = surface.terrain, up = (x, z) => heights[Math.max(0, Math.min(hn - 1, Math.round((z + half) / step))) * hn + Math.max(0, Math.min(hn - 1, Math.round((x + half) / step)))];
-  const rgb = hex => { const v = parseInt(dress(hex).slice(1), 16); return [v >> 16, (v >> 8) & 255, v & 255]; }, earth = rgb(K.earth), stone = rgb(K.stone), slab = rgb('#8a8781'), tar = rgb('#6a6967'), mark = new Uint8ClampedArray(n * n * 4), tint = new Uint8ClampedArray(n * n * 4);
+  const rgb = hex => { const v = parseInt(dress(hex).slice(1), 16); return [v >> 16, (v >> 8) & 255, v & 255]; }, earth = rgb(K.earth), stone = rgb(K.stone), slab = rgb('#7f7c75'), tar = rgb('#6a6967'), mark = new Uint8ClampedArray(n * n * 4), tint = new Uint8ClampedArray(n * n * 4);
   for (let r = 0, i = 0; r < n; r++) { if (late()) yield 'wild'; for (let c = 0; c < n; c++, i++) {
     const x = (c + 0.5) * CELL - half, z = (r + 0.5) * CELL - half, w = x + ox, v = z + oz, town = urban(x, z), slope = Math.hypot(up(x + 3, z) - up(x - 3, z), up(x, z + 3) - up(x, z - 3)) / 6;
     const mid = waver(w / 11.3, v / 11.3, 2), roll = (waver(w / 37, v / 37, 1) * 0.5 + mid * 0.33 + waver(w / 4.1, v / 4.1, 3) * 0.17 - 0.5) * 2.4 + 0.5;
@@ -76,7 +76,7 @@ export function wildShrubs(surface, spec) {
   const wild = surface.wild, base = spec.species.shrub; if (!wild?.bushes.length || !base) return []; const most = quality.lite ? 140 : 750, share = most / wild.bushes.length, out = [], [r, g, b] = wild.climate.leaf;
   for (const q of wild.bushes) { if (q.roll > share || surface.classAt(q.x, q.z) !== 0 || Math.max(Math.abs(q.x), Math.abs(q.z)) > surface.half - 1.5) continue;
     if (surface.hardAt?.(q.x, q.z) || surface.parkAt?.(q.x, q.z) || surface.forecourtAt?.(q.x, q.z) || surface.cycleAt?.(q.x, q.z) || surface.railAt(q.x, q.z) || surface.wet.at(q.x, q.z) || surface.deck.at(q.x, q.z) || surface.underViaduct?.(q.x, q.z) || surface.solids.hit(q.x, q.z, null, 0.4)) continue;
-    const h = (base.height[0] + q.size * (base.height[1] - base.height[0])) * 1.05, wide = h * (1.05 + 0.4 * q.turn / 6.283), tone = 0.86 + 0.24 * q.roll; surface.solids.as('tree').circle(q.x, q.z, 0.4 * wide, h * 0.8);
-    out.push({ x: q.x, y: surface.heightAt(q.x, q.z) - 0.05, z: q.z, rot: q.turn, sx: wide, sy: h, sz: wide, tint: [tone * r, tone * g, tone * b] }); }
+    const h = (base.height[0] + q.size * (base.height[1] - base.height[0])) * 1.05, wide = h * (1.05 + 0.4 * q.turn / 6.283), tone = 0.86 + 0.24 * q.roll; const body = surface.solids.as('tree').circle(q.x, q.z, 0.4 * wide, h * 0.8);
+    out.push({ x: q.x, y: surface.heightAt(q.x, q.z) - 0.05, z: q.z, rot: q.turn, sx: wide, sy: h, sz: wide, tint: [tone * r, tone * g, tone * b], solid: body?.id }); }
   return out;
 }

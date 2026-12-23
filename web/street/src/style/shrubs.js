@@ -20,7 +20,7 @@ export function shrubKinds(bySpecies, spec, preset, origin = [0, 0], surface = n
     'shrub flowering': { ...base, habit: 'flowering', bloom: snow || season === 'winter' ? null : season === 'autumn' ? ['#9a5b4b', '#a8705a'] : ['#c77a9d', '#e6dfe2', '#b65b83'], leaves: season === 'autumn' ? leaves('#7b5430', '#6a5f30', '#84452c') : leaves('#4f6b32', '#5d7a3a', '#435c2b') } };
   const sorted = { shrub: [], 'shrub clipped': [], 'shrub flowering': [] };
   for (const t of list) { const roll = of(t.x, t.z)(); sorted[roll < 0.56 ? 'shrub' : roll < 0.8 ? 'shrub clipped' : 'shrub flowering'].push(t); }
-  for (const { tint, ...t } of open) { sorted.shrub.push({ ...t, color: new THREE.Color(...tint) }); (surface.treeList ||= []).push({ x: t.x, z: t.z, height: t.sy, crown: t.sx, kind: 'shrub', solid: 0.4 * t.sx }); }     // (those of open land, style/wild.js)
+  for (const { tint, solid, ...t } of open) { sorted.shrub.push({ ...t, color: new THREE.Color(...tint) }); (surface.treeList ||= []).push({ x: t.x, z: t.z, height: t.sy, crown: t.sx, kind: 'shrub', solid }); }     // (those of open land, style/wild.js)
   if (!sorted.shrub.length) sorted.shrub.push((sorted['shrub clipped'].length ? sorted['shrub clipped'] : sorted['shrub flowering']).pop());     // (the land beyond the square asks for plain shrubs by name)
   for (const [name, items] of Object.entries(sorted)) { spec.species[name] = { ...kinds[name], shape: 'bush' }; if (items.length) bySpecies[name] = items; else delete bySpecies[name]; }
 }
