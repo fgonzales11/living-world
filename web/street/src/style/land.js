@@ -151,7 +151,7 @@ export const LAND_HEAD = `#define LAND_GREEN
   uniform highp sampler2DArray uLandDetail; uniform float uLandFine; varying float vGroundY; float landK = 0.0, looseK = 0.0; vec2 landBump = vec2(0.0);
   /* the same small picture laid over and over shows: each place takes it from one of eight offsets, and neighbours run into each other */
   vec4 landDetail(vec2 uv, float layer, vec2 dx, vec2 dy) { float k = texture2D(uDetail, uv * 0.037).g * 26.0, i = floor(k), f = fract(k); vec2 a = sin(vec2(3.0, 7.0) * i) * 0.5, b = sin(vec2(3.0, 7.0) * (i + 1.0)) * 0.5;
-    vec4 p = textureGrad(uLandDetail, vec3(uv + a, layer), dx, dy); if (uLandFine < 0.3) return p; vec4 q = textureGrad(uLandDetail, vec3(uv + b, layer), dx, dy); return mix(p, q, smoothstep(0.2, 0.8, f - 0.12 * (p.b - q.b))); }
+    vec4 p = textureGrad(uLandDetail, vec3(uv + a, layer), dx, dy); if (uLandFine < 0.5) return p; vec4 q = textureGrad(uLandDetail, vec3(uv + b, layer), dx, dy); return mix(p, q, smoothstep(0.2, 0.8, f - 0.12 * (p.b - q.b))); }
   ${LAND_GLSL}\n`;
 export const LAND_NORMAL = 'normal = normalize(normal - (viewMatrix * vec4(landBump.x, 0.0, landBump.y, 0.0)).xyz * mix(1.5, 1.9, landK));';
 export const LAND_ROUGH = 'roughnessFactor = mix(roughnessFactor, mix(0.96, 0.62, uLandWet), max(landK, looseK * 0.85));';
