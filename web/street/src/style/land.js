@@ -49,42 +49,42 @@ export function landField(scene, preset, surface) {
     const fill = (rings, style) => { trace(rings); ctx.fillStyle = style; ctx.fill('evenodd'); };
     // the same order as the painter's (ground.js): the drifts of weeds on unmarked land, steep banks, the railway's stone, the map's green, banks of water, gardens, roads
     const urban = urbanField(scene), weeds = mark(0.8, 0.34, 0.8), earth = mark(0, 0, 0.9), gravel = mark(0, 0, 1); let count = 0;
-    for (const b of lotBlobs(-half - 20, -half - 20, size + 40, urban)) { ctx.fillStyle = b.gravel ? gravel : b.soil ? earth : weeds; if (++count % 400 === 0) yield 'land';
+    for (const b of lotBlobs(-half - 20, -half - 20, size + 40, urban)) { ctx.fillStyle = b.gravel ? gravel : b.soil ? earth : weeds; if (++count % 60 === 0) yield 'land';
       for (const [f, al] of [[1, 0.34], [0.84, 0.45], [0.66, 0.6]]) { ctx.globalAlpha = Math.min(1, b.alpha * al * 1.5); ctx.beginPath(); ctx.ellipse(b.x, b.z, b.r * f, b.r * b.squash * f, b.turn, 0, 6.2832); ctx.fill(); } }
     { const cell = 5, y = (x, z) => surface.heightAt(x, z); ctx.fillStyle = mark(0.85, 0.5, 0.8);
-      for (let j = Math.floor(-half / cell); j * cell < half; j++) { if (j % 8 === 0) yield 'land'; for (let i = Math.floor(-half / cell); i * cell < half; i++) { const x = (i + 0.5) * cell, z = (j + 0.5) * cell, slope = Math.hypot(y(x + 3, z) - y(x - 3, z), y(x, z + 3) - y(x, z - 3)) / 6; if (slope < 0.16) continue;
+      for (let j = Math.floor(-half / cell); j * cell < half; j++) { if (j % 2 === 0) yield 'land'; for (let i = Math.floor(-half / cell); i * cell < half; i++) { const x = (i + 0.5) * cell, z = (j + 0.5) * cell, slope = Math.hypot(y(x + 3, z) - y(x - 3, z), y(x, z + 3) - y(x, z - 3)) / 6; if (slope < 0.16) continue;
         const town = urban(x, z); if (town > 0.8) continue; const al = Math.min(1, (slope - 0.16) / 0.14) * (1 - town * 0.8), r = cell * (0.8 + lotRnd(i, j, 71) * 0.35);
         for (const [f, q] of [[1, 0.4], [0.75, 0.6], [0.5, 0.85]]) { ctx.globalAlpha = al * q; ctx.beginPath(); ctx.ellipse(x + (lotRnd(i, j, 72) - 0.5) * 2, z + (lotRnd(i, j, 73) - 0.5) * 2, r * f, r * f * (0.7 + lotRnd(i, j, 74) * 0.3), lotRnd(i, j, 75) * 3.14, 0, 6.2832); ctx.fill(); } } }
       ctx.globalAlpha = 1; }
-    for (const r of scene.roads) if (r.kind === 'rail' && !r.tram && !r.bridge && !r.elevated) { line(r.points, 26, gravel, 0.6); line(r.points, 14, gravel); }
+    yield 'land'; for (const r of scene.roads) if (r.kind === 'rail' && !r.tram && !r.bridge && !r.elevated) { line(r.points, 26, gravel, 0.6); line(r.points, 14, gravel); }
     for (const v of scene.viaducts || []) line(v.points, 13, PAVED);
     const area = rings => { let a = 0; const p = rings[0]; for (let i = 0, j = p.length - 1; i < p.length; j = i++) a += (p[j][0] + p[i][0]) * (p[j][1] - p[i][1]); return Math.abs(a / 2); };
-    for (const a of scene.areas) { if (a.kind === 'grass' || a.kind === 'farm') { trace(a.rings); ctx.strokeStyle = mark(1, growth(a.was ?? a.kind) + 0.1, 0.8); for (const [w, al] of [[3.4, 0.25], [1.6, 0.35]]) { ctx.lineWidth = w; ctx.globalAlpha = al; ctx.stroke(); } ctx.globalAlpha = 1; } }
+    for (const a of scene.areas) { if (a.kind === 'grass' || a.kind === 'farm') { yield 'land'; trace(a.rings); ctx.strokeStyle = mark(1, growth(a.was ?? a.kind) + 0.1, 0.8); for (const [w, al] of [[3.4, 0.25], [1.6, 0.35]]) { ctx.lineWidth = w; ctx.globalAlpha = al; ctx.stroke(); } ctx.globalAlpha = 1; } }
     for (const a of scene.areas) { yield 'land'; const g = growth(a.was ?? a.kind);
       if (a.finish === 'gravel') fill(a.rings, gravel); else if (a.kind === 'grass') fill(a.rings, mark(1, g, 0.6)); else if (a.kind === 'wood') fill(a.rings, mark(0.42, 0.5, 0.9)); else if (a.kind === 'farm') fill(a.rings, mark(0.9, 0.5, 0.9)); else if (a.kind === 'cemetery') fill(a.rings, mark(0.86, g, 0.7));
       else if (a.kind === 'sand') { fill(a.rings, mark(0, 0, 1)); if (area(a.rings) > 3000) yield* dunes(ctx, a); } else if (a.kind === 'plaza') fill(a.rings, PAVED); else if (a.kind === 'play') fill(a.rings, a.was === 'pitch' && area(a.rings) > 2400 ? mark(0.95, 0.1, 0.8) : mark(0, 0, 0.6)); }   // (a pitch as big as a football field is turf; a small one is a hard court)
-    const bank = mark(1, 0.5, 0.8); for (const w of scene.water) if (w.kind !== 'ocean') for (const r of w.rings) { line([...r, r[0]], 13, bank); line([...r, r[0]], 2.6, PAVED); }
+    const bank = mark(1, 0.5, 0.8); for (const w of scene.water) if (w.kind !== 'ocean') for (const r of w.rings) { yield 'land'; line([...r, r[0]], 13, bank); line([...r, r[0]], 2.6, PAVED); }
     for (const s of scene.streams) { line(s.points, s.width + 7, bank); line(s.points, s.width + 1.6, PAVED); }
     // round the buildings: kept ground, and in some gardens a lawn or a bed (the same draw of lots as the painter's)
     let done = 0; const shown = scene.buildings.filter(b => !b.style?.hide && !surface.courtBuildings?.has(b)), ringOf = b => [...b.rings[0], b.rings[0][0]];
-    for (const b of shown) { if (++done % 60 === 0) yield 'land'; for (const r of b.rings) line([...r, r[0]], 9.5, mark(0, 0, 0.62)); }
-    for (const b of shown) { if (++done % 60 === 0) yield 'land'; const kind = b.style?.kind || b.kind; if (kind === 'shed' || kind === 'warehouse') continue; const loop = ringOf(b);
+    for (const b of shown) { if (++done % 12 === 0) yield 'land'; for (const r of b.rings) line([...r, r[0]], 9.5, mark(0, 0, 0.62)); }
+    for (const b of shown) { if (++done % 12 === 0) yield 'land'; const kind = b.style?.kind || b.kind; if (kind === 'shed' || kind === 'warehouse') continue; const loop = ringOf(b);
       if (kind === 'house') { const dense = b.seed % 100 < 34 && b.seed % 4 !== 0 && urban(b.rings[0][0][0], b.rings[0][0][1]) > 0.75, h = dense ? 40 + b.seed % 30 : b.seed % 100, w = 4.2 + (b.seed % 7) * 0.75;
         if (h < 34) { line(loop, w + 3, mark(1, 0.13, 0.6), 0.45); line(loop, w, mark(1, 0.13, 0.6), 0.85); } else if (h < 56 || h >= 86) line(loop, w, PAVED); else if (h < 70) line(loop, w, gravel); else line(loop, w * 0.45, mark(0.7, 0.4, 0.9), 0.7); }
       else if (kind === 'temple' || kind === 'shrine') line(loop, 6, gravel); else if (kind !== 'townhouse') line(loop, 6, PAVED); }
     yield 'land';
     // where people walk the edge is worn: thin and trodden beside a path, gone on it
     const paths = scene.roads.filter(r => r.kind !== 'rail' && !r.bridge && !r.elevated);
-    for (const r of paths) if (r.kind === 'footpath' || r.kind === 'steps') for (const [w, al] of [[2.2, 0.22], [1.2, 0.3], [0.6, 0.4]]) line(r.points, r.width + w, mark(0, 0.05, 0.9), al);
-    for (const r of paths) line(r.points, r.width + 2 * (r.sidewalk || 0), PAVED);
-    for (const b of scene.buildings) if (!b.style?.hide && !(b.minHeight > 0)) { if (++done % 80 === 0) yield 'land'; fill(b.rings, PAVED); }
+    for (const r of paths) if (r.kind === 'footpath' || r.kind === 'steps') { if (++done % 6 === 0) yield 'land'; for (const [w, al] of [[2.2, 0.22], [1.2, 0.3], [0.6, 0.4]]) line(r.points, r.width + w, mark(0, 0.05, 0.9), al); }
+    for (const r of paths) { if (++done % 12 === 0) yield 'land'; line(r.points, r.width + 2 * (r.sidewalk || 0), PAVED); }
+    for (const b of scene.buildings) if (!b.style?.hide && !(b.minHeight > 0)) { if (++done % 20 === 0) yield 'land'; fill(b.rings, PAVED); }
     for (const b of surface.bridges || []) if (b.points.length > 2 && !b.deck) line(b.points.slice(1, -1).map(p => [p[0], p[1]]), b.width + 0.6, earth);
     for (const [x, z, r] of surface.bare || []) { ctx.fillStyle = earth; ctx.beginPath(); ctx.arc(x, z, r, 0, 6.2832); ctx.fill(); }
 
     // read it back in strips, leaving out what only the surface's own classes know: water, decks, courts, parking, a forecourt that is kept
     const grid = surface.grid, asked = new Uint8Array(grid.n * grid.n), open = (code, x, z) => { if (code === C.LOT && (surface.hardAt?.(x, z) || surface.forecourtAt?.(x, z) || surface.cycleAt?.(x, z) || surface.stationSquare?.maintained(x, z) || surface.underViaduct?.(x, z))) return 0;
       if (surface.parkAt?.(x, z) || surface.deck?.at(x, z)) return 0; return code === C.GRASS || code === C.WOOD || code === C.FARM || code === C.CEMETERY || code === C.PLAY || code === C.LOT || code === C.SAND ? 1 : 0; };
-    for (let y0 = 0; y0 < n; y0 += 32) { const rows = Math.min(32, n - y0), px = ctx.getImageData(0, y0, n, rows).data;
+    yield 'land'; for (let y0 = 0; y0 < n; y0 += 8) { const rows = Math.min(8, n - y0), px = ctx.getImageData(0, y0, n, rows).data;
       for (let r = 0; r < rows; r++) { const z = (y0 + r + 0.5) / k - half, gr = grid.col(z) * grid.n;
         for (let c = 0; c < n; c++) { const p = (r * n + c) * 4; if (px[p] + px[p + 2] < 8) continue;
           const x = (c + 0.5) / k - half, g = gr + Math.min(grid.n - 1, ((c + 0.5) / k / grid.cell) | 0); if (!asked[g]) asked[g] = 1 + open(grid.data[g], x, z); const o = ((y0 + r) * n + c) * 4; if (asked[g] === 1) { if (grid.data[g] === C.LOT) data[o + 2] = px[p + 2]; continue; }
