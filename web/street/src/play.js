@@ -348,6 +348,8 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       for (const until = performance.now() + 6000; left > 0 && performance.now() < until;) yield WAIT;
       for (const o of solids) {
         for (const m of [o.material].flat()) for (const v of [m?.map, m?.emissiveMap, m?.normalMap, m?.roughnessMap, m?.aoMap]) if (v?.isTexture && v.image && !seen.has(v)) { seen.add(v); renderer.initTexture(v); yield 'texture'; }
+        // and the pictures its shader takes besides (the ground has a good many: sent all in one, with its first drawing, they took 70 ms)
+        for (const m of [o.material].flat()) for (const u of Object.values(m && renderer.properties.get(m).uniforms || {})) for (const v of [u?.value].flat()) if (v?.isTexture && !v.isRenderTargetTexture && !v.isDepthTexture && v.image && !seen.has(v)) { seen.add(v); renderer.initTexture(v); yield 'texture'; }
         if (o.isMesh && !o.isInstancedMesh && !o.geometry.boundingSphere) { o.geometry.boundingSphere = ball(o.geometry.attributes.position.array); yield 'ball'; }
         // drawn once, alone, into a picture of four by four that nobody sees
         const was = [o.visible, o.frustumCulled, o.castShadow], shadows = renderer.shadowMap.autoUpdate, into = renderer.getRenderTarget();
