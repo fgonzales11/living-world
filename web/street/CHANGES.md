@@ -32,3 +32,6 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
   square as the same cars in the same paint (`carryKerb`, `joinKerb`), and between looks one that stands stays until it is left well behind (`chooseSlots`).
 - **Walkers mind each other.** `src/traffic.js`: those who walk go round whoever stands about (`town.still`, the standing people of `people.js`) and past whoever comes the other way, never off the pavement.
 - **Benches and play equipment** stand in the same places in every square that shows a park (`src/park-things.js`, new), and whoever sits keeps the seat only where the next square has it too.
+- **Wind, and a line brought down.** `src/life.js`: how hard it blows (`wind`, from `conditions.wind`, which `HAKONIWA_START.wind` sets) is read by the sway of trees (also far off, `style/foliage.js`),
+  by the grass and by what flies in the air; a strong wind tears leaves off in any season. `src/incident.js` (new; `raw.incident`, used in `spec` and `world`): a limb off a tree has brought down
+  the phase wire of an overhead line, whose live end arcs on the ground.

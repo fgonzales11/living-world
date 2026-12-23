@@ -11,7 +11,7 @@ import { quality } from './quality.js';
 import { farPlan } from './far-green.js';
 import { chances, hash2 } from '../geo.js';
 import { instanced } from '../mesh.js';
-import { lifeTime, leafMark } from '../life.js';
+import { lifeTime, leafMark, wind } from '../life.js';
 import { drift } from './over-time.js';
 
 const COLS = 8, TILTS = [0.14, 0.96], SPAN = 1.34, CENTRE = 0.56, CELL = 56;
@@ -103,8 +103,8 @@ export function treeLod() {
     const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     material.userData.detail = { dispose() { atlas?.colour.dispose(); atlas?.normal.dispose(); stage?.material.dispose(); } };                 // (disposeSteps in world.js frees what a material names so)
     material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uGuest: U.guest, uLifeTime: lifeTime, uLeafMark: leafMark, uDrift: drift, uAtlas: { value: atlas.colour.texture }, uAtlasN: { value: atlas.normal.texture }, uCell: { value: new THREE.Vector2(1 / COLS, 1 / (kinds.length * TILTS.length)) } });
-      shader.vertexShader = `attribute vec4 aPos; attribute vec4 aDim; uniform vec3 uLodEye; uniform vec4 uLodReach; uniform float uLifeTime; uniform float uGuest;
+      Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uGuest: U.guest, uLifeTime: lifeTime, uWind: wind, uLeafMark: leafMark, uDrift: drift, uAtlas: { value: atlas.colour.texture }, uAtlasN: { value: atlas.normal.texture }, uCell: { value: new THREE.Vector2(1 / COLS, 1 / (kinds.length * TILTS.length)) } });
+      shader.vertexShader = `attribute vec4 aPos; attribute vec4 aDim; uniform vec3 uLodEye; uniform vec4 uLodReach; uniform float uLifeTime; uniform float uWind; uniform float uGuest;
         varying vec2 vQuad; varying vec4 vView; varying vec4 vFade; varying vec2 vTurn; varying vec3 vRight; varying vec3 vUpB; varying vec3 vDir;\n` + shader.vertexShader
         .replace('#include <begin_vertex>', `
           float guest = step(0.6, fract(aDim.z)), lone = step(0.25, fract(aDim.z)) * (1.0 - guest), away = distance(aPos.xyz, uLodEye);
@@ -114,7 +114,7 @@ export function treeLod() {
           vec3 dir = vec3(flat2.x * cos(tilt), sin(tilt), flat2.y * cos(tilt)), right = vec3(flat2.y, 0.0, -flat2.x), upB = cross(dir, right);
           vec3 transformed = ctr + right * position.x * ${SPAN} * aDim.x + upB * position.y * ${SPAN} * mix(aDim.y, aDim.x, sin(tilt) * sin(tilt));
           float gust = 0.55 + 0.45 * sin(uLifeTime * 0.55 - aPos.x * 0.045 - aPos.z * 0.03);
-          transformed.xz += vec2(sin(uLifeTime * 1.25 + aPos.x * 0.31 + aPos.z * 0.27), cos(uLifeTime * 1.05 + aPos.x * 0.4)) * max(0.0, position.y + 0.28) * gust * 0.034 * aDim.y;
+          transformed.xz += vec2(sin(uLifeTime * 1.25 + aPos.x * 0.31 + aPos.z * 0.27), cos(uLifeTime * 1.05 + aPos.x * 0.4)) * max(0.0, position.y + 0.28) * gust * uWind * 0.034 * aDim.y;
           float cr = cos(aPos.w), sr = sin(aPos.w), az = fract(atan(dir.x * cr - dir.z * sr, dir.x * sr + dir.z * cr) / 6.2831853) * ${COLS}.0;
           vView = vec4(floor(az), mod(floor(az) + 1.0, ${COLS}.0), fract(az), floor(aDim.z) * ${TILTS.length}.0);
           vFade = vec4(lone * (1.0 - smoothstep(uLodReach.x - uLodReach.y, uLodReach.x, away)), (1.0 - smoothstep(uLodReach.z - uLodReach.w, uLodReach.z, away)) * mix(1.0, uGuest, guest), aDim.w, clamp((tilt - ${TILTS[0]}) / ${TILTS[1] - TILTS[0]}, 0.0, 1.0));

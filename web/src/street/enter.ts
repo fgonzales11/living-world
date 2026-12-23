@@ -6,6 +6,9 @@
  *   &size=500                                    the side of the square built at a time, in metres (100 to 1000)
  *   &hour=18.5&weather=rain&season=autumn        the light and the weather to start in
  *   &basemap=matrix                              the streets of the Matrix basemap: a wet night written over in code, begun on a motorcycle
+ *   &wind=gale                                   how hard it blows: calm, breeze, windy, gale, or a number (1 is the usual breeze)
+ *   &incident=downed-line&line=38.58,-122.58;38.581,-122.58   a limb has broken off a tree and brought down a wire, which arcs where one enters
+ *                                                (street/src/incident.js); line: two points the line runs through, else it follows the nearest street
  *
  * A town is a square, but the walk does not end at its edge: near it, the square around where one is going is fetched and built, and one walks on.
  * Inside the map (ui/enter.ts opens this page in a frame) it tells the map where the walker is, so that going back lands there.
@@ -19,7 +22,7 @@ import { search } from '../stream/goto.ts';
 import { makeFrame, toLat, toLon, toN, toX } from '../stream/frame.ts';
 import type { Ask, Town } from './raw.ts';
 import { readTown } from './reader.ts';
-import { readStart, nextTown, runway, leftIn, fits, easeOff, stickAt, SIDE, SIDE_LITE, type Start } from './walk.ts';
+import { readStart, nextTown, runway, leftIn, fits, easeOff, stickAt, incidentIn, SIDE, SIDE_LITE, type Start } from './walk.ts';
 import { isTouch } from '../engine/device.ts';
 
 const el = (id: string) => document.getElementById(id) as HTMLElement;
@@ -46,7 +49,11 @@ const fail = (e: unknown) => { say(e instanceof Empty ? 'Nothing is mapped here 
 /** The map a town is built from; raws made here are remembered, so that a town opened from a file is never walked out of into another place. */
 const mine = new WeakSet<object>();
 class Empty extends Error {}
-async function town(ask: Ask): Promise<Town> { const raw = await readTown(ask); if (!raw) throw new Empty('Nothing is mapped here'); mine.add(raw); (raw as { origin?: [number, number] }).origin = [0, 0]; return raw; }
+async function town(ask: Ask): Promise<Town> {
+  const raw = await readTown(ask); if (!raw) throw new Empty('Nothing is mapped here'); mine.add(raw); (raw as { origin?: [number, number] }).origin = [0, 0];
+  const inc = incidentIn(start.incident, ask.lat, ask.lon, raw.size); if (inc) (raw as { incident?: object }).incident = inc;      // (in every square that holds it, so that walking on does not put it out)
+  return raw;
+}
 
 // ---------------------------------------------------------------- what one rides: a button for each, one to get on and off, and what the keys do
 if (start.matrix) document.body.classList.add('matrix');
@@ -77,11 +84,13 @@ if (touch) {
 }
 
 let current: { game: any; state: any } | null = null;
+let shown = false;
 g.HAKONIWA_START = {
   lang: new URLSearchParams(location.search).get('lang') === 'ja' ? 'ja' : 'en',
   ...(start.at ? { lat: start.at.lat, lon: start.at.lon, size: start.size } : {}),
   style: start.matrix ? 'code' : null, lite: touch,
   look: { time: start.hour, weather: start.weather, season: start.season },
+  ...(start.wind != null ? { wind: start.wind } : {}),
   source: {
     async fetchRaw(ask: Ask) {
       const name = ask.name || (start.at && Math.abs(ask.lat - start.at.lat) < 1e-6 && Math.abs(ask.lon - start.at.lon) < 1e-6 ? start.name : '');
@@ -93,7 +102,11 @@ g.HAKONIWA_START = {
       return hits.map((h) => ({ name: [h.name, h.where].filter(Boolean).join(', '), lat: h.lat, lon: h.lon }));
     },
   },
-  onTown(at: { game: any; state: any }) { current = at; unveil(); rideButton(at.game.ride); },
+  onTown(at: { game: any; state: any }) {
+    current = at; unveil(); rideButton(at.game.ride);
+    // where something has happened one arrives beside it, looking at it: once, not again when the hour or the weather is changed
+    const inc = at.state.world?.incident; if (inc && !shown) { shown = true; if (at.game.goTo(inc.stand[0], inc.stand[1])) { const p = at.game.player.position; at.game.face(inc.look[0] - p.x, inc.look[1] - p.z); } }
+  },
 };
 
 // ---------------------------------------------------------------- walking on, and telling the map where one is

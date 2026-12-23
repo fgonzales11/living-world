@@ -4,7 +4,8 @@
 
 - **From the map:** the door in the toolbar, or `E`, enters at the middle of the view, at the map's own hour, weather and season. **← Map** goes back to where the walk ended.
 - **From the search:** "Enter" beside any result goes straight to its streets.
-- **By address:** `street.html?at=48.8570,2.3590&name=Paris`, with `&size=` (100 to 1000 m, 500 unless told otherwise), `&hour=18.5`, `&weather=clear|after|cloudy|rain|snow`, `&season=spring|summer|autumn|winter`.
+- **By address:** `street.html?at=48.8570,2.3590&name=Paris`, with `&size=` (100 to 1000 m, 500 unless told otherwise), `&hour=18.5`, `&weather=clear|after|cloudy|rain|snow`, `&season=spring|summer|autumn|winter`,
+  `&wind=calm|breeze|windy|gale` (or a number: 1 is the usual breeze), and `&incident=downed-line` (below).
 
 Walk with WASD or the arrows, Shift to run, Space to jump, drag to look. "Town" opens HakoniwaCity's own controls: time, weather, season, finish, one's own
 character (GLB), photographs and video, and exports. On a phone or a tablet a stick at the lower left walks (pushed all the way, it runs) or rides, the button at the lower right jumps or brakes,
@@ -33,6 +34,24 @@ free libraries ([who made what](../web/street/ASSETS.md)).
 **Others about.** Cars, people and animals near the one who plays, as many as the level above allows and at most four, three and one on a phone. The cars keep to the lanes and the country's side of the road, wait at
 red lights and level crossings, take a junction one at a time and stop for whoever is in the way. Others stand along the kerb where a whole car fits between kerb and lane; they stay the same cars in the same
 places when one walks on into the next square, and none comes or goes close by. The people walk round their block, step aside, go round whoever stands about and pass each other on the right. All are invented; none stands for anyone real.
+
+## A windy day, and a line brought down
+
+`&wind=` sets how hard it blows. Trees sway further and faster and lean away from the wind, grass lies over, the trees far off move with the near ones, and from `windy` up torn leaves fly
+through the air in any season that has leaves. The wind always blows the same way, towards the east-south-east (`WIND_DIR` in `web/street/src/life.js`).
+
+`&incident=downed-line` puts an accident where one enters: a limb has broken off a tree and brought down the one phase wire of an overhead line. The live end lies on the ground and arcs, with a
+flickering blue-white light, sparks that fall and skip, a little smoke and a scorched patch; it burns, gutters and goes out for a moment, again and again. The neutral below still hangs and swings
+with the wires of the next spans. One arrives standing back from it, looking at it. It comes with `wind=windy` unless the address names another wind.
+
+```
+street.html?at=38.5788,-122.5797&name=Calistoga&size=300&weather=cloudy&wind=gale&incident=downed-line&line=38.5788,-122.5800;38.5788,-122.5790
+```
+
+`&line=` gives two points the line runs through (latitude,longitude;latitude,longitude); without it the line follows the nearest street. A line given down the middle of a street is moved to its
+verge. The poles (44 m apart), the tree and the limb are placed by rule, not surveyed, and the street's own invented poles and wires are left out round about. It is not on the Matrix basemap.
+Only the picture is made: nothing is worked out about the fault itself. `web/street/src/incident.js` lays it out (`layIncident`, arithmetic only) and builds it (`buildIncident`);
+`web/street/tests/incident.mjs` checks both without a browser.
 
 ## What is real and what is invented
 
@@ -65,6 +84,7 @@ It is an impression of the place, not a survey: a building has the right shape a
 | `web/street/src/beyond.js`, `style/around.js` | the land and the mapped buildings outside the square, seen but not entered |
 | `web/street/src/style/grass.js`, `land.js`, `shrubs.js`, `water.js`, `depth.js` | grass, lawns, shrubs, water, and how depth is read |
 | `web/street/src/park-things.js` | where benches and play equipment stand: the same places in every square |
+| `web/street/src/incident.js`, `incidentIn` in `web/src/street/walk.ts` | a line brought down by a broken limb: where it is put, how it is drawn, how the arc burns |
 | `web/street/tools/` | how the models were made from their sources; `check-heights.mjs` counts bad heights in the 29 places of `height-places.mjs`; `walk-check.mjs` measures memory and long steps on a walk |
 | `tools/street-shot.mjs` | takes pictures of the street view, also without a graphics card (`CHROMIUM` names the browser if Playwright's own is not installed) |
 | `web/street/` | HakoniwaCity 0.3.0, with [our changes](../web/street/CHANGES.md) |
