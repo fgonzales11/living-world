@@ -245,6 +245,8 @@ const FACADES = {
 };
 
 let finishNow = '';
+let lightsNow = true;                                                    // whether the town being built lights its windows (night, dusk, rain): by day the pictures of lit windows are not made at all (80 MB in midtown)
+export const setWindowLights = on => { lightsNow = Boolean(on); };
 const RELIEF = new Map();
 const FACADE_SHARED = new Map();
 // A wall picture does not depend on the wall colour either, if it is kept as two parts: what stays the same whatever the colour (frames, glass, doors: in
@@ -252,9 +254,9 @@ const FACADE_SHARED = new Map();
 // painting the wall once in white and once in black. So walls of one kind share one picture however many colours they come in (each colour used to carry
 // its own: about half a gigabyte in a town).
 export function facadeTexture(style, wallColour, part, seed, finish = '') {
-  const variant = seed % 2, sk = `${style}|${part}|${finish}|${variant}`;
+  const variant = seed % 2, sk = `${style}|${part}|${finish}|${variant}${lightsNow ? '' : '|day'}`;
   if (FACADE_SHARED.has(sk)) return FACADE_SHARED.get(sk);
-  seed = sk.length * 7 + variant * 13 + 5;
+  seed = `${style}|${part}|${finish}|${variant}`.length * 7 + variant * 13 + 5;
   finishNow = finish;
   // A 2×2 block of bays is drawn in one picture. Walls and frames are the same; only what is inside the windows (curtains etc.) and the grime differ per bay
   const S = 128, R = 256, mask = canvas(R), heightCanvas = canvas(R), scratch = canvas(R);
@@ -329,6 +331,7 @@ export function facadeTexture(style, wallColour, part, seed, finish = '') {
   // (each colour used to carry its own copy: about a third of all the picture memory of a town).
   { const rk = `${style}|${part}|${finish}`; let shared = RELIEF.get(rk); if (!shared) RELIEF.set(rk, shared = { normal: plain(normalCanvas), rough: plain(roughCanvas) });
     texture.userData.normal = shared.normal; texture.userData.rough = shared.rough; }
+  if (lightsNow) {
   // Window lights at night: a 4×4 block of bays in one picture, each bay either lit or dark
   const N = 4, T = 64, lit = canvas(N * T), L = lit.getContext('2d'), random = rng(seed * 13 + 7);
   const chance = part === 'upper' ? ({ office: 0.35, tower: 0.4, warehouse: 0.15, temple: 0.2, shrine: 0.2, shed: 0.1 }[style] ?? 0.55) : ({ shop: 0.92, warehouse: 0.2, temple: 0.3, shrine: 0.3, shed: 0.1 }[style] ?? 0.6);
@@ -342,6 +345,7 @@ export function facadeTexture(style, wallColour, part, seed, finish = '') {
   }
   const litTexture = toTexture(lit); litTexture.repeat.set(1 / N, 1 / N);
   texture.userData.lit = litTexture;
+  }
   FACADE_SHARED.set(sk, texture);
   return texture;
 }
