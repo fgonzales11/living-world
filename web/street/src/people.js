@@ -199,7 +199,9 @@ const AFOOT = new Set([0, 1, 3, 4, 5, 6, 10, 12, 13]);
 /** Whether a place and everything `margin` metres round it is ground to stand on. town.kind(x, z): the class there (without it nothing is known, and all is allowed). */
 export function afoot(town, x, z, margin = 0.5) {
   if (!town.kind) return true; if (!AFOOT.has(town.kind(x, z))) return false;
-  for (let k = 0; k < 8; k++) if (!AFOOT.has(town.kind(x + Math.sin(k * Math.PI / 4) * margin, z + Math.cos(k * Math.PI / 4) * margin))) return false; return true;
+  for (let k = 0; k < 8; k++) if (!AFOOT.has(town.kind(x + Math.sin(k * Math.PI / 4) * margin, z + Math.cos(k * Math.PI / 4) * margin))) return false;
+  let open = 0; for (let k = 0; k < 8; k++) { const c = town.kind(x + Math.sin(k * Math.PI / 4) * 3, z + Math.cos(k * Math.PI / 4) * 3); if (c !== 9 && !(c >= 14 && c <= 17)) open++; }
+  return open >= 3;          // (not an island or a strip between two carriageways: three metres on, the roadway is all round but for the strip itself)
 }
 /** Where people sit and where they wait for a bus: the benches and stops scatter.js has put down (userData.seats, userData.stops of what it built). */
 export function sittingPlaces(city, town) {
