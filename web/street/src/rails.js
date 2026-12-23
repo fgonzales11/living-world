@@ -183,7 +183,7 @@ export function buildRails(scene, preset, surface) {
   // On double track, the tracks a road crosses are treated as one crossing, with warning posts and gates on the two outer sides only.
   const roads = scene.roads.filter(r => (spec.crossingRoads || ['street', 'lane']).includes(r.kind) && !r.bridge);
   const cross = (a, b, c, d) => { const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]], den = r[0] * s[1] - r[1] * s[0]; if (Math.abs(den) < 1e-9) return null; const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den; return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + r[0] * t, a[1] + r[1] * t, u] : null; };
-  const crossings = [], stripe = (() => { const c = document.createElement('canvas'); c.width = 128; c.height = 8; const x = c.getContext('2d'); for (let k = 0; k < 8; k++) { x.fillStyle = k % 2 ? '#26282a' : '#f0c92e'; x.fillRect(k * 16, 0, 16, 8); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  let panels = 0; const crossings = [], stripe = (() => { const c = document.createElement('canvas'); c.width = 128; c.height = 8; const x = c.getContext('2d'); for (let k = 0; k < 8; k++) { x.fillStyle = k % 2 ? '#26282a' : '#f0c92e'; x.fillRect(k * 16, 0, 16, 8); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
   const armMaterial = new THREE.MeshStandardMaterial({ map: stripe, roughness: 0.7 });
   const blackMaterial = new THREE.MeshStandardMaterial({ color: '#232527', roughness: 0.6 });
   const groundTracks = tracks.filter(t => !t.elevated);
@@ -209,12 +209,12 @@ export function buildRails(scene, preset, surface) {
       // The crossing surface: panels laid along the track itself, between the edges of the road (pavements included), a finger's width below the
       // heads of the rails, so that the track's own rails run across in one unbroken line. (It used to be one slab set square to the road: where the
       // road crosses at a slant the slab did not line up with the track, and it covered the rails, so the track seemed to stop and start again.)
-      for (const h of cluster) { const T = h.track, hw = r.width / 2 + (r.sidewalk || 0) + 1.0, half = T.road.width / 2 + 0.35, s0 = Math.round(h.s);   // (a metre past the pavement's edge: the track is laid in metre steps and the pavement is drawn half a metre coarse, and the panels stopped short of the pavement's outer edge, where a walker then stepped onto sleepers)
+      for (const h of cluster) { const T = h.track, own = 0.2 - 0.0012 * (panels++ % 8), hw = r.width / 2 + (r.sidewalk || 0) + 1.0, half = T.road.width / 2 + 0.35, s0 = Math.round(h.s);   // (a metre past the pavement's edge: the track is laid in metre steps and the pavement is drawn half a metre coarse, and the panels stopped short of the pavement's outer edge, where a walker then stepped onto sleepers)
         const within = k => k >= 0 && k < T.pts.length && Math.abs((T.pts[k][0] - h.x) * h.dz - (T.pts[k][1] - h.z) * h.dx) < hw;
         let a = s0, b = s0; while (within(a - 1) && s0 - a < 40) a--; while (within(b + 1) && b - s0 < 40) b++;
         item.decks.push({ ax: T.pts[a][0], az: T.pts[a][1], bx: T.pts[b][0], bz: T.pts[b][1], half, top: T.ys[s0] + 0.2 });
         const edge = (k, side, lift) => { const [x, z, dx, dz] = T.pts[k]; return [x - dz * side * half, T.ys[k] + lift, z + dx * side * half]; };
-        for (let k = a; k < b; k++) { const A = edge(k, -1, 0.2), B = edge(k + 1, -1, 0.2), Cc = edge(k + 1, 1, 0.2), D = edge(k, 1, 0.2);
+        for (let k = a; k < b; k++) { const A = edge(k, -1, own), B = edge(k + 1, -1, own), Cc = edge(k + 1, 1, own), D = edge(k, 1, own);   // (panels of tracks side by side overlap: each lies a millimetre lower than the last)
           batch.quad('plank', A, B, Cc, D);
           { const [x0, z0, dx0, dz0] = T.pts[k], [x1, z1] = T.pts[k + 1], mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, my = (T.ys[k] + T.ys[k + 1]) / 2, L = Math.hypot(x1 - x0, z1 - z0) / 2 + 0.01;   // rubber strips along both sides of each rail, and the groove the wheel flange runs in
             if (!T.road.tram) for (const side of [-1, 1]) for (const [o, w, key] of [[-0.115, 0.05, 'black'], [0.1, 0.04, 'black'], [-0.055, 0.02, 'groove']]) batch.box(key, mx - dz0 * side * (gauge + o * side), my + (key === 'groove' ? 0.199 : 0.2035), mz + dx0 * side * (gauge + o * side), dx0, dz0, L, 0.003, w); }
