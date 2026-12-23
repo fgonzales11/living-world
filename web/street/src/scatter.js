@@ -1910,6 +1910,8 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
       for (let k = 0; k < 3; k++) parts.push({ geometry: box(1.5, 0.095, 0.028), color: k % 2 ? '#9d683a' : wood, matrix: M(0, 0.58 + k * 0.125, -0.245 - k * 0.02, 1, 1, 1, -0.16) });
       for (const x of [-0.6, -0.2, 0.2, 0.6]) for (const z of [-0.17, 0.175]) parts.push({ geometry: cyl(0.012, 0.012, 0.012, 6), color: '#c9cccd', matrix: M(x, 0.458, z) });
       put('Park benches', mergeColored(parts), parkBenches); }
+    // where one can sit and where a bus is waited for (people.js): the middle of each seat, the way it faces, its height
+    group.userData.seats = [...parkBenches.map(b => ({ x: b.x, z: b.z, rot: b.rot, wide: 1.3, up: 0.455 })), ...busStops.filter(p => !p.bare).map(p => ({ x: p.x - cos(p.rot) * 1.3 - sin(p.rot) * 0.5, z: p.z + sin(p.rot) * 1.3 - cos(p.rot) * 0.5, rot: p.rot, wide: 1.1, up: 0.44 }))]; group.userData.stops = busStops.map(p => ({ x: p.x, z: p.z, rot: p.rot }));
     // a swing: two A-frames and a top bar of painted pipe, two seats on chains, and a low rail in front so that nobody walks into it
     { const blue = '#3d7fd9', parts = [pipe(-1.7, 2.3, 0, 1.7, 2.3, 0, 0.045, blue)];
       for (const x of [-1.6, 1.6]) { parts.push(pipe(x, 2.3, 0, x, 0, 0.8, 0.04, blue), pipe(x, 2.3, 0, x, 0, -0.8, 0.04, blue), pipe(x, 0.9, 0.49, x, 0.9, -0.49, 0.025, blue)); for (const z of [-0.8, 0.8]) parts.push({ geometry: cyl(0.09, 0.09, 0.03, 8), color: '#9a9ea0', matrix: M(x, 0.015, z) }); }
