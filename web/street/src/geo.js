@@ -8,6 +8,14 @@ export function ringArea(ring) {
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) sum += (ring[j][0] - ring[i][0]) * (ring[j][1] + ring[i][1]);
   return sum / 2;
 }
+// The map draws a building and its parts over one another, and neighbours to the same line: walls that lie in one plane, of which now the one is seen and now the other. So each
+// building is drawn a few millimetres smaller than it is, by a measure of its own.
+export const ownHair = index => 0.0009 * (1 + (index * 7) % 23);
+/** The rings of a polygon with every wall moved `by` metres into it. */
+export const tuck = (rings, by) => rings.map((ring, k) => {
+  const s = (ringArea(ring) > 0) === (k === 0) ? by : -by, n = ring.length, side = (i, step) => { for (let j = 0; j < n; j++) { const a = ring[(i + step * j + n * 2) % n], b = ring[(i + step * j + n * 2 + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); if (l > 1e-4) return [-dz / l, dx / l]; } return [0, 0]; };
+  return ring.map(([x, z], i) => { const a = side((i + n - 1) % n, -1), b = side(i, 1), c = s / Math.max(0.25, 1 + a[0] * b[0] + a[1] * b[1]); return [x + (a[0] + b[0]) * c, z + (a[1] + b[1]) * c]; });
+});
 export const polygonArea = rings => Math.abs(ringArea(rings[0])) - rings.slice(1).reduce((s, r) => s + Math.abs(ringArea(r)), 0);
 
 export function centroid(ring) {

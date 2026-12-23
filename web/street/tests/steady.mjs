@@ -6,10 +6,15 @@ import { planeShadow } from '../src/style/shadow-plane.js';
 import { depthGLSL, OVER } from '../src/style/depth.js';
 import { setReach, fadeEnd, farFade } from '../src/style/far-fade.js';
 import { aroundPlan, townAround } from '../src/style/around.js';
+import { tuck, ownHair, polygonArea } from '../src/geo.js';
 
 // boxes made one after another never share a plane
 { const planes = []; for (let i = 0; i < 20; i++) { const b = new Batch(); b.box('c|#fff', 0, 0, 0, 1, 0, 1, 1, 1); const a = b.parts.get('c|#fff').pos.done(); planes.push(Math.max(...a)); }
   const s = [...planes].sort((p, q) => p - q); for (let i = 1; i < s.length; i++) assert.ok(s[i] - s[i - 1] > 2e-5, 'two boxes in one plane'); assert.ok(s.at(-1) < 1.001 && s[0] > 1); }
+// buildings drawn over one another, or to the same line, neither: every wall moves into its own building, round a court as well, whichever way the ring runs
+{ const box = (a, b) => [[a, a], [b, a], [b, b], [a, b]]; for (const turn of [r => r, r => [...r].reverse(), r => [...r, r[0]]]) { const was = [turn(box(0, 20)), turn(box(5, 15)).reverse()], now = tuck(was, 0.01);
+    assert.ok(Math.abs(polygonArea(was) - polygonArea(now) - 0.01 * 120) < 0.01); for (const [k, lo, hi] of [[0, 0.01, 19.99], [1, 4.99, 15.01]]) for (const [x, z] of now[k]) for (const v of [x, z]) assert.ok(Math.min(Math.abs(v - lo), Math.abs(v - hi)) < 1e-9); }
+  const h = Array.from({ length: 23 }, (_, i) => ownHair(i)).sort((a, b) => a - b); for (let i = 1; i < 23; i++) assert.ok(h[i] - h[i - 1] > 8e-4); assert.ok(h[0] > 0 && h[22] < 0.022); }
 // what lies on a wall is brought forward by steps of depth, never by its slope
 assert.equal(OVER.polygonOffsetFactor, 0); assert.ok(OVER.polygonOffsetUnits < 0);
 for (const reversedDepthBuffer of [true, false]) { const s = depthGLSL({ capabilities: { reversedDepthBuffer } }); for (const f of ['isSky', 'clipDepth', 'metresAway']) assert.ok(s.includes(f + '(')); }

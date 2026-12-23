@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { windowWalls } from './district.js';
-import { ringArea, orientedBox, pointInPolygon } from '../geo.js';
+import { ringArea, orientedBox, pointInPolygon, tuck, ownHair } from '../geo.js';
 // The town round about, from the map (web/src/street/around.ts): each building's own outline at its own height, drawn plainly, one mesh for every 220 m of town.
 const CELL = 220;
 /** What is to be drawn, with a test for where the map was read; null when nothing came. */
@@ -41,10 +41,11 @@ export function* townAround(plan, o) {
   const material = windowWalls(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), o.night, '\n      block=aBlock; metric=aMetric;\n'), patch = material.onBeforeCompile;
   material.onBeforeCompile = s => { patch(s); s.vertexShader = 'attribute vec4 aBlock; attribute vec2 aMetric;\n' + s.vertexShader; };
   for (const b of plan.list) {
-    const [h0, foot, floors0, roof, wall, top, seed] = b, ring = []; for (let i = 7; i < b.length; i += 2) ring.push([b[i], b[i + 1]]);
+    const [h0, foot, floors0, roof, wall, top, seed] = b, own = ownHair(n), raw = []; for (let i = 7; i < b.length; i += 2) raw.push([b[i], b[i + 1]]);
+    const ring = tuck([raw], own)[0];
     let cx = 0, cz = 0, low = Infinity; for (const p of ring) { cx += p[0] / ring.length; cz += p[1] / ring.length; low = Math.min(low, o.groundAt(p[0], p[1])); }
     const area = Math.abs(ringArea(ring)), d = Math.max(0, Math.max(Math.abs(cx), Math.abs(cz)) - o.half), r = k => ((seed * (k * 2 + 1) * 40503) >>> 5 & 1023) / 1023;
-    const h = h0 || 3.2 * (floors0 || (area < 45 ? 1 : 1 + Math.floor(r(1) * 1.5 + o.storeys(cx, cz) * 3 + Math.min(2, area / 420)))) + 0.5, y = o.groundAt(cx, cz), y1 = y + h, floors = Math.max(1, floors0 || Math.round(h / (h > 40 ? 3.7 : 3.2)));
+    const h = h0 || 3.2 * (floors0 || (area < 45 ? 1 : 1 + Math.floor(r(1) * 1.5 + o.storeys(cx, cz) * 3 + Math.min(2, area / 420)))) + 0.5, y = o.groundAt(cx, cz), y1 = y + h - own, floors = Math.max(1, floors0 || Math.round(h / (h > 40 ? 3.7 : 3.2)));
     const id = Math.floor(cx / CELL) + ',' + Math.floor(cz / CELL); let m = cells.get(id); if (!m) cells.set(id, m = Object.assign(new Mesher(), { near: Infinity })); m.near = Math.min(m.near, d);
     const pale = ease(Math.min(1, d / 640)) * 0.42, tone = o.walls.length ? o.walls[Math.floor(r(2) * o.walls.length) % o.walls.length] : '#cfc7b4';
     c.set(wall >= 0 ? wall : h > 32 ? TALL[Math.floor(r(2) * 6) % 6] : tone).offsetHSL(0, 0, (r(3) - 0.5) * 0.07).lerp(o.haze, pale); rc.set(top >= 0 ? top : o.roofs[Math.floor(r(4) * o.roofs.length) % o.roofs.length]).lerp(o.haze, pale);

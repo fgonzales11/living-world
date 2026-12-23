@@ -32,7 +32,7 @@ import './landmarks/parliament.js';
 import './landmarks/bridge.js';
 import { JAPAN } from './landmarks/japan.js';
 registerLandmarks(JAPAN);
-import { ringArea, centroid, orientedBox, pointInRing, pointInPolygon, distToSegment, rng, hash2 } from './geo.js';
+import { ringArea, centroid, orientedBox, pointInRing, pointInPolygon, distToSegment, rng, hash2, tuck, ownHair } from './geo.js';
 import { Batch, FineBatch, CellQuads, addRoomDepth, cityBlockSteps } from './mesh.js';
 import { FACES } from './trades.js';
 import { mappedTrade, trades, oldTrades, officeTrades, words as localWords } from './dress.js';
@@ -368,19 +368,19 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
       for (let x = x0 + 3; x < x1; x += 13) for (let z = z0 + 3; z < z1; z += 13) { if (!inRing(x, z, ring) || railPts.some(p => Math.abs(p[0] - x) < 3.6 && Math.abs(p[1] - z) < 3.6 && Math.hypot(p[0] - x, p[1] - z) < 3.6)) continue;
         const y = surface.heightAt(x, z), up = tall ? deck : top - 0.55; batch.box('c|#a9acae', x, (y + up) / 2, z, 1, 0, 0.32, (up - y) / 2, 0.32); surface.solids.as('pillar').circle(x, z, 0.45, up - y, y); } } }
-  const raise = (b, index) => {
+  const raise = (b, index) => { const own = ownHair(index), rings = tuck(b.rings, own);
     const hall=surface.courtBuildings?.get(b)?.hall;
     const style = b.style || {};
     if (style.hide || inTower.has(index)) return;
     if (arcades.has(index)) { drawArcade(b, arcades.get(index)); return; }
     const kind = style.kind || b.kind, spec = preset.kinds[kind] || preset.kinds.house, random = rng(b.seed + 1);
-    const outer = b.rings[0], [cx, cz] = centroid(outer), box = orientedBox(outer);
+    const outer = rings[0], [cx, cz] = centroid(outer), box = orientedBox(outer);
     const baseWall = style.wall || pick(spec.walls, random), roofColor = style.roof || b.roofSample || pick(spec.roofs, random);
     const hs = outer.map(([x, z]) => surface.heightAt(x, z)).sort((p, q) => p - q);
     const low = hs[0], podium = spec.podium || 0;
     const base = hs[Math.floor(hs.length / 2)] + podium;
     const planes = !style.height && !style.roofShape && b.roofPlanes?.length ? b.roofPlanes : null;
-    const ridge = Math.max(2.2,style.height || b.height);
+    const ridge = Math.max(2.2,style.height || b.height)-own;
     const rise = planes ? -planes.reduce((y,face)=>face.reduce((m,p)=>Math.min(m,p[1]),y),0)+.085 : 0;
     const H = Math.max(2.2,ridge-rise), levels = Math.max(1, b.levels || 1);
     const g = Math.min(spec.ground || spec.floor, H), top = base + H;
@@ -415,7 +415,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
 
     // Roof shape. Gable and hip roofs go only on buildings that are close to a rectangle
     let shape = style.roofShape || pick(spec.roof, random);
-    const rectish = b.rings.length === 1 && box.area > 0 && Math.abs(ringArea(outer)) / box.area > 0.74 && box.short >= 3;
+    const rectish = rings.length === 1 && box.area > 0 && Math.abs(ringArea(outer)) / box.area > 0.74 && box.short >= 3;
     if (shape !== 'flat' && !rectish) shape = spec.parapet != null || H > 9 ? 'flat' : 'inset';
     if(planes)shape='surveyed';
     const parapet = shape === 'flat' ? (spec.parapet ?? 0.4) : 0;
@@ -438,11 +438,11 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
     const garage=surface.sites?.garages.has(b)&&!shopFront;
     if(garage)stats.garages++;
     let front = null, outerEdges = null, builtCourt = false, hasMeter = false;
-    b.rings.forEach((ring, ringIndex) => {
+    rings.forEach((ring, ringIndex) => {
       // check this ring's outward direction once
       const [x0, z0] = ring[0], [x1, z1] = ring[1], l0 = Math.hypot(x1 - x0, z1 - z0) || 1;
       const probe = [(x0 + x1) / 2 + (z1 - z0) / l0 * 0.05, (z0 + z1) / 2 - (x1 - x0) / l0 * 0.05];
-      const flip = pointInPolygon(probe[0], probe[1], b.rings) ? -1 : 1;
+      const flip = pointInPolygon(probe[0], probe[1], rings) ? -1 : 1;
       const edges = ring.map((p, i) => {
         const q = ring[(i + 1) % ring.length], len = Math.hypot(q[0] - p[0], q[1] - p[1]);
         return { a: p, b: q, len, dx: (q[0] - p[0]) / (len || 1), dz: (q[1] - p[1]) / (len || 1), nx: (q[1] - p[1]) / (len || 1) * flip, nz: -(q[0] - p[0]) / (len || 1) * flip };
@@ -475,7 +475,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
         // always use the original builder. Only a subset of houses is contemporary.
         if (!planes && detail && front && facade === 'house' && levels === 2 && H >= 5.7 && H <= 7.4 &&
             !b.minHeight && !Object.keys(style).length && b.seed % 3 === 1 && edges.length === 4 &&
-            b.rings.length === 1 && hs.at(-1)-low < .32 && front.len >= 7.4 && front.len <= 13 &&
+            rings.length === 1 && hs.at(-1)-low < .32 && front.len >= 7.4 && front.len <= 13 &&
             edges.every((a,i)=>Math.abs(a.dx*edges[(i+1)%4].dx+a.dz*edges[(i+1)%4].dz)<.002)) {
           const depth=Math.abs(ringArea(outer))/front.len;
           const {nx,nz,dx,dz,len}=front, mx=(front.a[0]+front.b[0])/2,mz=(front.a[1]+front.b[1])/2;
@@ -529,7 +529,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
         // Not every wall is a grid of windows. The front has them; a wall that faces the building next door has none; other side and back walls
         // have a window here and there, or a column of small ones (a stair or the lavatories). Which it is depends on the wall, so no two buildings repeat.
         { const styled = ['shop', 'office', 'apartment', 'public', 'house', 'townhouse'].includes(facade), hw = hash2(Math.round(e.a[0] * 10) + b.seed % 97, Math.round(e.a[1] * 10)), mid = [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2];
-          const crowded = [1.2, 2.4, 3.6].some(d => { const x = mid[0] + e.nx * d, z = mid[1] + e.nz * d; return surface.classAt(x, z) === C.BUILDING && !pointInPolygon(x, z, b.rings); });
+          const crowded = [1.2, 2.4, 3.6].some(d => { const x = mid[0] + e.nx * d, z = mid[1] + e.nz * d; return surface.classAt(x, z) === C.BUILDING && !pointInPolygon(x, z, rings); });
           const homely = facade === 'house' || facade === 'townhouse', isFrontWall = e === front && ringIndex === 0;
           // (a long wall of a large building that looks out on open ground — a street, a square, the tracks — is a front in all but name: an office block or
           //  a station building does not turn a blank side forty metres long to the town)
@@ -566,12 +566,12 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
         // Two kinds of front are really cut into the wall, not drawn on it: a shop that stands open to the street (a room is built behind the opening),
         // and the front door of a house (the leaf stands back in a reveal).
         if (e === front && ringIndex === 0) { const fmx = (e.a[0] + e.b[0]) / 2, fmz = (e.a[1] + e.b[1]) / 2, fclear = surface.classAt(fmx + e.nx * 0.9, fmz + e.nz * 0.9) !== C.BUILDING;
-          if (shopFront && tradeRow && tradeRow.cell != null && fclear && e.len > 3.6 && g > 2.4) { const d = [3.2, 2.7, 2.2, 1.8, 1.4].find(dd => [0.3, e.len / 2, e.len - 0.3].every(t => pointInPolygon(e.a[0] + e.dx * t - e.nx * (dd + 0.35), e.a[1] + e.dz * t - e.nz * (dd + 0.35), b.rings))); if (d) e.open = { d, a0: 0.14, a1: e.len - 0.14, yo: base + g - 0.46, glazed: !openFront }; }   // (glazed: the same room, seen through plate glass)
+          if (shopFront && tradeRow && tradeRow.cell != null && fclear && e.len > 3.6 && g > 2.4) { const d = [3.2, 2.7, 2.2, 1.8, 1.4].find(dd => [0.3, e.len / 2, e.len - 0.3].every(t => pointInPolygon(e.a[0] + e.dx * t - e.nx * (dd + 0.35), e.a[1] + e.dz * t - e.nz * (dd + 0.35), rings))); if (d) e.open = { d, a0: 0.14, a1: e.len - 0.14, yo: base + g - 0.46, glazed: !openFront }; }   // (glazed: the same room, seen through plate glass)
           if (detail && shopFront && e.open && e.styled && !podium) {
             const depth=entryDepth(e,tradeRow,b.seed,g);
             if(depth && hs[hs.length-1]-low < .45) e.entryDepth=depth;
           }
-          if (!shopFront && facade === 'office' && fclear && e.len > 5 && g > 2.6) { const d = [3.4, 2.8, 2.2].find(dd => [0.5, e.len / 2, e.len - 0.5].every(t => pointInPolygon(e.a[0] + e.dx * t - e.nx * (dd + 0.35), e.a[1] + e.dz * t - e.nz * (dd + 0.35), b.rings))); if (d) e.open = { d, a0: 0.35, a1: e.len - 0.35, yo: base + g - 0.5, glazed: true, office: true }; }   // (an office block's lobby is built the same way)
+          if (!shopFront && facade === 'office' && fclear && e.len > 5 && g > 2.6) { const d = [3.4, 2.8, 2.2].find(dd => [0.5, e.len / 2, e.len - 0.5].every(t => pointInPolygon(e.a[0] + e.dx * t - e.nx * (dd + 0.35), e.a[1] + e.dz * t - e.nz * (dd + 0.35), rings))); if (d) e.open = { d, a0: 0.35, a1: e.len - 0.35, yo: base + g - 0.5, glazed: true, office: true }; }   // (an office block's lobby is built the same way)
           if (facade === 'house' && fclear) { const dw0 = Math.min(bay, e.len); e.recess = { hw: dw0 * 0.2, dh: g * 0.83, d: 0.15 }; } }
         band(podium ? 'c|#b1aca0' : plain, 0, e.len, low - 0.5, base, 0, 1, 1);                                      // plinth
         // Where a wall meets the ground it is never clean: rain splashes earth up it and damp darkens the foot. Every wall gets that band of grime
@@ -893,7 +893,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
       drawRoofPlanes(batch,planes,base+ridge,top,roofKey,'c|'+wall);
       stats.lod2=(stats.lod2||0)+1;
     } else if (shape === 'flat') {
-      const holes = b.rings.slice(1);
+      const holes = rings.slice(1);
       const tris = THREE.ShapeUtils.triangulateShape(outer.map(p => new THREE.Vector2(p[0], p[1])), holes.map(h => h.map(p => new THREE.Vector2(p[0], p[1]))));
       const all = outer.concat(...holes);
       for (const [i, j, k] of tris) batch.tri(roofKey, [all[i][0], top, all[i][1]], [all[j][0], top, all[j][1]], [all[k][0], top, all[k][1]], [all[i][0] / 4, all[i][1] / 4], [all[j][0] / 4, all[j][1] / 4], [all[k][0] / 4, all[k][1] / 4]);
@@ -922,8 +922,8 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
         for (const [i, j, k2] of THREE.ShapeUtils.triangulateShape(inner.map(p => new THREE.Vector2(p[0], p[1])), [])) batch.tri(roofKey, [inner[i][0], ty, inner[i][1]], [inner[j][0], ty, inner[j][1]], [inner[k2][0], ty, inner[k2][1]]);
       }
       // rooftop equipment
-      const inside = (x, z, r) => [[r, r], [-r, r], [r, -r], [-r, -r]].every(([dx, dz]) => pointInPolygon(x + dx, z + dz, b.rings));
-      const clearance=(x,z,r)=>pointInPolygon(x,z,b.rings) && b.rings.every(loop=>loop.every((a,i)=>{
+      const inside = (x, z, r) => [[r, r], [-r, r], [r, -r], [-r, -r]].every(([dx, dz]) => pointInPolygon(x + dx, z + dz, rings));
+      const clearance=(x,z,r)=>pointInPolygon(x,z,rings) && rings.every(loop=>loop.every((a,i)=>{
         const end=loop[(i+1)%loop.length];
         return distToSegment(x,z,a[0],a[1],end[0],end[1])>=r;
       }));
@@ -1941,7 +1941,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
       // its lamp), something stands on it (the water tank on its frame, the aerial on its mast, on a house the poles for the washing), and the water that
       // falls on it leaves by spouts through the parapet, each with its stain down the wall.
       if (shape === 'flat' && levels >= 2 && levels < 7 && facade !== 'tower' && facade !== 'shed' && box.short > 4.2 && !mirror) {
-        const kr = b.seed >>> 3, at = (u, v) => [box.cx + box.ux * u - box.uz * v, box.cz + box.uz * u + box.ux * v], onRoof = (u, v, r = 0.3) => [[r, r], [-r, r], [r, -r], [-r, -r]].every(([a, c]) => pointInPolygon(...at(u + a, v + c), b.rings));
+        const kr = b.seed >>> 3, at = (u, v) => [box.cx + box.ux * u - box.uz * v, box.cz + box.uz * u + box.ux * v], onRoof = (u, v, r = 0.3) => [[r, r], [-r, r], [r, -r], [-r, -r]].every(([a, c]) => pointInPolygon(...at(u + a, v + c), rings));
         const hl = box.long / 2, hs = box.short / 2, su = kr & 4 ? 1 : -1, sv = kr & 8 ? 1 : -1, steel = 'c|#8d9296';
         let headAt = null;
         if (levels >= 3 && kr % 2 === 0 && onRoof(su * (hl - 1.5), sv * (hs - 1.4), 1.3)) { const u = su * (hl - 1.5), v = sv * (hs - 1.4), q = at(u, v), hk = `c|${shade(wall, -0.05)}`; headAt = [u, v];     // the head of the stair
@@ -1969,7 +1969,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
       // --- Tall buildings, part by part --------------------------------------------------------------
       if (shape === 'flat' && rectish && levels >= 7 && facade !== 'shop') {
         const at = (u, v) => [box.cx + box.ux * u - box.uz * v, box.cz + box.uz * u + box.ux * v], hl = box.long / 2, hs = box.short / 2, ry = top + parapet;
-        const onRoof = (u, v) => pointInPolygon(...at(u, v), b.rings), along = (keyName, u, v, y, hx, hy, hz, lengthwise = true) => { const q = at(u, v); fine.box(keyName, q[0], y, q[1], lengthwise ? box.ux : -box.uz, lengthwise ? box.uz : box.ux, hx, hy, hz, { bottom: true }); };
+        const onRoof = (u, v) => pointInPolygon(...at(u, v), rings), along = (keyName, u, v, y, hx, hy, hz, lengthwise = true) => { const q = at(u, v); fine.box(keyName, q[0], y, q[1], lengthwise ? box.ux : -box.uz, lengthwise ? box.uz : box.ux, hx, hy, hz, { bottom: true }); };
         // the coping on the parapet, and a crown band under it
         for (const w of outerEdges) { const put = onEdge(w); put(`c|${shade(wall, -0.32)}`, w.len / 2, 0.02, ry + 0.05, w.len / 2 + 0.06, 0.05, 0.16); put(`c|${shade(wall, -0.2)}`, w.len / 2, 0.06, top - 0.5, w.len / 2 + 0.06, 0.07, 0.07); put(`c|${shade(wall, 0.1)}`, w.len / 2, 0.05, top - 0.75, w.len / 2 + 0.05, 0.03, 0.05); }
         // red aircraft warning lights on the corners, each on its little post, and a lightning rod
@@ -2020,7 +2020,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
         const fl = spec.floor || 3, nf = levels >= 8 && look % 2 ? 2 : 1, ch = nf * fl, L = box.long * (0.5 + (look % 3) * 0.12), S2 = box.short * (0.58 + (look % 2) * 0.16);
         const ou = (box.long - L) / 2 * (look % 2 ? 0.75 : -0.75), ov = (box.short - S2) / 2 * (look < 4 ? 0.6 : -0.6), y0 = top + 0.02, y1 = top + ch;
         const C4 = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, c]) => { const u = ou + a * L / 2, v = ov + c * S2 / 2; return [box.cx + box.ux * u - box.uz * v, box.cz + box.uz * u + box.ux * v]; });
-        if (C4.every(([x, z]) => pointInPolygon(x, z, b.rings))) {
+        if (C4.every(([x, z]) => pointInPolygon(x, z, rings))) {
           for (let i = 0; i < 4; i++) { const A = C4[i], B = C4[(i + 1) % 4], len = Math.hypot(B[0] - A[0], B[1] - A[1]);
             batch.quad(key('upper'), [A[0], y1, A[1]], [B[0], y1, B[1]], [B[0], y0, B[1]], [A[0], y0, A[1]], [0, 0, Math.max(1, Math.round(len / bay)), nf], [0.95 * aged, 0.95 * aged, 0.84 * aged, 0.84 * aged]);
             fine.box(`c|${shade(wall, -0.25)}`, (A[0] + B[0]) / 2, y1 + 0.12, (A[1] + B[1]) / 2, (B[0] - A[0]) / len, (B[1] - A[1]) / len, len / 2 + 0.12, 0.14, 0.12); }
