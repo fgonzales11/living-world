@@ -111,11 +111,12 @@ export function createPeople({ lite = false } = {}) {
     id ??= cast.slice(0, want()).find(p => !failed.has(p.id) && !loaded.some(b => b.info.id === p.id))?.id; if (!id) return;
     loading = true; loadBody(lib, id, lite).then(b => { loaded.push(b); }, () => { failed.add(id); peopleStats.failed++; }).finally(() => { loading = false; });
   }
+  function retire(s) { group.remove(s.rig.root); if (!spare.has(s.rig.body)) spare.set(s.rig.body, []); spare.get(s.rig.body).push(s.rig); }
   function enlist(o) {
     if (!loaded.length) return null; const w = wish(o), body = loaded.find(b => b.info.id === w) || loaded[Math.floor(frac(o.look * 91.7) * loaded.length)], rig = spare.get(body)?.pop() || makeRig(body, { shadow: !lite, first: lite ? 1 : 0 });
     const sex = body.info.sex, walks = ['stroll', 'walk', 'brisk'].map(k => lib.clips[`${sex}_${k}`]), walk = walks.reduce((best, c) => Math.abs(c.speed * body.tall - o.pace) < Math.abs(best.speed * body.tall - o.pace) ? c : best);
     rig.tint.setHSL(frac(o.look * 29.3), 0.08 + 0.3 * frac(o.look * 53.1), 0.74 + 0.24 * frac(o.look * 71.9)); rig.root.scale.setScalar(1 + ((o.tall ?? 1) - 0.99) * 0.45); group.add(rig.root);
-    return { rig, walk, idle: lib.clips[`${sex}_${frac(o.look * 17.7) < 0.5 ? 'idle' : 'look'}`], phase: frac(o.look * 37.9), still: frac(o.look * 11.3), move: o.v > 0.3 ? 1 : 0, seen: 0 };
+    return { rig, wish: w, bodies: loaded.length, far: 0, walk, idle: lib.clips[`${sex}_${frac(o.look * 17.7) < 0.5 ? 'idle' : 'look'}`], phase: frac(o.look * 37.9), still: frac(o.look * 11.3), move: o.v > 0.3 ? 1 : 0, seen: 0 };
   }
   return { group, get bodies() { return loaded.length; }, get states() { return states; },
     /** Whether this one is drawn here (then street-life.js leaves it out). */
@@ -125,16 +126,18 @@ export function createPeople({ lite = false } = {}) {
     update(dt, people, camera, frustum) {
       if (off) return; fetchNext(people, camera.position); serial++; const near = quality.near, eye = camera.position; let dark = 0;
       for (const o of people) {
-        let s = states.get(o.id); if (!s) { s = enlist(o); if (!s) continue; states.set(o.id, s); }
+        let s = states.get(o.id);
+        if (s && s.bodies !== loaded.length && s.rig.body.info.id !== s.wish && (!s.rig.root.visible || s.far > 25)) { s.bodies = loaded.length; if (loaded.some(b => b.info.id === s.wish)) { retire(s); s = null; } }   // whoever stood in for a body that has now come gives way, where it is not noticed
+        if (!s) { s = enlist(o); if (!s) continue; states.set(o.id, s); }
         s.seen = serial; const rig = s.rig, size = rig.root.scale.x; rig.root.position.set(o.x, o.y, o.z); rig.root.rotation.y = o.heading;
         s.move += (smooth(0.05, 0.45, o.v) - s.move) * (1 - Math.exp(-dt * 7)); s.phase = frac(s.phase + dt * o.v / (reach(s.walk, rig) * size)); s.still = frac(s.still + dt / s.idle.seconds);
-        ball.center.set(o.x, o.y + 1, o.z); const d = eye.distanceTo(ball.center), seen = frustum.intersectsSphere(ball); rig.root.visible = seen || d < 30;          // (near by, its shadow may still fall into the picture)
+        ball.center.set(o.x, o.y + 1, o.z); const d = s.far = eye.distanceTo(ball.center), seen = frustum.intersectsSphere(ball); rig.root.visible = seen || d < 30;          // (near by, its shadow may still fall into the picture)
         if (!rig.root.visible) continue; if (d < 70 && dark < 64) shades.setMatrixAt(dark++, spot.compose(va.set(o.x, o.y + 0.03, o.z), turn.setFromAxisAngle(UP, o.heading), wide.set(0.62 * size, 1, (0.62 + 0.3 * s.move) * size)));
         rig.show(d < near ? 0 : d < near * 2.2 ? 1 : 2);
         sample(s.walk, s.phase, A); if (s.move < 0.995) blend(A, sample(s.idle, s.still, B), 1 - s.move); pose(rig, A);
       }
       shades.count = dark; shades.instanceMatrix.needsUpdate = true;
-      for (const [id, s] of states) if (s.seen !== serial) { states.delete(id); group.remove(s.rig.root); if (!spare.has(s.rig.body)) spare.set(s.rig.body, []); spare.get(s.rig.body).push(s.rig); }
+      for (const [id, s] of states) if (s.seen !== serial) { states.delete(id); retire(s); }
     } };
 }
 
