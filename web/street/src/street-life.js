@@ -63,7 +63,7 @@ export function createStreetLife({ lite = false, code = false, warm = null } = {
   const turn = (into, parent, x, y, z, rx, rz = 0) => into.multiplyMatrices(parent, joint.compose(p.set(x, y, z), q.setFromEuler(e.set(rx, 0, rz)), one)), eye = { x: 0, z: 0, sees(x, z, y) { ball.center.set(x, (y ?? 0) + 1, z); return frustum.intersectsSphere(ball); } };
 
   // as people (people.js) once their bodies are there; the simple figures until then, and in the 'code' style
-  const folk = code ? null : createPeople({ lite }), figures = limits.people; if (folk) group.add(folk.group);
+  const folk = code ? null : createPeople({ lite, warm }), figures = limits.people; if (folk) group.add(folk.group);
   function drawPeople(dt) {
     let n = 0; for (const o of sim.people) { if (folk?.has(o)) continue;
       const look = o.look, tone = k => frac(look * k), swing = Math.min(1, o.v / 1.2) * 0.5; o.phase = (o.phase ?? look * 6) + dt * o.v / (0.67 * o.tall);
@@ -95,7 +95,7 @@ export function createStreetLife({ lite = false, code = false, warm = null } = {
   }
   return { group, sim, folk, fleet, get kerb() { return kerb; },
     /** What the simulation needs to know of a town. */
-    describe(world) { const s = world.surface; return { graph: world.roadGraph(), roads: world.scene.roads, side: world.scene.region?.side === 'right' ? 'right' : 'left', half: s.half, ground: (x, z, y) => s.groundAt(x, z, y), level: s.levelOn, walkable: (x, z, y) => s.canWalk(x, z, y ?? null, 'free') && !s.railAt(x, z) && [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]].every(([a, b]) => s.classAt(x + a, z + b) !== C.BUILDING), rail: s.railAt, signals: () => world.signals(), crossings: () => world.levelCrossings(), movers: s.solids.movers }; },
+    describe(world) { const s = world.surface; return { graph: world.roadGraph(), roads: world.scene.roads, side: world.scene.region?.side === 'right' ? 'right' : 'left', half: s.half, ground: (x, z, y) => s.groundAt(x, z, y), kind: (x, z) => s.classAt(x, z), level: s.levelOn, walkable: (x, z, y) => s.canWalk(x, z, y ?? null, 'free') && !s.railAt(x, z) && [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]].every(([a, b]) => s.classAt(x + a, z + b) !== C.BUILDING), rail: s.railAt, signals: () => world.signals(), crossings: () => world.levelCrossings(), movers: s.solids.movers }; },
     /** Beforehand, for the next town: its routes (see ready in play.js). */
     prepare(world) { world.life = this.describe(world); world.lifeRoutes = plan(world.life); },
     enter(world, shift = null) { if (!world.life) this.prepare(world); sim.enter(town = world.life, shift, world.lifeRoutes); town.fresh = !shift; lightPeople(world); folk?.enter(town, sim.walks, shift, world.city);

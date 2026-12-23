@@ -14,6 +14,7 @@ assert.ok(EXPOSURE.ocean > EXPOSURE.river && EXPOSURE.river > EXPOSURE.canal && 
 const lum = c => c.r * 0.3 + c.g * 0.55 + c.b * 0.15, warm = waterPalette(25), cold = waterPalette(60), mid = waterPalette(40);
 for (const p of [warm, cold, mid]) { assert.ok(lum(p.deep) < lum(p.shallow)); assert.ok(lum(p.freshDeep) < lum(p.freshShallow)); }
 assert.ok(warm.shallow.g > cold.shallow.g && warm.shallow.g > warm.shallow.r * 2, 'a warm sea is turquoise in the shallows');
+{ const sat = c => (Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)); assert.ok(sat(mid.shallow) < 0.03 && lum(mid.shallow) < 0.05 && sat(warm.shallow) > 0.3, 'only a warm sea is bright: a bay or harbour is dark grey-green'); assert.ok(lum(mid.freshShallow) < 0.05); }
 assert.ok(mid.freshShallow.r / mid.freshShallow.b > mid.shallow.r / mid.shallow.b, 'a river is browner than the sea');
 // levels: a number at every level, phones no finer than 1
 assert.deepEqual(['low', 'medium', 'high', 'ultra'].map(l => QUALITY[l].water), [0, 1, 2, 3]); setLevel('ultra', { lite: true }); assert.equal(quality.water, 1); setLevel('ultra', { lite: false });

@@ -2,7 +2,7 @@
 // horizon with the same material); this file dresses its material. Everything that moves takes its phase from the common origin (scene.origin)
 // and the shared clock, so the sea stays put when the walker moves into the next square. How much is drawn follows quality.water (0..3), live.
 import * as THREE from 'three';
-import { Grid, fillPolygon, distanceField } from '../geo.js';
+import { Grid, fillPolygon } from '../geo.js';
 import { lifeTime } from '../life.js';
 import { quality } from './quality.js';
 
@@ -20,8 +20,10 @@ export function waveHeight(x, z, t, waves = 4) {
 /** Water's own colours by place and kind: [deep, shallow] for salt and for fresh water. Warm seas are turquoise over sand, cold ones grey-green; rivers carry silt. */
 export function waterPalette(lat = 40, sea = '#4f8dab', fresh = '#4a9aa6') {
   const c = h => new THREE.Color(h), warm = Math.min(1, Math.max(0, (36 - Math.abs(lat)) / 12)), cold = Math.min(1, Math.max(0, (Math.abs(lat) - 46) / 12));
-  const deep = c('#0c2a36').lerp(c('#064a66'), warm).lerp(c('#14282d'), cold).lerp(c(sea).multiplyScalar(0.3), 0.2), shallow = c('#35685f').lerp(c('#3fc0b0'), warm).lerp(c('#40594f'), cold).lerp(c(sea).multiplyScalar(0.7), 0.2);
-  return { deep, shallow, freshDeep: c('#1f2d24').lerp(c(fresh).multiplyScalar(0.3), 0.3), freshShallow: c('#56634a').lerp(c(fresh).multiplyScalar(0.75), 0.3) };
+  // (dark: these are lit by sun and sky like any surface, and the sky's reflection lies on top. Only a warm sea over sand is turquoise; a bay, a harbour,
+  // a northern river or a park lake is grey-green to brown-green, the same near the quay as far out.)
+  const deep = c('#172f2b').lerp(c('#064a66'), warm).lerp(c('#162823'), cold).lerp(c(sea).multiplyScalar(0.25), 0.08), shallow = c('#2b3d31').lerp(c('#3fc0b0'), warm).lerp(c('#2a372b'), cold).lerp(c(sea).multiplyScalar(0.4), 0.08);
+  return { deep, shallow, freshDeep: c('#1a2a1c').lerp(c(fresh).multiplyScalar(0.25), 0.08), freshShallow: c('#343b25').lerp(c(fresh).multiplyScalar(0.4), 0.08), warm };
 }
 
 const VERT_HEAD = `
@@ -30,7 +32,8 @@ attribute vec2 aFlow; attribute float aDepth;
 varying vec4 vReflCoord; varying vec2 vFlow, vWetUv, vP0; varying float vDepth; varying vec3 vWP;
 `;
 const VERT_BODY = `#include <begin_vertex>
-  vec4 wp0 = modelMatrix * vec4(position, 1.0); vP0 = wp0.xz + uOrigin; vFlow = aFlow; vDepth = aDepth;
+  { float far = max(abs(position.x), abs(position.z)) / uWetSize; if (far > 3.5) transformed.xz *= 5200.0 / (far * uWetSize); }   // the far sea's last ring is drawn out to the horizon: from a height its end showed as a pale band under the sky
+  vec4 wp0 = modelMatrix * vec4(transformed, 1.0); vP0 = wp0.xz + uOrigin; vFlow = aFlow; vDepth = aDepth;
   vReflCoord = uReflMatrix * wp0;
   if (uWaveAmp > 0.0) {
     vec2 suv = wp0.xz / uWetSize + 0.5; vec4 sh = texture2D(uShore, suv);
@@ -41,7 +44,7 @@ const VERT_BODY = `#include <begin_vertex>
   }
   vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWetUv = vWP.xz;`;
 const FRAG_HEAD = `
-uniform sampler2D uRefl, uWetMask, uShore, uRipple; uniform float uReflStrength, uLifeTime, uWetSize, uWQ, uWaveAmp, uRain, uOpenSea, uSunUp, uClear; uniform vec2 uOrigin; uniform vec4 uWaves[6];
+uniform sampler2D uRefl, uWetMask, uShore, uRipple, uFar; uniform vec3 uFarB; uniform float uReflStrength, uLifeTime, uWetSize, uWQ, uWaveAmp, uRain, uOpenSea, uSunUp, uClear, uAlpha0; uniform vec2 uOrigin; uniform vec4 uWaves[6];
 uniform vec3 uDeep, uShallow, uFreshDeep, uFreshShallow, uFoamColor, uSkyTop, uSkyHorizon;
 varying vec4 vReflCoord; varying vec2 vFlow, vWetUv, vP0; varying float vDepth; varying vec3 vWP;
 float wHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
@@ -56,10 +59,11 @@ float wMirrorK = 0.0; vec3 wWorldN = vec3(0.0, 1.0, 0.0), wV = vec3(0.0, 1.0, 0.
 // Replaces <normal_fragment_maps>: the surface's own normal, colour, roughness and foam. (No depth is compared here: the shore is where the ground's
 // mesh comes up through the sheet, and how deep the water is comes from the surface, by vertex and by the map of distances to the bank.)
 const FRAG_BODY = `
-  float wetK = max(abs(vWetUv.x), abs(vWetUv.y)) > uWetSize * 0.5 ? 1.0 : texture2D(uWetMask, vWetUv / uWetSize + 0.5).r; if (wetK < 0.3) discard;
+  float wOut = max(abs(vWetUv.x), abs(vWetUv.y));                           // past the square the shore is the map's own outline of the water round about, not the far sea's big faces
+  float wetK = wOut > uWetSize * 0.5 ? (wOut < uFarB.y ? texture2D(uFar, vWetUv / uFarB.z + 0.5).r : 1.0) : texture2D(uWetMask, vWetUv / uWetSize + 0.5).r; if (wetK < 0.3) discard;
   vec2 suv = vWetUv / uWetSize + 0.5; vec4 sh = texture2D(uShore, suv);
   float out0 = max(abs(suv.x - 0.5), abs(suv.y - 0.5)), outK = uOpenSea * smoothstep(0.5, 0.9, out0);      // past the square: the open sea
-  float shoreD = sh.r * 63.75 + outK * 60.0, kindK = mix(sh.g, 1.0, outK), salt = mix(sh.b, 1.0, outK);
+  float shoreD = sh.r * 63.75 + outK * 60.0 + 6.0 * clamp((wOut - uWetSize * 0.5) / 10.0, 0.0, 1.0),   /* (no surf drawn out from the square's last cells) */ kindK = mix(sh.g, 1.0, outK), salt = mix(sh.b, 1.0, outK);
   float expo = kindK * smoothstep(0.5, 7.0, shoreD);
   vec3 toEye = cameraPosition - vWP; float dist = length(toEye); vec3 V = toEye / dist; wV = V;
   float fw = max(length(dFdx(vP0)), length(dFdy(vP0)));                    // metres of water under one pixel: no wave shorter than a few of these is drawn
@@ -86,14 +90,15 @@ const FRAG_BODY = `
   float od = max(vDepth, 0.0) * 0.8 + shoreD * mix(0.04, 0.16, salt) + outK * 6.0;
   float deepK = 1.0 - exp(-od * mix(1.1, uClear, salt));
   vec3 body = mix(mix(uFreshShallow, uShallow, salt), mix(uFreshDeep, uDeep, salt), deepK);
+  body = mix(body, body * vec3(1.3, 1.02, 0.62), min(1.0, flowLen * 2.0) * (1.0 - salt));                     // a river carries silt: browner
   body += mix(uFreshShallow, uShallow, salt) * (0.2 * clamp(wh / 0.16, 0.0, 1.0) * expo);                // crests are thinner: lighter and greener
-  float alpha = mix(mix(0.55 + 0.35 * min(1.0, flowLen * 2.5), 0.42, salt), 1.0,   /* (a river carries silt: its bed does not show) */ 1.0 - exp(-od * mix(1.8, uClear * 1.7, salt)));
+  float alpha = mix(mix(0.74 + 0.2 * min(1.0, flowLen * 2.5), uAlpha0, salt), 1.0,   /* (a river carries silt: its bed does not show) */ 1.0 - exp(-od * mix(1.8, uClear * 1.7, salt)));
   // foam: where the water meets wall or beach, and on breaking crests in open water
   if (uWQ > 0.5) {
     float fn = wNoise(rp * 1.9 + drift * 6.0 - vFlow * t * 0.8) * 0.65 + wNoise(rp * 5.3 - drift * 9.0) * 0.35, open = smoothstep(0.03, 0.4, kindK);
     float lap = 0.45 + 0.35 * sin(t * 0.9 + rp.x * 0.21 + rp.y * 0.17) + 0.8 * expo;
     wFoam = (1.0 - smoothstep(0.15, 0.5 + lap, shoreD + 0.7 * fn)) * smoothstep(0.25, 0.75, fn + 0.25 * open) * (0.15 + 0.85 * open);
-    if (uWQ > 1.5) wFoam = max(wFoam, 0.7 * smoothstep(0.7, 1.0, wh / 0.2 + fn * 0.5 - 0.3) * smoothstep(0.35, 0.8, wNoise(rp * 11.0 + drift * 4.0) + fn * 0.4) * smoothstep(0.6, 0.95, expo) * uWaveAmp * (1.0 - smoothstep(0.1, 0.5, fw)));
+    if (uWQ > 1.5) wFoam = max(wFoam, 0.7 * smoothstep(0.7, 1.0, wh / 0.2 + fn * 0.5 - 0.3) * smoothstep(0.35, 0.8, wNoise(rp * 11.0 + drift * 4.0) + fn * 0.4) * smoothstep(0.6, 0.95, expo) * smoothstep(1.05, 1.4, uWaveAmp) *   /* (white horses only in a wind: rain or a grey day) */ (1.0 - smoothstep(0.1, 0.5, fw)));
     wFoam = max(wFoam, smoothstep(0.72, 0.95, fn) * smoothstep(0.8, 1.0, flowLen) * (1.0 - salt) * 0.2);                                // fast water shows white streaks
     #ifdef BEACH_SURF
       float bd = texture2D(uWetMask, suv).g * 31.875;
@@ -159,34 +164,50 @@ const FRAG_MIRROR = `
 export function* dressWater(mesh, { scene, preset, surface, reflection, surf, ripple }) {
   const mood = preset.mood || {}, m = mesh.material, wet = surface.wet, wn = wet.n, half = scene.size / 2;
   // a map of the water, one texel per cell: r metres from the bank (x4), g how exposed the water is, b salt (1) or fresh (0)
-  const kinds = new Grid(wet.size, wet.cell), salt = new Grid(wet.size, wet.cell);
-  for (const w of [...scene.water].sort((a, b) => exposureOf(a.kind) - exposureOf(b.kind))) { fillPolygon(kinds, w.rings, Math.max(1, Math.round(exposureOf(w.kind) * 255))); if (exposureOf(w.kind) >= 0.8) fillPolygon(salt, w.rings, 255); }
+  const kinds = new Grid(wet.size, wet.cell * 4), salt = new Grid(wet.size, wet.cell * 4), KN = kinds.n, coarse = i => Math.min(KN - 1, (i / wn | 0) >> 2) * KN + Math.min(KN - 1, (i % wn) >> 2);   // (the kinds on a grid four times as coarse: a bay's polygon is filled in one go, and at the map's own fineness that took a frame or two)
+  for (const w of [...scene.water].sort((a, b) => exposureOf(a.kind) - exposureOf(b.kind))) { yield 'water kinds'; fillPolygon(kinds, w.rings, Math.max(1, Math.round(exposureOf(w.kind) * 255))); if (exposureOf(w.kind) >= 0.8) fillPolygon(salt, w.rings, 255); }
   yield 'water kinds';
-  const shore = distanceField(wet, v => v === 0), open = new Float32Array(wn * wn), tmp = new Float32Array(wn * wn);
+  // (each step below is cut into rows, a few thousand cells at a time: the next square is built between the frames of this one)
+  const shore = new Float32Array(wn * wn), open = new Float32Array(wn * wn), tmp = new Float32Array(wn * wn), ROWS = 16, D2 = Math.SQRT2;
   yield 'water shore';
-  for (let i = 0; i < open.length; i++) open[i] = wet.data[i] ? (kinds.data[i] || 30) / 255 * Math.min(1, Math.max(0, (shore[i] - 3) / 45)) : -1;
+  for (let r = 0; r < wn; r++) { if (r % (ROWS * 4) === 0) yield 'water shore'; for (let i = r * wn, e = i + wn; i < e; i++) shore[i] = wet.data[i] ? 1e9 : 0; }                 // metres to the bank: geo.js distanceField, in slices
+  for (let r = 0; r < wn; r++) { if (r % ROWS === 0) yield 'water shore'; for (let c = 0; c < wn; c++) { const i = r * wn + c; let v = shore[i]; if (!v) continue;
+    if (c > 0) v = Math.min(v, shore[i - 1] + 1); if (r > 0) { v = Math.min(v, shore[i - wn] + 1); if (c > 0) v = Math.min(v, shore[i - wn - 1] + D2); if (c < wn - 1) v = Math.min(v, shore[i - wn + 1] + D2); } shore[i] = v; } }
+  for (let r = wn - 1; r >= 0; r--) { if (r % ROWS === 0) yield 'water shore'; for (let c = wn - 1; c >= 0; c--) { const i = r * wn + c; let v = shore[i]; if (!v) continue;
+    if (c < wn - 1) v = Math.min(v, shore[i + 1] + 1); if (r < wn - 1) { v = Math.min(v, shore[i + wn] + 1); if (c < wn - 1) v = Math.min(v, shore[i + wn + 1] + D2); if (c > 0) v = Math.min(v, shore[i + wn - 1] + D2); } shore[i] = v * wet.cell; } }
+  for (let r = 0; r < wn; r++) { if (r % (ROWS * 2) === 0) yield 'water shore'; for (let i = r * wn, e = i + wn; i < e; i++) open[i] = wet.data[i] ? (kinds.data[coarse(i)] || 30) / 255 * Math.min(1, Math.max(0, (shore[i] - 3) / 45)) : -1; }
   // how exposed: the kind's own roughness where there is a long reach of water about, spread out so a quay on the bay gets the bay's waves and a side canal none
+  // (a running sum along rows, then along columns: the same work however wide the spread)
   const R = Math.max(2, Math.round(9 / wet.cell));
-  for (const [src, dst, stride] of [[open, tmp, 1], [tmp, open, wn]]) { yield 'water exposure';
-    for (let r = 0; r < wn; r++) for (let c = 0; c < wn; c++) { const i = r * wn + c; if (wet.data[i] === 0) { dst[i] = -1; continue; } const at = stride === 1 ? c : r; let sum = 0, count = 0;
-      for (let k = -R; k <= R; k++) { if (at + k < 0 || at + k >= wn) continue; const v = src[i + k * stride]; if (v >= 0) { sum += v; count++; } } dst[i] = count ? sum / count : 0; } }
-  const data = new Uint8Array(wn * wn * 4);
-  for (let i = 0; i < wn * wn; i++) { data[i * 4] = Math.min(255, Math.round(shore[i] * 4)); data[i * 4 + 1] = Math.round(255 * Math.max(0, open[i])); data[i * 4 + 2] = salt.data[i]; data[i * 4 + 3] = 255; }
+  for (const [src, dst, stride] of [[open, tmp, 1], [tmp, open, wn]]) for (let a = 0; a < wn; a++) { if (a % ROWS === 0) yield 'water exposure';
+    const base = stride === 1 ? a * wn : a; let sum = 0, count = 0;
+    for (let k = 0; k < Math.min(R, wn); k++) { const v = src[base + k * stride]; if (v >= 0) { sum += v; count++; } }
+    for (let t = 0; t < wn; t++) { const i = base + t * stride;
+      if (t + R < wn) { const v = src[i + R * stride]; if (v >= 0) { sum += v; count++; } }
+      if (t - R - 1 >= 0) { const v = src[i - (R + 1) * stride]; if (v >= 0) { sum -= v; count--; } }
+      dst[i] = wet.data[i] === 0 ? -1 : count ? Math.max(0, sum / count) : 0; } }
+  yield 'water map'; const data = new Uint8Array(wn * wn * 4);
+  for (let r = 0; r < wn; r++) { if (r % (ROWS * 2) === 0) yield 'water map'; for (let i = r * wn, e = i + wn; i < e; i++) { data[i * 4] = Math.min(255, Math.round(shore[i] * 4)); data[i * 4 + 1] = Math.round(255 * Math.max(0, open[i])); data[i * 4 + 2] = salt.data[coarse(i)]; data[i * 4 + 3] = 255; } }
   // (land beside water takes its neighbour's exposure and salt, so the filtered edge does not fade them out)
-  for (let pass = 0; pass < 2; pass++) { yield 'water edge'; const from = data.slice(); for (let r = 1; r < wn - 1; r++) for (let c = 1; c < wn - 1; c++) { const i = r * wn + c; if (wet.data[i] || from[i * 4 + 3] === 254) continue; let g = 0, b = 0, hit = 0; for (const k of [i - 1, i + 1, i - wn, i + wn]) if (wet.data[k] || from[k * 4 + 3] === 254) { g = Math.max(g, from[k * 4 + 1]); b = Math.max(b, from[k * 4 + 2]); hit = 1; } if (hit) { data[i * 4 + 1] = g; data[i * 4 + 2] = b; data[i * 4 + 3] = 254; } } }
+  for (let pass = 0; pass < 2; pass++) for (let r = 1; r < wn - 1; r++) { if (r % (ROWS * 2) === 1) yield 'water edge'; for (let c = 1; c < wn - 1; c++) { const i = r * wn + c; if (wet.data[i] || data[i * 4 + 3] !== 255) continue; let g = 0, b = 0, hit = 0; for (const k of [i - 1, i + 1, i - wn, i + wn]) if (wet.data[k] || (pass && data[k * 4 + 3] === 254)) { g = Math.max(g, data[k * 4 + 1]); b = Math.max(b, data[k * 4 + 2]); hit = 1; } if (hit) { data[i * 4 + 1] = g; data[i * 4 + 2] = b; data[i * 4 + 3] = 254 - pass; } } }
   const shoreMap = new THREE.DataTexture(data, wn, wn, THREE.RGBAFormat); shoreMap.magFilter = shoreMap.minFilter = THREE.LinearFilter; shoreMap.needsUpdate = true;
   // how deep, at each corner of the sheet: the water's level less the bed's, from the surface
   yield 'water depth'; const pos = mesh.geometry.attributes.position, depth = new Float32Array(pos.count);
-  for (let i = 0; i < pos.count; i++) { if (i % 20000 === 19999) yield 'water depth'; depth[i] = Math.max(0, pos.getY(i) - surface.heightAt(Math.max(-half, Math.min(half, pos.getX(i))), Math.max(-half, Math.min(half, pos.getZ(i))))); }
+  for (let i = 0; i < pos.count; i++) { if (i % 2500 === 2499) yield 'water depth'; depth[i] = Math.max(0, pos.getY(i) - surface.heightAt(Math.max(-half, Math.min(half, pos.getX(i))), Math.max(-half, Math.min(half, pos.getZ(i))))); }
   mesh.geometry.setAttribute('aDepth', new THREE.BufferAttribute(depth, 1));
+  // the water round about, past the square (raw.outside: one cell to 10 m), as a picture the far sea and the land beyond are both cut by
+  const O = scene.outside?.rows?.length === scene.outside?.n ** 2 ? scene.outside : null, far = new Uint8Array(O ? O.n * O.n : 1);
+  if (O) for (let r = 0; r < O.n; r++) { if (r % 64 === 0) yield 'water beyond'; for (let i = r * O.n, e = i + O.n; i < e; i++) far[i] = O.rows.charCodeAt(i) === 49 ? 255 : 0; }
+  const farMap = new THREE.DataTexture(far, O ? O.n : 1, O ? O.n : 1, THREE.RedFormat); farMap.magFilter = farMap.minFilter = THREE.LinearFilter; farMap.needsUpdate = true;
   // colours, by place, hour, weather and season
   const ocean = scene.water.some(w => exposureOf(w.kind) >= 0.8), pal = waterPalette(scene.center?.[0] ?? 40, preset.water.seaColor, preset.water.color), c = preset.conditions || {};
   const grey = (mood.precipitation === 'snow' ? 0.45 : mood.precipitation ? 0.35 : c.weather === 'cloudy' ? 0.3 : 0) + (c.season === 'winter' ? 0.15 : 0), dim = mood.night ? 0.3 : 1;
+  const warm = pal.warm; delete pal.warm;
   for (const col of Object.values(pal)) { const l = col.r * 0.3 + col.g * 0.55 + col.b * 0.15; col.lerp(new THREE.Color(l, l * 1.02, l * 1.05), grey).multiplyScalar(dim); }
   const wind = mood.precipitation === 'rain' ? 1.45 : c.weather === 'cloudy' ? 1.2 : 1;
-  const u = Object.assign(reflection, { uShore: { value: shoreMap }, uRipple: { value: ripple }, uLifeTime: lifeTime, uOrigin: { value: new THREE.Vector2(...(scene.origin || [0, 0])) },
+  const u = Object.assign(reflection, { uShore: { value: shoreMap }, uFar: { value: farMap }, uFarB: { value: new THREE.Vector3(half, O ? half + O.reach - O.cell : 0, O ? O.n * O.cell : 1) }, uRipple: { value: ripple }, uLifeTime: lifeTime, uOrigin: { value: new THREE.Vector2(...(scene.origin || [0, 0])) },
     uWaves: { value: WAVES.map(([a, L, A]) => new THREE.Vector4(Math.cos(WIND + a), Math.sin(WIND + a), 2 * Math.PI / L, A)) }, uWQ: { value: 0 }, uWaveAmp: { value: 0 }, uRain: { value: mood.precipitation === 'rain' ? 1 : 0 },
-    uOpenSea: { value: ocean ? 1 : 0 }, uClear: { value: 0.75 - 0.4 * Math.min(1, Math.max(0, (36 - Math.abs(scene.center?.[0] ?? 40)) / 12)) }, uSunUp: { value: mood.night || mood.precipitation ? 0 : c.weather === 'cloudy' ? 0.3 : 1 },
+    uOpenSea: { value: ocean ? 1 : 0 }, uClear: { value: 1.3 - 0.95 * warm }, uAlpha0: { value: 0.86 - 0.44 * warm }, uSunUp: { value: mood.night || mood.precipitation ? 0 : c.weather === 'cloudy' ? 0.3 : 1 },
     uDeep: { value: pal.deep }, uShallow: { value: pal.shallow }, uFreshDeep: { value: pal.freshDeep }, uFreshShallow: { value: pal.freshShallow }, uSkyTop: { value: new THREE.Color(mood.skyTop || '#6fa4dc') }, uSkyHorizon: { value: new THREE.Color(mood.skyHorizon || '#cfe2ee') }, uFoamColor: { value: new THREE.Color('#e9f1f2').multiplyScalar(mood.night ? 0.45 : 1) } });
   m.map?.dispose(); m.map = null; m.normalMap = null; m.color.set('#ffffff'); m.metalness = 0; m.roughness = 0.06; m.opacity = 1; m.envMapIntensity = 1.25;
   if (surf) m.defines = { ...m.defines, BEACH_SURF: 1 };
@@ -200,4 +221,13 @@ export function* dressWater(mesh, { scene, preset, surface, reflection, surf, ri
   m.onBeforeRender = () => { const q = Math.min(quality.water ?? 0, quality.lite ? 1 : 3); u.uWQ.value = q; u.uWaveAmp.value = q > 0 ? wind : 0; };
   mesh.userData.saltAt = (x, z) => salt.at(x, z) > 0;
   mesh.userData.waveAt = (x, z) => { const i = wet.index(x, z), o = scene.origin || [0, 0]; return wet.data[i] ? wind * Math.max(0, open[i]) * Math.min(1, Math.max(0, (shore[i] - 0.5) / 6.5)) * waveHeight(x + o[0], z + o[1], lifeTime.value) : 0; };
+}
+
+/** The land beyond the square gives way where the map has water there (the far sea is drawn under it, level, and shows through): the shore is the mapped line. */
+export function cutBeyond(material, water) {
+  const u = water?.userData.reflection; if (!u?.uFar || !u.uFarB.value.y) return false;
+  material.onBeforeCompile = shader => { shader.uniforms.uFar = u.uFar; shader.uniforms.uFarB = u.uFarB;
+    shader.vertexShader = 'varying vec2 vFarXZ;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vFarXZ = (modelMatrix * vec4(position, 1.0)).xz;');
+    shader.fragmentShader = 'uniform sampler2D uFar; uniform vec3 uFarB; varying vec2 vFarXZ;\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  { float o = max(abs(vFarXZ.x), abs(vFarXZ.y)); if (o > uFarB.x && o < uFarB.y && texture2D(uFar, vFarXZ / uFarB.z + 0.5).r > 0.45) discard; }'); };
+  material.customProgramCacheKey = () => 'land-beyond-cut'; material.needsUpdate = true; return true;
 }

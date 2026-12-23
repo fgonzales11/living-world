@@ -10,7 +10,9 @@ const CORNERS = [[0, 0], [1, 0], [0, 1], [1, 1]];
 export function shoreCut(surface) {
   if (surface.shoreCells) return surface.shoreCells;
   const { n, step, heights, land, bed, split } = surface.terrain, half = surface.half, wet = surface.wet, lim = half - 0.01, made = new Map(), M = 2, q = step / M;
-  const damp = (x, z) => { let s = 0; for (const dx of [-0.25, 0.25]) for (const dz of [-0.25, 0.25]) s += wet.at(Math.max(-lim, Math.min(lim, x + dx)), Math.max(-lim, Math.min(lim, z + dz))) ? 1 : 0; return s / 4; };
+  // (how wet it is about a point, over two and a half metres, nearer cells counting more: the line where that is one half runs smoothly along the mapped shore.
+  // Taken over the four cells about the point alone it followed the map's half-metre squares, and a quay askew to them, with its railing, ran in steps of a metre or two.)
+  const SP = [-1, -0.5, 0, 0.5, 1], SW = [1, 2, 3, 2, 1], damp = (x, z) => { let s = 0; for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) if (wet.at(Math.max(-lim, Math.min(lim, x + SP[a] + 0.01)), Math.max(-lim, Math.min(lim, z + SP[b] + 0.01)))) s += SW[a] * SW[b]; return s / 81; };
   const cell = i => { if (made.has(i)) return made.get(i); const c = i % n, r = (i - c) / n, x0 = c * step - half, z0 = r * step - half, faces = [], edges = [], skirts = [];
     const y = (f, x, z) => { const a = (x - x0) / step, b = (z - z0) / step, tl = f[i], tr = f[i + 1], bl = f[i + n], br = f[i + n + 1]; return a + b <= 1 ? tl + (tr - tl) * a + (bl - tl) * b : br + (bl - br) * (1 - a) + (tr - br) * (1 - b); };
     const V = []; for (let b = 0; b <= M; b++) for (let a = 0; a <= M; a++) { const x = x0 + a * q, z = z0 + b * q; V.push([x, z, damp(x, z)]); }

@@ -11,9 +11,10 @@ import { farPlan } from './far-green.js';
 import { chances, hash2 } from '../geo.js';
 import { instanced } from '../mesh.js';
 import { lifeTime, leafMark } from '../life.js';
+import { drift } from './over-time.js';
 
 const COLS = 8, TILTS = [0.14, 0.96], SPAN = 1.34, CENTRE = 0.56, CELL = 56;
-const IGN = 'fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))';
+const IGN = 'fract(52.9829189 * fract(dot(gl_FragCoord.xy + uDrift, vec2(0.06711056, 0.00583715))))';
 const plans = new WeakMap();
 /** The green beyond this town's square, read once. */
 export function greenBeyond(scene) { if (!scene || typeof scene !== 'object') return null; if (!plans.has(scene)) plans.set(scene, farPlan(scene.far)); return plans.get(scene); }
@@ -27,14 +28,14 @@ export function treeLod() {
     const before = material.onBeforeCompile, key = material.customProgramCacheKey;
     const gate = how === 'mid' ? '1.0 - smoothstep(uLodMid.x - uLodMid.y, uLodMid.x, lodAway)' : '0.0';
     const out = how === 'near' ? 'smoothstep(uLodMid.x - uLodMid.y, uLodMid.x, lodAway)' : how === 'whole' ? 'smoothstep(uLodReach.z - uLodReach.w, uLodReach.z, lodAway)' : 'smoothstep(uLodReach.x - uLodReach.y, uLodReach.x, lodAway)';
-    material.onBeforeCompile = (shader, renderer) => { before?.call(material, shader, renderer); shader.uniforms.uLodEye = U.eye; shader.uniforms.uLodReach = U.reach; shader.uniforms.uLodMid = U.mid;
+    material.onBeforeCompile = (shader, renderer) => { before?.call(material, shader, renderer); shader.uniforms.uLodEye = U.eye; shader.uniforms.uLodReach = U.reach; shader.uniforms.uLodMid = U.mid; shader.uniforms.uDrift = drift;
       shader.vertexShader = 'uniform vec3 uLodEye; uniform vec4 uLodReach; uniform vec2 uLodMid; varying vec2 vLodFade;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           float lodAway = distance(instanceMatrix[3].xyz, uLodEye); vLodFade = vec2(${gate}, 1.0 - ${out});
         #else
           vLodFade = vec2(0.0, 1.0);
         #endif`);
-      shader.fragmentShader = 'varying vec2 vLodFade;\n' + shader.fragmentShader.replace(/void main\(\) \{/, `void main() {\n  { float speck = ${IGN}; if (vLodFade.x > speck || (vLodFade.y < 1.0 && vLodFade.y <= speck)) discard; }`); };
+      shader.fragmentShader = 'uniform vec2 uDrift; varying vec2 vLodFade;\n' + shader.fragmentShader.replace(/void main\(\) \{/, `void main() {\n  { float speck = ${IGN}; if (vLodFade.x > speck || (vLodFade.y < 1.0 && vLodFade.y <= speck)) discard; }`); };
     material.customProgramCacheKey = () => (key ? key.call(material) : '') + '|lod' + how;
     return material;
   };
@@ -101,7 +102,7 @@ export function treeLod() {
     const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     material.userData.detail = { dispose() { atlas?.colour.dispose(); atlas?.normal.dispose(); stage?.material.dispose(); } };                 // (disposeSteps in world.js frees what a material names so)
     material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uGuest: U.guest, uLifeTime: lifeTime, uLeafMark: leafMark, uAtlas: { value: atlas.colour.texture }, uAtlasN: { value: atlas.normal.texture }, uCell: { value: new THREE.Vector2(1 / COLS, 1 / (kinds.length * TILTS.length)) } });
+      Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uGuest: U.guest, uLifeTime: lifeTime, uLeafMark: leafMark, uDrift: drift, uAtlas: { value: atlas.colour.texture }, uAtlasN: { value: atlas.normal.texture }, uCell: { value: new THREE.Vector2(1 / COLS, 1 / (kinds.length * TILTS.length)) } });
       shader.vertexShader = `attribute vec4 aPos; attribute vec4 aDim; uniform vec3 uLodEye; uniform vec4 uLodReach; uniform float uLifeTime; uniform float uGuest;
         varying vec2 vQuad; varying vec4 vView; varying vec4 vFade; varying vec2 vTurn; varying vec3 vRight; varying vec3 vUpB; varying vec3 vDir;\n` + shader.vertexShader
         .replace('#include <begin_vertex>', `
@@ -118,7 +119,7 @@ export function treeLod() {
           vFade = vec4(lone * (1.0 - smoothstep(uLodReach.x - uLodReach.y, uLodReach.x, away)), (1.0 - smoothstep(uLodReach.z - uLodReach.w, uLodReach.z, away)) * mix(1.0, uGuest, guest), aDim.w, clamp((tilt - ${TILTS[0]}) / ${TILTS[1] - TILTS[0]}, 0.0, 1.0));
           vQuad = position.xy + 0.5; vTurn = vec2(cr, sr); vRight = right; vUpB = upB; vDir = dir;`)
         .replace('#include <project_vertex>', '#include <project_vertex>\n  if (vFade.x >= 1.0 || vFade.y <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');
-      shader.fragmentShader = `uniform sampler2D uAtlas; uniform sampler2D uAtlasN; uniform vec2 uCell; uniform float uLeafMark;
+      shader.fragmentShader = `uniform sampler2D uAtlas; uniform sampler2D uAtlasN; uniform vec2 uCell, uDrift; uniform float uLeafMark;
         varying vec2 vQuad; varying vec4 vView; varying vec4 vFade; varying vec2 vTurn; varying vec3 vRight; varying vec3 vUpB; varying vec3 vDir;
         vec4 treeAt(sampler2D t, vec2 q) { vec2 a = vec2(vView.x, vView.w), b = vec2(vView.y, vView.w), up = vec2(0.0, 1.0);
           return mix(mix(texture2D(t, (a + q) * uCell), texture2D(t, (b + q) * uCell), vView.z), mix(texture2D(t, (a + up + q) * uCell), texture2D(t, (b + up + q) * uCell), vView.z), vFade.w); }\n` + shader.fragmentShader
@@ -233,13 +234,13 @@ function greenCarpet(plan, preset, half, ground, U) {
       float mow = sin(vLand.x * 0.021 + sin(vLand.z * 0.013) * 2.0) * sin(vLand.z * 0.017 + 1.3), way = smoothstep(0.3, 0.6, texture2D(alphaMap, landAt).r), wet = smoothstep(0.4, 0.6, land.b);   // broad lighter and darker reaches, so it is not one green
       vec3 lawn = mix(uGrass, uWood, land.g) * (0.9 + 0.1 * mow); float grey = dot(lawn, vec3(0.3, 0.6, 0.1));
       lawn = mix(lawn, vec3(grey), 0.45) * mix(vec3(1.88, 2.07, 2.6), vec3(1.36, 1.34, 1.24), clamp(grey * 1.4, 0.0, 1.0));                                 // (measured against the square's own lawn from 250 m up: that is paler and greyer than its colour, for the texture laid on it)
-      diffuseColor.rgb = mix(lawn, uSea, wet);
+      diffuseColor.rgb = lawn;   // (water out there is the far sea's own, style/water.js: painted here in one flat tone it lay on the sea as turquoise patches)
       // soft where the park ends and where what is known ends; open over the roads and paths, which the land beneath shows
       float rim = 1.0 - smoothstep(0.84, 0.99, max(abs(vLand.x), abs(vLand.z)) / uSpan);
-      diffuseColor.a = max(wet, smoothstep(0.15, 0.85, land.r) * (1.0 - way)) * rim * (1.0 - smoothstep(uLodReach.z * 0.9, uLodReach.z * 1.15 + 60.0, distance(vLand.xz, uLodEye.xz)));`).replace('#include <opaque_fragment>', `
+      diffuseColor.a = (1.0 - wet) * smoothstep(0.15, 0.85, land.r) * (1.0 - way) * rim * (1.0 - smoothstep(uLodReach.z * 0.9, uLodReach.z * 1.15 + 60.0, distance(vLand.xz, uLodEye.xz)));`).replace('#include <opaque_fragment>', `
       #if NUM_DIR_LIGHTS > 0
         // with the sun low the square's lawn is lit by its lamps and the sky more than by the sun; measured at dusk, as the tone above was by day
-        { float low = 1.0 - smoothstep(0.12, 0.45, dot(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), directionalLights[0].direction)); outgoingLight *= mix(vec3(1.0), vec3(1.06, 1.59, 2.92), low * (1.0 - wet)); }
+        { float low = 1.0 - smoothstep(0.12, 0.45, dot(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), directionalLights[0].direction)); outgoingLight *= mix(vec3(1.0), vec3(0.71, 1.27, 1.93), low * (1.0 - wet)); }
       #endif
       #include <opaque_fragment>`); };
   const mesh = new THREE.Mesh(g, material); mesh.name = 'Green beyond'; mesh.frustumCulled = false; mesh.renderOrder = -3; mesh.receiveShadow = false;

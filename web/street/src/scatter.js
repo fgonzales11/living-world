@@ -205,7 +205,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
   // 1) scattered over green areas, woods and empty lots
   yield 'buildTrees'; const cell = 3;
   const from = k => (origin ? -half + (((half - origin[k]) % cell) + cell) % cell : -half + cell / 2);                                  // (the same lattice in every square)
-  for (let z = from(1), row = 0; z < half; z += cell) { if (row++ % 16 === 0) yield 'buildTrees'; for (let x = from(0); x < half; x += cell) {
+  for (let z = from(1), row = 0; z < half; z += cell) { if (row++ % 4 === 0) yield 'buildTrees'; for (let x = from(0); x < half; x += cell) {
     if (here) random = here(x, z);
     const px = x + (random() - 0.5) * cell, pz = z + (random() - 0.5) * cell, name = areaName[grid.at(px, pz)];
     if (!name || random() > (spec.density[name] || 0) * cell * cell) continue;
@@ -217,7 +217,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
     add(spec.mix[name][Math.floor(random() * spec.mix[name].length)], px, pz);
   } }
   // 2) street trees (on the sidewalk)
-  for (const road of scene.roads) {
+  for (const road of scene.roads) { yield 'buildTrees';
     // A street tree stands in the strip along the kerb, in line with the poles and lamps (0.5 m in), so that the rest of the pavement is left clear to
     // walk on: at least 1.2 m between the trunk and the buildings. A pavement too narrow for that gets no trees. (They used to stand in the middle of
     // the pavement, which left half a metre to either side.)
@@ -241,17 +241,17 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
   // 3) rows along the river
   if (surface.wet.data.some(v => v)) {
     const toWater = distanceField(surface.wet, v => v === 1), gap = spec.riverside.spacing, [near, far] = spec.riverside.band;
-    for (let z = -half + gap / 2; z < half; z += gap) for (let x = -half + gap / 2; x < half; x += gap) {
+    yield 'buildTrees'; for (let z = -half + gap / 2; z < half; z += gap) { yield 'buildTrees'; for (let x = -half + gap / 2; x < half; x += gap) {
       for (let attempt = 0; attempt < 4; attempt++) {
         const px = x + (random() - 0.5) * gap, pz = z + (random() - 0.5) * gap, d = toWater[grid.index(px, pz)];
         if (d < near || d > far || !roomy(px, pz, 0.8) || surface.deck.at(px, pz) || byTheSea(px, pz, far + 3)) continue;   // a seashore is not lined with trees the way a river bank is
         add(spec.riverside.species[Math.floor(random() * spec.riverside.species.length)], px, pz);
         break;
       }
-    }
+    } }
   }
   // 4) trees on the map, trees added by hand, pots by the eaves
-  for (const [x,z] of scene.aerialTrees || []) {
+  yield 'buildTrees'; for (const [x,z] of scene.aerialTrees || []) {
     if(areaName[grid.at(x,z)]==='lot' && roomy(x,z,1.6) && !surface.deck.at(x,z)) add('broadleaf',x,z,.82);
   }
   for (const [x, z, species, height] of scene.trees || []) { const s = spec.species[species]; add(s ? species : 'broadleaf', x, z, s && height ? Math.min(1.7, Math.max(0.5, height * 2 / (s.height[0] + s.height[1]))) : 1); }   // (a street tree of the Overture map comes with its kind and height)
@@ -269,8 +269,8 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
         !surface.wet.at(x,z) && !surface.deck.at(x,z) &&
         !surface.solids.hit(x,z,null,r) && roomy(x,z,r);
     };
-    let gardens=0;
-    for(const lot of lots){
+    let gardens=0, turn=0;
+    for(const lot of lots){ if(++turn%24===0) yield 'buildTrees';
       const f=lot.front,kind=lot.use||lot.kind;
       const home=kind==='house'||kind==='townhouse';
       if(!f||f.len<4.7||(!home&&kind!=='apartment'&&kind!=='office'))continue;
@@ -301,7 +301,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
     // carriageway, promenade, paved forecourt or path across the grass.
     let groves=0;
     const shadePlants=(surface.treeList||[]).filter(q=>q.height>3.4);
-    if(spec.species.shrub)for(const tree of shadePlants){
+    yield 'buildTrees'; let turn=0; if(spec.species.shrub)for(const tree of shadePlants){ if(++turn%40===0) yield 'buildTrees';
       if(groves>=Math.min(180,Math.ceil(scene.size*.36)))break;
       const {x,z}=tree, seed=hash2(x,z),kind=grid.at(x,z);
       if(kind!==C.WOOD && kind!==C.GRASS && kind!==C.LOT)continue;
@@ -335,7 +335,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
   const cardMaterial = addSway(new THREE.MeshStandardMaterial({ vertexColors: true, map: preset.architecturalDetail ? sprigAtlas() : leafCardTexture(), alphaTest: preset.architecturalDetail ? .36 : .45, side: THREE.DoubleSide, roughness: 1 }), { strength: 0.034, flutter: 0.022 });
   let count = 0;
   { const under = []; for (const [species, items] of Object.entries(bySpecies)) { const sp = spec.species[species], small = sp.shape.startsWith('pot') || sp.shape === 'bush';
-      for (const t of items) { const r = small ? 0.62 * t.sx : Math.min(0.7, 0.4 + 0.04 * t.sx);   /* (about the foot of the trunk: the crown's own shade is the sun's) */ const hx = (surface.heightAt(t.x + r, t.z) - surface.heightAt(t.x - r, t.z)) / (2 * r), hz = (surface.heightAt(t.x, t.z + r) - surface.heightAt(t.x, t.z - r)) / (2 * r), n = Math.hypot(hx, hz, 1);
+      yield 'buildTrees'; for (const t of items) { const r = small ? 0.62 * t.sx : Math.min(0.7, 0.4 + 0.04 * t.sx);   /* (about the foot of the trunk: the crown's own shade is the sun's) */ const hx = (surface.heightAt(t.x + r, t.z) - surface.heightAt(t.x - r, t.z)) / (2 * r), hz = (surface.heightAt(t.x, t.z + r) - surface.heightAt(t.x, t.z - r)) / (2 * r), n = Math.hypot(hx, hz, 1);
         under.push({ x: t.x, y: surface.heightAt(t.x, t.z), z: t.z, rx: r, up: [-hx / n, 1 / n, -hz / n] }); } }   // the soft shadow lies on the slope (level, it stood out of a hillside as a black ellipse)
     if (under.length) group.add(contactShadows(under, 'Contact shadows (plants)')); }                    // (they end where the plants end: buildTrees' lod, below)
   if(preset.architecturalDetail) {
@@ -369,7 +369,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
           #include <opaque_fragment>`);
     };
   }
-  shrubKinds(bySpecies, spec, preset, scene.origin);
+  shrubKinds(bySpecies, spec, preset, scene.origin, surface);
   const lod = treeLod(); group.userData.lod = lod; group.userData.spec = spec; lod.absent = name => plantGrown(group, lod, name, spec.species[name], [], scene);                        // how far each is drawn, and as what (style/foliage.js)
   const plain = new Map([material, barkMaterial, cardMaterial].map(m => { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; lod.fade(m); return [m, c]; })); { const shade = group.getObjectByName('Contact shadows (plants)'); if (shade) lod.fade(shade.material, 'whole'); }   // (pots keep materials that do not thin out: they have no far picture)
   for (const [species, items] of Object.entries(bySpecies)) if (items.length) { yield 'species';
@@ -967,7 +967,7 @@ export function buildShore(scene, preset, surface) {
   // Tall weeds on vacant ground. An empty lot in a town is not a smooth sheet of sand: knee-high to waist-high grasses stand in clumps on it,
   // thickest along its edges and in its corners where nobody walks, with the middle left bare. (Placed by a fixed pattern, not by the random
   // stream, so nothing else in the town moves.)
-  { const weeds = [], hsh = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); }, half2 = scene.size / 2, step = 2;
+  if (!preset.natural) { const weeds = [], hsh = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); }, half2 = scene.size / 2, step = 2;
     const lot = (x, z) => surface.classAt(x, z) === C.LOT && !surface.hardAt?.(x,z) && !surface.parkAt?.(x,z) && !surface.forecourtAt?.(x,z) && !surface.cycleAt?.(x,z) && !surface.wet.at(x, z) && !surface.deck.at(x, z) && !surface.underViaduct(x, z);
     for (let j = 0, z = -half2 + 1; z < half2 - 1; z += step, j++) for (let i = 0, x = -half2 + 1; x < half2 - 1; x += step, i++) {
       const px = x + (hsh(i, j, 1) - 0.5) * step, pz = z + (hsh(i, j, 2) - 0.5) * step; if (!lot(px, pz)||surface.stationSquare?.maintained(px,pz)) continue;

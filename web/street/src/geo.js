@@ -335,3 +335,6 @@ export function distanceField(grid, inside) {
   for (let i = 0; i < d.length; i++) d[i] *= cell;
   return d;
 }
+
+/** Lets long work stop by the clock: true when it has gone on for `ms` since it was last asked and said so. */
+export const pacer = (ms = 2.5) => { let t = performance.now(); return () => { const now = performance.now(); if (now - t < ms) return false; t = now; return true; }; };
