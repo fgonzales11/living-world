@@ -81,7 +81,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   // the character (walker.js, until a GLB is opened)
   const player = new THREE.Group(), avatar = new THREE.Group();
   player.add(avatar); scene3.add(player);
-  const walker = code ? makeRider() : makePlayer(makeHelmeted(), { lite, ground: (x, z, y) => world ? surface().groundAt(x, z, y) : y }), proxy = walker.group, was = new THREE.Vector3(); avatar.add(proxy);
+  const walker = code ? makeRider() : makePlayer(makeHelmeted(), { lite, ground: (x, z, y) => world ? surface().groundAt(x, z, y) : y, mount: () => mount?.group }), proxy = walker.group, was = new THREE.Vector3(); avatar.add(proxy);
   const fill = characterFill(player.matrixWorld); fill.install(proxy);
   const lantern = new THREE.PointLight('#ffd8a8', 0, 13, 1.5);           // A small light near the character at night. It is not a child of the character, so the number of lights stays the same when the reflection is drawn
 
@@ -96,7 +96,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     mount = mounts[kind]; mount.group.visible = true;
   }
   // the few people and cars that are about (street-life.js)
-  const life = withAnimals(createStreetLife({ lite, code, warm: g => renderer.compileAsync(g, camera, scene3) }), { lite, code, warm: g => renderer.compileAsync(g, camera, scene3) }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group);
+  const life = withAnimals(createStreetLife({ lite, code, warm: g => { const t = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), into = renderer.getRenderTarget(); renderer.setRenderTarget(t); try { return renderer.compileAsync(g, camera, scene3).finally(() => t.dispose()); } finally { renderer.setRenderTarget(into); } } }), { lite, code, warm: g => renderer.compileAsync(g, camera, scene3) }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group);
 
   let world = null, policy = 'free', spawn = null, following = true;
   let mixer = null, actions = {}, active = null, mode = null, model = null, modelTurn = 0, loadVersion = 0;
