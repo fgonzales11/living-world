@@ -89,17 +89,17 @@ export function windowWalls(material,night,measure){
       // blinds down or lamps on in patches, a plant floor now and then, and a crown. A tower
       // of glass (some of them) mirrors the sky, more towards its top, between thin lines.
       float glassy=highRise*step(.80,fract(block.z*7.31)), wide=mix(windowMask.x,mix(.93,pulse(grid.x,.06,1.,foot.x),.8),glassy), high=mix(windowMask.y,pulse(grid.y,.20,1.,foot.y),glassy);
-      float bays=3.+floor(fract(block.z*13.7)*4.), pier=highRise*(1.-glassy*.7)*(1.-pulse(grid.x/bays,.0,1.-.34/bays,foot.x/bays));
+      float bays=3.+floor(fract(block.z*13.7)*4.), pier=highRise*(1.-glassy*.7)*(1.-pulse(grid.x/bays,.0,1.-.45/bays,foot.x/bays));
       float every=11.+floor(fract(block.z*5.3)*9.), plant=highRise*step(18.,metric.y)*(1.-pulse(grid.y/every+.31,.0,1.-1.25/every,foot.y/every));
       vec2 patchAt=grid/vec2(bays,2.), patchFoot=foot/vec2(bays,2.); float some=fract(sin(dot(floor(patchAt),vec2(12.98,78.23))+block.z*91.)*4375.85);
       float patchy=(some-.5)*(1.-smoothstep(.4,1.1,max(patchFoot.x,patchFoot.y)));
       vec3 mirror=mix(vec3(.16,.22,.28),vec3(.34,.47,.60),smoothstep(.1,1.,block.y)), dark=mix(vec3(.050,.066,.084)+.075*(patchy+.3),mirror*(1.+.35*patchy),glassy);
-      vec3 plain=baseTone*(.98-.10*highRise)*(1.-.10*highRise*(1.-pulse(grid.y,.05,1.,foot.y)));
+      vec3 plain=baseTone*(.98+.06*highRise)*(1.-.10*highRise*(1.-pulse(grid.y,.05,1.,foot.y)));
       vec3 average=mix(plain,dark,wide*high*(1.-pier)*(1.-block.w)*.94);
       average=mix(average,vec3(.075,.08,.085),plant*.72*(1.-block.w)); average*=1.-.22*highRise*(1.-block.w)*smoothstep(.0,1.,(block.y-1.)*metric.y+1.);
       diffuseColor.rgb=mix(average,diffuseColor.rgb,resolved);
       float mist=(1.-evening)*smoothstep(120.,1500.,1./gl_FragCoord.w);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.46,.59,.73),mist*.3);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.46,.59,.73),mist*.2);
       // Each floor shares a lighting schedule and colour temperature.
       // Keep the mean radiance when the panes become subpixel.
       float row=fract(17.41*block.z+.6021*floor(grid.y));
