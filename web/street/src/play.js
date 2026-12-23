@@ -6,6 +6,7 @@ import { makeRider, makeHelmeted } from './rider.js';
 import { makeRide, stepRide, fits, RIDES } from './ride.js';
 import { makeMount } from './mounts.js';
 import { createStreetLife } from './street-life.js';
+import { withAnimals } from './animals.js';
 import { buildCodeSigns } from './code-signs.js';
 import { streetGrain, streetAt } from './style/code-look.js';
 import { characterFill } from './style/street-light.js';
@@ -92,7 +93,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     mount = mounts[kind]; mount.group.visible = true;
   }
   // the few people and cars that are about (street-life.js)
-  const life = createStreetLife({ lite, code }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group);
+  const life = withAnimals(createStreetLife({ lite, code }), { lite, code, warm: g => renderer.compileAsync(g, camera, scene3) }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group);
 
   let world = null, policy = 'free', spawn = null, following = true;
   let mixer = null, actions = {}, active = null, mode = null, model = null, modelTurn = 0, loadVersion = 0;
@@ -931,7 +932,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
      *  'near' (it was brought) or 'tight' (there is no room for it here), and the kind. */
     ride: { get on() { return riding; }, get kind() { return kind; }, kinds: Object.keys(RIDES), get speed() { return ride.v; }, /** no faster than this under power, for a stretch that is not built yet */ set limit(v) { slowTo = v; }, get bike() { return mount?.group || null; }, toggle: toggleRide, choose: chooseRide, set onRide(f) { onRide = f; } },
     /** The people and cars about: share is how much of the usual number there is, 0 for none. */
-    life: { get cars() { return life.sim.cars; }, get people() { return life.sim.people; }, get lanes() { return life.sim.lanes; }, get walks() { return life.sim.walks; }, get share() { return life.sim.share; }, set share(v) { life.sim.share = v; }, group: life.group },
+    life: { get cars() { return life.sim.cars; }, get people() { return life.sim.people; }, get lanes() { return life.sim.lanes; }, get walks() { return life.sim.walks; }, get share() { return life.sim.share; }, set share(v) { life.sim.share = v; }, group: life.group, animals: life.animals },
     /** Where the thumb is on the stick, and a button held: 'Space' jumps, or stops the motorcycle. */
     setStick(x, y) { stick.x = x; stick.y = y; },
     press(code, down) { if (!down) return void keys.delete(code); if (code === 'Space') jumpRequested = true; keys.add(code); },

@@ -8,13 +8,17 @@ const FILES = {
   pigeon: () => new URL('../models/animals/pigeon.glb', import.meta.url), gull: () => new URL('../models/animals/gull.glb', import.meta.url),
   sparrow: () => new URL('../models/animals/sparrow.glb', import.meta.url), mallard: () => new URL('../models/animals/mallard.glb', import.meta.url), goose: () => new URL('../models/animals/goose.glb', import.meta.url),
 };
+/** Other coats for a body that is already there: only a picture. */
+const COATS = { hen: () => new URL('../models/animals/hen.webp', import.meta.url) };
 const kept = new Map();
 /** { joints: [{ name, parent, at }], levels: [[{ geometry, material }]] } of one kind, finest first. Asked for twice, it is the same one. */
-export function loadAnimal(name) {
+export function loadAnimal(name, { small = false, coat: other = null } = {}) {
+  if (other) return Promise.all([loadAnimal(name, { small }), new THREE.TextureLoader().loadAsync(COATS[other]().href)]).then(([model, map]) => { map.flipY = false; map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; return { ...model, levels: model.levels.map(l => l.map(p => ({ geometry: p.geometry, material: Object.assign(p.material.clone(), { map }) }))) }; });
   if (!kept.has(name)) kept.set(name, new GLTFLoader().loadAsync(FILES[name]().href).then(({ scene }) => {
     const meshes = []; let bones = null; scene.updateMatrixWorld(true); scene.traverse(o => { if (o.isSkinnedMesh) { meshes.push(o); bones = o.skeleton.bones; } });
     const joints = bones.map(b => ({ name: b.name, parent: bones.indexOf(b.parent), at: new THREE.Vector3().setFromMatrixPosition(b.matrixWorld).toArray() })), levels = [];
     for (const m of meshes) { const g = m.geometry; for (const [from, to] of [['skinIndex', 'joints'], ['skinWeight', 'weights']]) { g.setAttribute(to, g.attributes[from]); g.deleteAttribute(from); } (levels[m.userData.level ?? 0] ??= []).push({ geometry: g, material: m.material }); }
+    if (small) for (const v of new Set(levels.flat().flatMap(p => [p.material.map, p.material.normalMap, p.material.roughnessMap]))) if (v?.image?.width > 256) { const c = document.createElement('canvas'), i = v.image; c.width = i.width / 2; c.height = i.height / 2; c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); i.close?.(); v.source.data = c; v.needsUpdate = true; }        // (a phone: half the size, a quarter of the memory)
     return { joints, levels };
   }).catch(e => { kept.delete(name); throw e; }));
   return kept.get(name);
@@ -73,4 +77,10 @@ export function coat(material, { fine = 700, deep = 0.3, edge = 0.35, legs = 0.8
 export function mane(material, sway, time) {
   const m = material; m.name = 'hair'; const depth = s => { s.uniforms.hairSway = sway; s.uniforms.hairTime = time; s.vertexShader = 'uniform vec3 hairSway; uniform float hairTime;\n' + s.vertexShader.replace('#include <project_vertex>', 'float hairTip = uv.y*uv.y; transformed += hairTip*(hairSway+.012*vec3(sin(hairTime*1.7+position.z*9.),.3*sin(hairTime*2.3+position.z*13.),sin(hairTime*1.3+position.y*11.)));\n  #include <project_vertex>'); };
   m.onBeforeCompile = s => { depth(s); s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight -= reflectedLight.indirectSpecular*.75+reflectedLight.directSpecular*.4;\n  #include <opaque_fragment>'); }; m.customProgramCacheKey = () => 'mane'; m.userData.depth = depth; return m;
+}
+
+/** Feathers. The blue of the second picture marks what shimmers: a pigeon's neck goes from green to purple with the way one looks at it. */
+export function plumage(material, kind) {
+  const m = material; m.name = 'plumage'; m.normalScale.setScalar(0.8); if (kind !== 'pigeon') { m.metalness = 0; return m; }
+  m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_fragment>', 'float shimmer = metalnessFactor; metalnessFactor = 0.; float shimmerTurn = dot(normal,normalize(vViewPosition)); vec3 shimmerHue = mix(vec3(.30,.10,.34),vec3(.06,.30,.20),smoothstep(.25,.8,shimmerTurn+.25*normal.y)); diffuseColor.rgb = mix(diffuseColor.rgb,shimmerHue*(.25+dot(diffuseColor.rgb,vec3(1.1))),shimmer*.5);\n  #include <lights_physical_fragment>'); }; m.customProgramCacheKey = () => 'pigeon'; return m;
 }

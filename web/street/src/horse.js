@@ -34,7 +34,7 @@ export function makeHorse(juniper) {
       reins.mesh.visible = !resting; if (!resting) { const head = sk.index.Head, a = BIT.map((q, i) => sk.point(head, q, bits[i])); HANDS.forEach((q, i) => { hands[i][0] = q[0]; hands[i][1] = q[1] + mount.lift; hands[i][2] = q[2]; }); reins.draw(a, hands, 0.05 + 0.04 * (1 - beast.haste)); }
     } };
   const SADDLE = [0, 1.52, -0.06], seatAt = [0, 0, 0], bits = [[0, 0, 0], [0, 0, 0]], hands = [[0, 0, 0], [0, 0, 0]];
-  loadAnimal('horse').then(async model => {
+  loadAnimal('horse', { small: quality.lite }).then(async model => {
     const herd = new Herd(model, 1, { dress: (m, name) => name === 'coat' ? coat(m, { fine: 520, deep: 0.22, legs: 0.8 }) : name === 'hair' ? mane(m, sway, time) : m }), beast = new Quadruped('horse', model.joints, Math.random()), reins = straps(), stage = new THREE.Group(); stage.add(herd.group, reins.mesh); stage.name = 'Horse';
     beast.step.place(group.position.x, group.position.z, group.rotation.y); s.h = group.rotation.y; place.copy(group.position); try { await ready?.(stage); } catch { /* it is drawn all the same */ }
     for (const o of plain) { group.remove(o); o.traverse(q => { if (q.isMesh) { q.geometry.dispose(); [q.material].flat().forEach(m => m.dispose()); } }); }
