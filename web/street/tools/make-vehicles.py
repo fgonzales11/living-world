@@ -804,7 +804,7 @@ def bus_build(S, lod):
         lining = np.isin(tm, (0, 5, 9, 2)) & (P[T].mean(axis=1)[:, 1] > 0.47); out.append(dict(P=P - N * 0.03, N=-N, T=T[lining][:, ::-1], mat=CAB, col=wall))   # the lining of walls and ceiling
         add(box((2 * w - 0.1, 0.04, 2 * h - 0.5), (0, fl - 0.02, 0), CAB, (0.2, 0.21, 0.23))); add(box((2 * w - 0.12, step - fl, 2.3), (0, (fl + step) / 2, -h + 1.33), CAB, (0.2, 0.21, 0.23)))
         for z in S['axles']:
-            for s in (1, -1): add(box((0.56, 0.66, 1.26), (s * (w - 0.33), fl + 0.33, z), CAB, (0.3, 0.31, 0.33), (0, 0, 0), 0.04 if lod == 0 else 0))
+            for s in (1, -1): add(box((0.2, 0.72, 1.26), (s * (w - 0.54), fl + 0.36, z), CAB, (0.3, 0.31, 0.33))); add(box((0.6, 0.04, 1.26), (s * (w - 0.34), fl + 0.72, z), CAB, (0.3, 0.31, 0.33)))   # the wheel housings: a wall and a lid, inside of what is cut out for the wheel
         for sx in (-0.5, 0.5): add(box((0.14, 0.02, 2 * h - 2.4), (sx, H - 0.12, -0.3), 'lampF', (0.5, 0.48, 0.42)))                 # the lights along the ceiling, on when the head lamps are
         bv = 0.03 if lod == 0 else 0
         for x, top, z in seats:
