@@ -13,6 +13,8 @@ export const SETTINGS: Record<Tier, Settings> = {
   mini: { dpr: 1.5, maxPx: 1.5e6, minScale: 0.55, ao: false, refl: false, samples: 0, shadow: 1024, city: 0.36, budget: 80e6, drops: 1800, dof: 0 },
 };
 export const isPhone = () => matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820;
+/** Used with fingers: a phone or a tablet. Its browser closes a page that holds more than about a gigabyte, and there are no keys to walk with. */
+export const isTouch = () => matchMedia('(pointer: coarse)').matches;
 /** A starting guess only; the frame loop corrects it within seconds. */
 export function guessTier(gpu: string): Tier | 'software' {
   const g = gpu.toLowerCase(), mem = (navigator as any).deviceMemory ?? 8, cores = navigator.hardwareConcurrency ?? 4;

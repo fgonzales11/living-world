@@ -7,7 +7,8 @@
 - **By address:** `street.html?at=48.8570,2.3590&name=Paris`, with `&size=` (100 to 1000 m, 500 unless told otherwise), `&hour=18.5`, `&weather=clear|after|cloudy|rain|snow`, `&season=spring|summer|autumn|winter`.
 
 Walk with WASD or the arrows, Shift to run, Space to jump, drag to look. "Town" opens HakoniwaCity's own controls: time, weather, season, finish, one's own
-character (GLB), photographs and video, and exports. While one goes on, the next square is fetched and built between the
+character (GLB), photographs and video, and exports. On a phone or a tablet a stick at the lower left walks (pushed all the way, it runs) or rides, the button at the lower right jumps or brakes,
+and a finger anywhere else looks round. While one goes on, the next square is fetched and built between the
 frames of this one, and takes its place in one frame when it is ready.
 
 **On the Matrix basemap** the streets have a look of their own (`&basemap=matrix`): always a wet night, with walls, ground and sky written over in running characters, a black road, and lit signs
@@ -49,4 +50,7 @@ It is an impression of the place, not a survey: a building has the right shape a
 - Overture keeps a release for about two months. When `RELEASE` in `web/src/stream/source.ts` is gone, both pages fail until it is moved on.
 - A square takes some seconds to fetch and build. If it is not ready in time the motorcycle eases off towards the edge until it is. On a device that reports less than 4 GB of memory
   two squares are not held at once, and the picture stands still while the next one is built. Moving traffic and people start afresh in the next square. It wants a computer with a real graphics card; "Run lighter" is in the Town panel.
+- A phone's browser closes a page that holds too much, so there (`isTouch` in `web/src/engine/device.ts`, `HAKONIWA_START.lite`) a square is 250 m, its larger pictures are half the size
+  (`web/street/src/style/slim.js`), it starts in "Run lighter", the picture stands still while the next square is built, and the street opens in place of the map instead of over it.
+  In midtown Manhattan that took a square from about 2.4 GB to 0.4 GB (graphics card, canvases and script together, measured in Chromium at a phone's size).
 - A railway's bridges and tunnels are placed from its junctions. Where the map gives only one, their place along the line is an estimate.

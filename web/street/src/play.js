@@ -33,12 +33,14 @@ export const FINISH_LIGHT = {
 const MOVE_KEYS = { ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
 
 // finish: 'takabounce' = post-processing (ambient shading, glow, colour grading) and a painted sky / 'anime' = the same plus outlines and colour steps / 'plain' = none (lighter)
-export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, finish = 'crisp', style = null } = {}) {
+export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, finish = 'crisp', style = null, lite = false } = {}) {   // lite: a device with little memory (see app.js)
   const code = style === 'code';                                       // the night written over in characters, with a rider and a motorcycle (code-look.js, rider.js)
   // 'high-performance': on a laptop with two graphics chips (most Windows laptops with a GeForce or Radeon) the browser otherwise gives a page the
   // weak one built into the processor. This was written and tuned on one fast Mac; nothing in it is Mac-only, but it never asked for the fast chip.
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const renderer = new THREE.WebGLRenderer({ antialias: !lite, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  const sharpness = () => Math.min(window.devicePixelRatio, qualityLock ? 2 : lite ? 1.5 : lightOn ? 1 : 2);
+  let lightOn = false, qualityLock = false;                                                    // 'run lighter': see setLight
+  renderer.setPixelRatio(sharpness());
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -63,10 +65,9 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     const on = finishMode !== 'plain';
     const post = on || code;                                                                // (the 'code' style is itself a pass: it stays when the rest is switched off)
     renderer.toneMapping = post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;       // with post-processing on, tone mapping happens inside it
-    pipeline.configure({ post, ao: on, bloom: on, msaa: on ? 4 : 0 });
+    pipeline.configure({ post, ao: on, bloom: on, msaa: on ? (lite ? 2 : 4) : 0 });
     leafMark.value = post ? 0.2 : 1;
   };
-  let lightOn = false, qualityLock = false;                                                    // 'run lighter': see setLight
   const resize = () => { const w = view.clientWidth || 1, h = view.clientHeight || 1; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false); pipeline.resize(); };
   applyFinish(); new ResizeObserver(resize).observe(view); resize();
 
@@ -85,7 +86,8 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
   let world = null, policy = 'free', spawn = null, following = true;
   let mixer = null, actions = {}, active = null, mode = null, model = null, modelTurn = 0, loadVersion = 0;
   let velocity = 0, grounded = true, jumpRequested = false, recording = null, avatarCredit = '';
-  const keys = new Set();
+  const keys = new Set(), stick = { x: 0, y: 0 };                         // stick: a thumb on the screen, -1 to 1 to the right and ahead (setStick)
+  const steering = () => keys.size > 0 || stick.x !== 0 || stick.y !== 0;
 
   function animate(next) {
     if (mode === next) return;
@@ -540,7 +542,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     const shift=18/(9+Math.abs(plane.distanceToPoint(camera.position)));
     camera.updateMatrixWorld();
     mainClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-    const guard=keys.size?1.16:1.012;
+    const guard=steering()?1.16:1.012;
     let left=1,right=0,bottom=1,top=0;
     for(const mesh of sheet.meshes){
       if(!mesh.visible)continue;
@@ -584,7 +586,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     }
     if(left>=right||bottom>=top)return false;
     // Guard pixels for bilinear filtering and the slight bend in shop glass.
-    const pad=keys.size?34:4;
+    const pad=steering()?34:4;
     const x=Math.max(0,Math.floor(left*w)-pad), y=Math.max(0,Math.floor(bottom*h)-pad);
     const width=Math.min(w,Math.ceil(right*w)+pad)-x;
     const height=Math.min(h,Math.ceil(top*h)+pad)-y;
@@ -694,7 +696,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
       streetTarget.width===w && streetTarget.height===h &&
       Math.abs(plane.w-facadePlane.constant)<.003 && n.dot(plane)>.999999 &&
       Math.abs(facadePlane.distanceToPoint(camera.position))>3 &&
-      Array.from(keys).some(code=>MOVE_KEYS[code]);
+      (stick.x||stick.y||Array.from(keys).some(code=>MOVE_KEYS[code]));
     if(canReuse){lastGlass.reused++;u.uStreetOn.value=1;return;}
     lastGlass.uniforms=null;lastGlass.reused=0;
     if(streetTarget.width!==w||streetTarget.height!==h)streetTarget.setSize(w,h);
@@ -738,13 +740,14 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
       world.walkSurface?.prepare(player.position);
       let mx = 0, mz = 0;
       for (const code of keys) if (MOVE_KEYS[code]) { mx += MOVE_KEYS[code][0]; mz += MOVE_KEYS[code][1]; }
-      const run = keys.has('ShiftLeft') || keys.has('ShiftRight'), moving = Boolean(mx || mz);
+      mx += stick.x; mz += stick.y;
+      const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(stick.x, stick.y) > 0.92, moving = Boolean(mx || mz);
       if (spawn && riding) {
         jumpRequested = false;
         if (alight && Math.abs(ride.v) < 0.6) dismount();
         else {
           const from = { x: player.position.x, z: player.position.z };
-          const to = stepRide(ride, { throttle: alight ? 0 : Math.sign(mz), steer: Math.sign(mx), boost: run, stop: alight || keys.has('Space'), limit: slowTo }, dt, from, bikeFree);
+          const to = stepRide(ride, { throttle: alight || Math.abs(mz) < 0.3 ? 0 : Math.sign(mz), steer: Math.max(-1, Math.min(1, mx)), boost: run, stop: alight || keys.has('Space'), limit: slowTo }, dt, from, bikeFree);
           player.position.x = to.x; player.position.z = to.z; heading = ride.heading;
           const s = surface(), sin = Math.sin(heading), cos = Math.cos(heading), y = player.position.y, fore = s.groundAt(to.x + sin * 0.72, to.z + cos * 0.72, y), aft = s.groundAt(to.x - sin * 0.72, to.z - cos * 0.72, y);
           player.position.y += ((fore + aft) / 2 - y) * Math.min(1, dt * 18); grounded = wasGrounded = true;
@@ -893,15 +896,18 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     rig.reset({ x: player.position.x, y: player.position.y, z: player.position.z, heading }); return true; }
   const api = { renderer, camera, controls, pipeline, player, canvas, setWorld, goTo, face, background, ready, set hurry(on) { hurry = on; },
     /** The way one is going, as [x, z] in metres a second. */
-    get going() { return riding ? [Math.sin(ride.heading) * ride.v, Math.cos(ride.heading) * ride.v] : keys.size && spawn ? [Math.sin(heading) * 4.6, Math.cos(heading) * 4.6] : [0, 0]; },
+    get going() { return riding ? [Math.sin(ride.heading) * ride.v, Math.cos(ride.heading) * ride.v] : steering() && spawn ? [Math.sin(heading) * 4.6, Math.cos(heading) * 4.6] : [0, 0]; },
     /** The motorcycle of the 'code' style: null in the others. onRide is told 'riding', 'walking' or 'near' (it was brought). */
     ride: code ? { get on() { return riding; }, get speed() { return ride.v; }, /** no faster than this under power, for a stretch that is not built yet */ set limit(v) { slowTo = v; }, bike: moth.group, toggle: toggleRide, set onRide(f) { onRide = f; } } : null,
+    /** Where the thumb is on the stick, and a button held: 'Space' jumps, or stops the motorcycle. */
+    setStick(x, y) { stick.x = x; stick.y = y; },
+    press(code, down) { if (!down) return void keys.delete(code); if (code === 'Space') jumpRequested = true; keys.add(code); },
     setQualityLock(on) {
       qualityLock = !!on;
       Object.assign(auto, { step: 0, frames: 0, time: 0, good: 0, skip: true, last: performance.now() });
       api.setLight(false);
     },
-    setLight(on) { lightOn = !!on && !qualityLock; renderer.setPixelRatio(qualityLock ? 2 : Math.min(window.devicePixelRatio, lightOn ? 1 : 2)); resize(); world?.setLight?.(lightOn); }, setCamera, resetPosition, loadAvatar, turnAvatar, exportGLB, takePhoto, loadModels, startRecording, setFinish, stepFrame, keys, setBackdrop(on) { backdropOn = on; world?.setBackdrop?.(on); }, setOutline(amount) { pipeline.setOutline(amount); }, setReflections(on) { mirror.on = on; }, setBlur(amount) { blur = amount; }, setFov(deg) { baseFov = deg; if (!following) { camera.fov = deg; camera.updateProjectionMatrix(); } }, previewTime(hour) { if (world) renderer.toneMappingExposure = world.previewTime(hour); },
+    setLight(on) { lightOn = !!on && !qualityLock; renderer.setPixelRatio(sharpness()); resize(); world?.setLight?.(lightOn); }, setCamera, resetPosition, loadAvatar, turnAvatar, exportGLB, takePhoto, loadModels, startRecording, setFinish, stepFrame, keys, setBackdrop(on) { backdropOn = on; world?.setBackdrop?.(on); }, setOutline(amount) { pipeline.setOutline(amount); }, setReflections(on) { mirror.on = on; }, setBlur(amount) { blur = amount; }, setFov(deg) { baseFov = deg; if (!following) { camera.fov = deg; camera.updateProjectionMatrix(); } }, previewTime(hour) { if (world) renderer.toneMappingExposure = world.previewTime(hour); },
     setPolicy(next) { policy = next; if (world && !surface().canWalk(player.position.x, player.position.z, player.position.y, policy)) { const out = surface().nearestFree(player.position.x, player.position.z, policy); if (out) player.position.set(out[0], surface().groundAt(out[0], out[1], null), out[1]); else resetPosition(); } },
     gpu, get world() { return world; }, get following() { return following; }, get recording() { return recording; }, renderOnce: () => frame(performance.now()) };
   return api;

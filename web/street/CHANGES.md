@@ -15,4 +15,6 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
   sends the result to the graphics card, and `enter` then only swaps. `src/ground-update.js` paints ahead at speed. With `raw.origin`, lamps, poles and trees are counted from a point
   common to neighbouring squares (`walkEven`, `chances` in `src/geo.js`), and a building's `seed` may come with the map.
 - **Roads meet smoothly on hills.** `src/surface.js`: a road may be as steep as the land it lies on, and `easeJunctions` brings the paving round every meeting into one surface.
+- **Phones and tablets** (`HAKONIWA_START.lite`). `src/style/slim.js` (new) halves the larger pictures of a town; `src/app.js` asks for smaller ground pictures and shadows; `src/play.js`: `lite`,
+  and `setStick(x, y)` and `press(code, down)` for controls on the screen. Without `lite` nothing changes.
 - **three.js 0.187.** The paint shader's `vColor` is a `vec4`, and shadows use `PCFShadowMap`.

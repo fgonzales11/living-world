@@ -1,13 +1,15 @@
 /**
  * Into the street, in whatever city the map shows: a button that opens street.html at the point the camera looks at, in the map's own light and
  * weather. The map stays mounted behind it and stops drawing, as it does for San Francisco's waterfront (sf-street.ts); coming back, the camera
- * goes to where the walk ended.
+ * goes to where the walk ended. On a phone or a tablet the two would not fit in what the browser gives one page: there the street takes the map's place,
+ * and its ← Map button opens the map again.
  */
 import type { Engine } from '../engine/engine.ts';
 import type { Clock } from './clock.ts';
 import { makeFrame, toLat, toLon } from '../stream/frame.ts';
 import { seasonAt, streetWeather } from '../street/walk.ts';
 import { CITY } from '../../../shared/city.ts';
+import { isTouch } from '../engine/device.ts';
 import { h, svg } from './dom.ts';
 
 const DOOR = 'M5 21V4l9-1.5v19zM14 5h5v16M3 21h18M11 12v1.5';
@@ -18,6 +20,7 @@ export function enterStreet(engine: Engine, clock: Clock, app: Fly, at: { lat: n
   if (open) return;
   const name = at.name ?? (/°/.test(CITY.name) ? '' : CITY.name), q = new URLSearchParams({ at: `${at.lat.toFixed(6)},${at.lon.toFixed(6)}`, hour: clock.lightHour().toFixed(2), weather: streetWeather(clock.weather()), season: seasonAt(clock.now(), at.lat) });
   if (name) q.set('name', name); if (engine.basemap === 'matrix') q.set('basemap', 'matrix');   // Matrix has streets of its own: always a wet night (walk.ts)
+  if (isTouch()) { leave(engine); location.href = 'street.html?' + q; return; }
   const frame = h('iframe', { title: name ? `${name} at street level` : 'Street level', allow: 'fullscreen' }), dialog = h('dialog', { class: 'street', 'aria-label': name ? `Walk in ${name}` : 'Walk here' }, frame);
   const wasManual = engine.manual; let last: { lat: number; lon: number } | null = null;
   const heard = (e: MessageEvent) => {
@@ -28,6 +31,11 @@ export function enterStreet(engine: Engine, clock: Clock, app: Fly, at: { lat: n
   dialog.onclose = () => { removeEventListener('message', heard); frame.src = 'about:blank'; dialog.remove(); open = null; engine.manual = wasManual; if (last) app.fly(last.lon, last.lat, 700); };
   document.body.append(dialog); open = dialog; dialog.showModal(); engine.manual = true;
   frame.onload = () => frame.focus(); frame.src = 'street.html?' + q;
+}
+/** The map goes as the street opens. A browser may keep a page it has left, to go back to it at once: what the map holds on the graphics card is given up, and it starts again if it is come back to. */
+function leave(engine: Engine) {
+  addEventListener('pagehide', () => { engine.r.domElement.addEventListener('webglcontextlost', (e) => e.stopImmediatePropagation(), { capture: true }); engine.r.forceContextLoss(); }, { once: true });
+  addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 }
 /** The rail's button. The point entered is the one in the middle of the view. */
 export function enterButton(engine: Engine, clock: Clock, app: Fly) {

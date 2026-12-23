@@ -11,6 +11,8 @@ import { WALK_POLICIES } from './surface.js';
 import { applyConditions, TIMES, WEATHERS, SEASONS } from './atmosphere.js';
 import { t, getLanguage, setLanguage, LANGUAGES } from './i18n.js';
 import { makeZip } from './zip.js';
+import { slimSteps } from './style/slim.js';
+import { finish } from './steps.js';
 import { CODE_GROUND, ROAD } from './style/code-look.js';
 import { registerLandmarks, registerBuilder, listLandmarks } from './landmarks.js';
 
@@ -104,7 +106,9 @@ export async function boot() {
   let lastStatus = ['status.loading', {}];
   const status = (key, values = {}) => { lastStatus = [key, values]; byId('status').textContent = key.includes('.') && !key.includes(' ') ? t(key, values) : key; };
   if (location.protocol.startsWith('http') && !start.source) await loadLandmarkPacks();
-  const game = createGame(byId('view'), { finish: 'real', style: start.style, onStatus: status, onAutoLight: (step, fps) => { byId('light').checked = true;
+  // HAKONIWA_START.lite: a phone or a tablet, which closes a page that holds too much. Its town is made of smaller pictures (style/slim.js) and starts in 'run lighter'.
+  const lite = Boolean(start.lite), make = lite ? { shadowSize: 1536, nearPixels: 1024, tilePixels: 1024 } : {};
+  const game = createGame(byId('view'), { finish: 'real', style: start.style, lite, onStatus: status, onAutoLight: (step, fps) => { byId('light').checked = true;
     if (step === 1) byId('reflect').checked = false;
     if (step === 2) { byId('finish').value = 'plain'; byId('outline-row').hidden = true; }
     status(step === 1 ? 'status.autoLight' : 'status.autoPlain', { fps }); } });
@@ -188,7 +192,8 @@ export async function boot() {
       const look = dressed(preset);
       mine.job = game.background((function* () {
         const scene = mine.scene = yield* sceneSteps(raw, preset, regionOptions()); yield 'scene';
-        const world = mine.world = yield* townSteps(scene, look, { ahead: true }); yield 'built';
+        const world = mine.world = yield* townSteps(scene, look, { ...make, ahead: true }); yield 'built';
+        if (lite) yield* slimSteps(world.city, world.environment);
         yield* game.ready(world, shift);
       })());
       await mine.job; mine.ready = ahead === mine && !mine.job.chore.stopped;
@@ -220,7 +225,7 @@ export async function boot() {
     const look = dressed(preset);
     if (previous) disposeWorld(previous);   // free the old town's buffers and textures before the new one is built, so the two are never both held by the graphics card
     if (preset.dress !== 'local' || (scene.region?.words ?? 'ja') === 'ja') await (await import('./fonts.js')).fontsReady;   // the faces of Japanese signs (fonts.js, two megabytes) must be there before the first sign is painted
-    state.world = buildWorld(scene, look);
+    state.world = buildWorld(scene, look, make); if (lite) finish(slimSteps(state.world.city, state.world.environment));
     const origin = state.raw || state.scene, keep = Boolean(previous) && state.builtFrom === origin;   // when only the look changed and the place is the same, the character and camera stay put
     state.builtFrom = origin;
     const shift = state.shift || null; state.shift = null;
@@ -338,7 +343,7 @@ export async function boot() {
   byId('sample').onclick = guard(async () => { status('status.sample'); state.raw = await loadJSON('examples/demo-town/raw.json'); state.scene = null; await rebuild(); });
   byId('policy').onchange = () => { game.setPolicy(byId('policy').value); game.canvas.focus(); };
   byId('reflect').onchange = () => { game.setReflections(byId('reflect').checked); game.canvas.focus(); };
-  if (game.gpu.software) { byId('light').checked = true; game.setLight(true); game.setReflections(false); }   // no graphics chip at all: start light
+  if (game.gpu.software || lite) { byId('light').checked = true; game.setLight(true); game.setReflections(false); }   // no graphics chip at all, or a phone's: start light
   const lock = byId('quality-lock');
   lock.onchange = () => {
     byId('light').disabled = lock.checked;
