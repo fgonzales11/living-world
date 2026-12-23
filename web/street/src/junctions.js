@@ -22,12 +22,13 @@ export function findJunctions(scene) {
     const own = new Set(node.ends.map(e => e.road));
     for (const { r, index } of roads) {
       if (own.has(index) || node.through.has(index)) continue;
+      if (Boolean(r.raised) !== node.ends.some(e => scene.roads[e.road].raised)) continue;   // one passes over the other
       const a = r.points[0], b = r.points.at(-1);
       if (Math.hypot(a[0] - node.x, a[1] - node.z) < 2.5 || Math.hypot(b[0] - node.x, b[1] - node.z) < 2.5) continue;   // two ends meeting count as separate nodes
       if (distToPolyline(node.x, node.z, r.points) < 1.5) { node.through.add(index); node.arms += 2; node.kinds.add(r.kind); node.width = Math.max(node.width, r.width + r.sidewalk * 2); node.carriage = Math.max(node.carriage, r.width); }
     }
   }
-  const list = [...nodes.values()].filter(n => n.arms >= 3);
+  const list = [...nodes.values()].filter(n => n.arms >= 3 && !n.ends.every(e => scene.roads[e.road].raised));
   const near = (x, z, radius) => list.some(n => Math.hypot(n.x - x, n.z - z) < radius + n.width / 2);
   return { list, near, at: p => { const n = nodes.get(key(p)); return n && n.arms >= 3 ? n : null; } };
 }

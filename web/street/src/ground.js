@@ -18,6 +18,7 @@ import { Grid, distanceField, strokeLine, walkPolyline, polylineLength, distToPo
 import { Batch, FineBatch } from './mesh.js';
 import { rng } from './geo.js';
 import { C } from './surface.js';
+import { shoreCut } from './quays.js';
 import { lifeTime } from './life.js';
 import { lotRnd, mixHex, lotBlobs, urbanField } from './lot.js';
 import { groundPattern, toTexture, waterTexture, rippleNormal } from './textures.js';
@@ -174,7 +175,7 @@ export function groundPainter(scene, preset, surface) {
     };
   }
   const selectBuildings=indexed(scene.buildings.filter(b=>!surface.overheadParts?.has(b)),b=>b.rings[0],()=>36);
-  const selectRoads=indexed(scene.roads,r=>r.points,r=>Math.max(26,(r.width||0)*2+(r.sidewalk||0)*2));
+  const selectRoads=indexed(scene.roads.filter(r=>!r.raised),r=>r.points,r=>Math.max(26,(r.width||0)*2+(r.sidewalk||0)*2));
   // These samples and drain locations belong to the map. Repainting a
   // detail tile must not append duplicates to the simulation export.
   const roadSamples=new Map();
@@ -613,7 +614,7 @@ export function groundPainter(scene, preset, surface) {
     ctx.lineCap = 'butt';
     // (under a deck over land — a footbridge, a station deck — the ground is plain paved ground, not a grassy river bank)
     { const underDeck = pattern(ctx, 'lot', mixHex(G.lot, '#8f8b84', 0.6), 0.9);
-      for (const b of surface.bridges) if (b.points.length > 2) stroke(ctx, b.points.slice(1, -1).map(p => [p[0], p[1]]), b.width + 0.3, b.deck ? underDeck : bank); }
+      for (const b of surface.bridges) if (b.points.length > 2 && !b.raised) stroke(ctx, b.points.slice(1, -1).map(p => [p[0], p[1]]), b.width + 0.3, b.deck ? underDeck : bank); }
     ctx.lineCap = 'round';
     // shadow at the foot of buildings (blends the join with the ground)
     for (const b of nearby) if (!b.style?.hide && !(b.minHeight>0)) for (const ring of b.rings) {
@@ -884,7 +885,7 @@ export function* groundSteps(scene, preset, surface, options = {}, paint=groundP
     stationTiles.length=0;
     delete group.finishStation;
   };
-  const cells = n - 1, detail = detailTexture();
+  const cells = n - 1, detail = detailTexture(), cuts = shoreCut(surface);
   // Fine pictures for close range. The base picture is about 10 cm per pixel, so white lines and paving blur when seen up close.
   // The area around the player is repainted by the same painter at a finer scale and swapped in by the ground shader; it is repainted when the player moves away.
   const makeLevel = span => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = options.nearPixels || 2048; const texture = toTexture(canvas, { repeat: false }); return { span, canvas, ctx: canvas.getContext('2d'), texture, rect: new THREE.Vector4(0, 0, span, 0), at: null }; };
@@ -899,13 +900,14 @@ export function* groundSteps(scene, preset, surface, options = {}, paint=groundP
     yield* paint(canvas.getContext('2d'), x0, z0, span, tilePixels); yield 'tile';
     const texture = toTexture(canvas, { repeat: false });
     if(surface.stationSquare)stationTiles.push({texture,x0,z0,span});
-    const w = c1 - c0 + 1, h = r1 - r0 + 1, pos = new Float32Array(w * h * 3), uv = new Float32Array(w * h * 2), index = [];
+    const w = c1 - c0 + 1, h = r1 - r0 + 1, index = [], shore = []; let pos = new Float32Array(w * h * 3), uv = new Float32Array(w * h * 2);
     for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
       const i = r * w + c, gi = (r0 + r) * n + c0 + c;
       pos[i * 3] = x0 + c * step; pos[i * 3 + 1] = heights[gi]; pos[i * 3 + 2] = z0 + r * step;
       uv[i * 2] = c * step / span; uv[i * 2 + 1] = r * step / span;
-      if (c + 1 < w && r + 1 < h) index.push(i, i + w, i + 1, i + 1, i + w, i + w + 1);
+      if (c + 1 < w && r + 1 < h) if (surface.terrain.split?.[gi]) for (const f of cuts.cell(gi).faces) shore.push(...f); else index.push(i, i + w, i + 1, i + 1, i + w, i + w + 1);
     }
+    if (shore.length) { const k0 = w * h, p2 = new Float32Array((k0 + shore.length) * 3), u2 = new Float32Array((k0 + shore.length) * 2); p2.set(pos); u2.set(uv); shore.forEach(([x, y, z], k) => { p2.set([x, y, z], (k0 + k) * 3); u2.set([(x - x0) / span, (z - z0) / span], (k0 + k) * 2); index.push(k0 + k); }); pos = p2; uv = u2; }   // the squares a quay runs through are cut along it (quays.js)
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(index);
     g.computeVertexNormals();
@@ -998,7 +1000,7 @@ export function* buildWater(scene, preset, surface) {
       vec4 flowColor = mix(texture2D(map, vMapUv - flowStep * flowA), texture2D(map, vMapUv - flowStep * flowB + 0.37), abs(1.0 - 2.0 * flowA));
       float streak = smoothstep(0.62, 0.9, flowColor.g) * length(vFlow);                   // fast water shows white streaks
       diffuseColor *= flowColor; diffuseColor.rgb += streak * 0.10;
-      float wetK = texture2D(uWetMask, vWetUv / uWetSize + 0.5).r; if (wetK < 0.3) discard; diffuseColor.a *= smoothstep(0.3, 0.55, wetK);`);
+      float wetK = max(abs(vWetUv.x), abs(vWetUv.y)) > uWetSize * 0.5 ? 1.0 : texture2D(uWetMask, vWetUv / uWetSize + 0.5).r; if (wetK < 0.3) discard; diffuseColor.a *= smoothstep(0.3, 0.55, wetK);`);
     shader.fragmentShader = 'uniform sampler2D uRefl, uWetMask;\nuniform float uReflStrength, uLifeTime, uWetSize;\nvarying vec4 vReflCoord;\nvarying vec2 vFlow;\nvarying vec2 vWetUv;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       if (uReflStrength > 0.0) {
         vec2 ruv = vReflCoord.xy / vReflCoord.w + normal.xy * 0.035;
@@ -1084,8 +1086,10 @@ export function* buildBridges(scene, preset, surface) {
   const railKey = `c|${rail.color}`, railDark = `c|${new THREE.Color(rail.color).multiplyScalar(0.78).getHexString().replace(/^/, '#')}`;
   /* how far the roof of the building at this spot stands above a deck at height y (0 or less: no building here, or the deck passes over its roof) */
   const roofOver = (x, z, y) => { if (surface.classAt(x, z) !== 30) return 0; for (const b of scene.buildings) { const r = b.rings?.[0]; if (!r) continue; let inside = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > z) !== (r[j][1] > z) && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) inside = !inside; if (inside) return surface.heightAt(x, z) + (b.height || 3) - y; } return 0; };
-  const allDecks = surface.bridges.filter(b => b.deck), deckOthers = me => allDecks.filter(o => o !== me && o.points.some(p => me.points.some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 30)));
-  for (const bridge of surface.bridges) {
+  const flyovers = surface.bridges.filter(b => b.raised), allDecks = surface.bridges.filter(b => b.deck), deckOthers = me => allDecks.filter(o => o !== me && o.points.some(p => me.points.some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 30)));
+  const besideDeck = (o, x, z, y) => { for (let k = 1; k < o.points.length; k++) { const [cx, cz, cy] = o.points[k - 1], [ex, ez, ey] = o.points[k], ux = ex - cx, uz = ez - cz, l2 = ux * ux + uz * uz; if (!l2) continue; const t = Math.max(0, Math.min(1, ((x - cx) * ux + (z - cz) * uz) / l2)); if (Math.hypot(x - cx - t * ux, z - cz - t * uz) < o.width / 2 + 0.2 && Math.abs(cy + (ey - cy) * t - y) < 1.2) return true; } return false; };
+  const besideDeckBelow = (o, x, z, y) => { for (let k = 1; k < o.points.length; k++) { const [cx, cz, cy] = o.points[k - 1], [ex, ez] = o.points[k], ux = ex - cx, uz = ez - cz, l2 = ux * ux + uz * uz; if (!l2) continue; const t = Math.max(0, Math.min(1, ((x - cx) * ux + (z - cz) * uz) / l2)); if (Math.hypot(x - cx - t * ux, z - cz - t * uz) < o.width / 2 + 0.6 && cy < y - 1.5) return true; } return false; };
+  let spanned = 0; for (const bridge of surface.bridges) { if (++spanned % 4 === 0) yield 'bridge';
     if (bridge.landmark) continue;                                       // a landmark builds this one
     if (bridge.points.length < 2 || Math.hypot(bridge.points.at(-1)[0] - bridge.points[0][0], bridge.points.at(-1)[1] - bridge.points[0][1]) < 1.5) continue;   // very short scraps do not become bridges
     const road = scene.roads[bridge.road], style = preset.roads[bridge.kind], w = bridge.width / 2;
@@ -1094,7 +1098,7 @@ export function* buildBridges(scene, preset, surface) {
     const real = bridge.points, pts = [...real];
     const leads = [false, false];
     for (const [end, next, atStart] of [[real[0], real[1], true], [real.at(-1), real.at(-2), false]]) {
-      if (bridge.deck && bridge.join[atStart ? 0 : 1]) {                  // where a deck runs on into another piece of deck, its floor carries on level a little way under the other: no wedge of daylight at an angled join
+      if ((bridge.deck || bridge.raised) && bridge.join[atStart ? 0 : 1]) {                  // where a deck runs on into another piece of deck, its floor carries on level a little way under the other: no wedge of daylight at an angled join
         const len = Math.hypot(end[0] - next[0], end[1] - next[1]) || 1, lead = [end[0] + (end[0] - next[0]) / len * 0.9, end[1] + (end[1] - next[1]) / len * 0.9, end[2] - 0.012];
         if (atStart) pts.unshift(lead); else pts.push(lead); leads[atStart ? 0 : 1] = true; continue; }
       const len = Math.hypot(end[0] - next[0], end[1] - next[1]) || 1, x = end[0] + (end[0] - next[0]) / len * 1.2, z = end[1] + (end[1] - next[1]) / len * 1.2;
@@ -1147,6 +1151,8 @@ export function* buildBridges(scene, preset, surface) {
         face('slab', lip, -0.02, lipLow); shelf('slab', so, lip, -0.02); shelf('web', web, lip, lipLow);
         face('web', web, lipLow, -thick + flange); shelf('girder', web, so, -thick + flange); face('girder', so, -thick + flange, -thick);
         const mx = (ax + bx) / 2 + px * s, mz = (az + bz) / 2 + pz * s, my = (ay + by) / 2, tilt = by - ay;
+        if (bridge.raised) {                                             // a flyover: a plain parapet, left out where another deck runs into this one
+          if (flyovers.some(o => o !== bridge && besideDeck(o, mx, mz, my))) continue; surface.solids.as('bridge_rail').segment(ax + px * s, az + pz * s, bx + px * s, bz + pz * s, 0.1, 0.95, Math.min(ay, by)); const hi = bridge.kind === 'rail' ? 0.55 : 0.86, si = s - side * 0.16; face('slab', so, hi, kh); face('slab', si, hi, top); shelf('girder', si, so, hi); continue; }
         if (!bridge.deck) surface.solids.as('bridge_rail').segment(ax + px * s, az + pz * s, bx + px * s, bz + pz * s, 0.08, rail.height + 0.1, Math.min(ay, by));   // railing (it can be jumped, but beyond it is the river)
         // The railing: a handrail with some thickness, a mid rail and a foot rail, posts with caps, and on road bridges thin balusters between the rails
         const bar = (y0, y1, t, keyName = 'rail') => { for (const o of [s + t, s - t]) batch.quad(keyName, P(ax, az, ay, o, y1), P(bx, bz, by, o, y1), P(bx, bz, by, o, y0), P(ax, az, ay, o, y0)); shelf(keyName, s - t, s + t, y1); shelf(keyName, s - t, s + t, y0); };
@@ -1187,10 +1193,10 @@ export function* buildBridges(scene, preset, surface) {
         surface.solids.as('pillar').circle(x, z, 0.3, Math.max(0.5, y - thick - 0.6 - g), g); }   /* it stops under the deck: one walks over its head */
       continue; }
     // end posts (the four corners of the bridge) and abutments
-    for (const [end, next] of [[real[0], real[1]], [real.at(-1), real.at(-2)]]) {
+    for (const [end, next] of [[real[0], real[1]], [real.at(-1), real.at(-2)]]) { if (bridge.raised && (bridge.join[end === real[0] ? 0 : 1] || Math.max(Math.abs(end[0]), Math.abs(end[1])) > scene.size / 2 - 4)) continue;
       const len = Math.hypot(next[0] - end[0], next[1] - end[1]) || 1, ux = (next[0] - end[0]) / len, uz = (next[1] - end[1]) / len;
-      for (const side of [-1, 1]) batch.box('girder', end[0] - uz * side * w, end[2] + (rail.height + 0.25) / 2, end[1] + ux * side * w, ux, uz, 0.2, (rail.height + 0.25) / 2, 0.2, { bottom: true });
-      for (const side of [-1, 1]) { const ex = end[0] - uz * side * w, ez = end[1] + ux * side * w;                                    // a cap stone on each end post, and the bridge's name plate on its road face
+      if (!bridge.raised) for (const side of [-1, 1]) batch.box('girder', end[0] - uz * side * w, end[2] + (rail.height + 0.25) / 2, end[1] + ux * side * w, ux, uz, 0.2, (rail.height + 0.25) / 2, 0.2, { bottom: true });
+      if (!bridge.raised) for (const side of [-1, 1]) { const ex = end[0] - uz * side * w, ez = end[1] + ux * side * w;                                    // a cap stone on each end post, and the bridge's name plate on its road face
         fine.box('c|#8f8b82', ex, end[2] + rail.height + 0.25 + 0.035, ez, ux, uz, 0.235, 0.035, 0.235); fine.box('c|#a9a59b', ex, end[2] + rail.height + 0.25 + 0.085, ez, ux, uz, 0.16, 0.02, 0.16);
         fine.box('c|#3d4a44', ex + uz * side * 0.205, end[2] + rail.height * 0.72, ez - ux * side * 0.205, ux, uz, 0.12, 0.18, 0.008); fine.box('c|#c9b46a', ex + uz * side * 0.214, end[2] + rail.height * 0.72, ez - ux * side * 0.214, ux, uz, 0.07, 0.14, 0.003); }
       batch.quad('joint', [end[0] - uz * w, end[2] + top + 0.014, end[1] + ux * w], [end[0] + uz * w, end[2] + top + 0.014, end[1] - ux * w], [end[0] + uz * w + ux * 0.14, end[2] + top + 0.014, end[1] - ux * w + uz * 0.14], [end[0] - uz * w + ux * 0.14, end[2] + top + 0.014, end[1] + ux * w + uz * 0.14]);   // expansion joint
@@ -1204,7 +1210,9 @@ export function* buildBridges(scene, preset, surface) {
       batch.box('pier', x, (end[2] - 0.06 + low) / 2, z, -uz, ux, w + 0.1, (end[2] - 0.06 - low) / 2, 0.9, { bottom: true });
     }
     // piers
-    if (bridge.width > 6) for (let i = 5; i < real.length - 4; i += 8) {
+    if (bridge.width > 6 || bridge.raised) for (let i0 = 5; i0 < real.length - 4; i0 += bridge.raised ? 7 : 8) { let i = i0;
+      // (a flyover's columns keep clear of the roads, tracks and roofs beneath, and of the decks of other levels)
+      if (bridge.raised) { i = [0, 1, -1, 2, -2].map(o => i0 + o).find(k => real[k] && [-0.6, 0, 0.6].every(o => { const a = real[k - 1] || real[k], b = real[k + 1] || real[k], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, x = real[k][0] - (b[1] - a[1]) / L * w * o, z = real[k][1] + (b[0] - a[0]) / L * w * o, c = surface.classAt(x, z); return !(c >= 13 && c <= 17) && c !== 9 && c !== 30 && !surface.railAt(x, z) && !flyovers.some(q => q !== bridge && besideDeckBelow(q, x, z, real[k][2])); })); if (i == null) continue; }
       const [x, z, y] = real[i], ground = surface.heightAt(x, z);
       if (y - ground < 1.5) continue;
       const a = real[i - 1], b = real[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;

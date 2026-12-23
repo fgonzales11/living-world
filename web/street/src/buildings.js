@@ -37,6 +37,8 @@ import { FACES } from './trades.js';
 import { mappedTrade, trades, oldTrades, officeTrades, words as localWords } from './dress.js';
 import { facadeTexture, roofTexture, signTexture, awningTexture, norenTexture, acUnitTexture, standBoardTexture, windowAtlasTexture, shopAtlasTexture, shade, HOUSE_WINDOWS, castleStoneTexture, brickTexture, ashlarTexture, patinaTexture, plasterTexture, grimeTexture, goldLeafTexture, timberTexture, lanternTexture, paintTexture, dragonTexture, tabletTexture, ruinTexture, mirrorGlassTexture, castConcreteTexture } from './textures.js';
 import { C } from './surface.js';
+import { footing } from './footing.js';
+import { standing } from './standing.js';
 
 const pick = (list, random) => list[Math.floor(random() * list.length)];
 
@@ -376,8 +378,8 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
     const outer = b.rings[0], [cx, cz] = centroid(outer), box = orientedBox(outer);
     const baseWall = style.wall || pick(spec.walls, random), roofColor = style.roof || b.roofSample || pick(spec.roofs, random);
     const hs = outer.map(([x, z]) => surface.heightAt(x, z)).sort((p, q) => p - q);
-    const low = hs[0], podium = spec.podium || 0;
-    const base = hs[Math.floor(hs.length / 2)] + podium;
+    const foot = footing(surface, outer, scene.roads[b.road]), low = foot.low + 0.5, podium = spec.podium || 0;
+    const base = foot.base + podium; if ((foot.deck === 'piles' || foot.deck === 'hull') && !podium) standing(foot, outer, { batch, fine, surface });
     const planes = !style.height && !style.roofShape && b.roofPlanes?.length ? b.roofPlanes : null;
     const ridge = Math.max(2.2,style.height || b.height);
     const rise = planes ? -planes.reduce((y,face)=>face.reduce((m,p)=>Math.min(m,p[1]),y),0)+.085 : 0;

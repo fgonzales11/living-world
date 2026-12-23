@@ -14,7 +14,8 @@ import { fringeCollector } from '../../street/src/style/fringe.js';
 import { shopName } from '../../street/src/shop-signs.js';
 import { direct } from '../stream/source.ts';
 import { makeFrame, lonToTx, latToTy, txToLon, tyToLat, toX, toN } from '../stream/frame.ts';
-import { terrain } from './terrain.ts';
+import { survey, settle } from './terrain.ts';
+import { outsideMask } from './outside.ts';
 import { regionOf, type Region } from './region.ts';
 import { hungAbout } from './cables.ts';
 import { buildingsAround } from './around.ts';
@@ -50,6 +51,8 @@ const LAND: Record<string, string> = {
   wood: 'wood', forest: 'wood', orchard: 'wood', scrub: 'grass', shrub: 'grass', heath: 'grass', cemetery: 'cemetery', grave_yard: 'cemetery', sand: 'sand', beach: 'beach', shingle: 'beach', pitch: 'pitch', playground: 'playground', schoolyard: 'playground', track: 'pitch', farmland: 'farmland',
   plaza: 'plaza', pedestrian: 'plaza', residential: 'residential', commercial: 'commercial', retail: 'retail', industrial: 'industrial', railway: 'industrial', school: 'school', kindergarten: 'school', university: 'university', college: 'college', education: 'school', hospital: 'hospital', clinic: 'hospital',
 };
+/** What is built out into the water, and stands above it though the map's water runs beneath. */
+const SHORE = new Set(['pier', 'quay', 'breakwater', 'groyne', 'dam']), MOLE = new Set(['pier', 'breakwater', 'groyne']);
 /** What a place is → [class, subclass], for a building's use and its front. Offices upstairs, services and the like are left out: they have no shop front. */
 const PLACE: Record<string, [string, string]> = {
   restaurant: ['restaurant', ''], casual_eatery: ['restaurant', ''], food_and_drink: ['restaurant', ''], fast_food_restaurant: ['fast_food', ''], cafe: ['cafe', ''], coffee_shop: ['cafe', ''], smoothie_juice_bar: ['cafe', ''], bakery: ['bakery', ''], dessert_shop: ['ice_cream', 'confectionery'],
@@ -118,16 +121,18 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
   const f = makeFrame(lat, lon, 1), half = size / 2, X = (lo: number) => toX(f, lo), Z = (la: number) => -toN(f, la);
   const raw = { buildings: [] as any[], roads: [] as any[], rails: [] as any[], water: [] as any[], waterways: [] as any[], areas: [] as any[], pois: [] as any[], trees: [] as any[] };
   const osm = { ways: [] as any[], nodes: [] as any[], towers: [] as any[], powerLines: [] as any[], businesses: [] as any[], buildingDetails: [] as any[], sites: [] as any[], source: 'Overture Maps (OpenStreetMap)', licence: 'ODbL', fetched: new Date().toISOString().slice(0, 10) };
+  const reach = size > 300 ? 660 : 320, wide: Pt[][][] = [], mainland: Pt[][][] = [], decks: { points: Pt[]; width: number }[] = [];                  // the water and piers round about, past the square too, and the bridges in it
   const fringe = fringeCollector(half), countries: Record<string, number> = {}, seen = new Set<string>();
   const about = buildingsAround(half, near ? 260 : 620, near ? 1100 : 5200);
   // a polygon cut at a tile's edge comes in pieces that share its id: they are cut to their own tiles and joined again
   const joined = new Map<string, { q: Props; kind: string; parts: Pt[][][] }>();
 
-  type Tile = { box: [number, number, number, number]; at: (p: [number, number], ext: number) => Pt; own: (x: number, z: number) => boolean };
+  type Tile = { box: [number, number, number, number]; around: [number, number, number, number]; at: (p: [number, number], ext: number) => Pt; own: (x: number, z: number) => boolean };
   const tile = (z: number, tx: number, ty: number): Tile => {
     const e = [X(txToLon(tx, z)), Z(tyToLat(ty, z)), X(txToLon(tx + 1, z)), Z(tyToLat(ty + 1, z))] as const;
     const box: Tile['box'] = [Math.max(-half, e[0]), Math.max(-half, e[1]), Math.min(half, e[2]), Math.min(half, e[3])];
-    return { box, at: ([u, v], ext) => [X(txToLon(tx + u / ext, z)), Z(tyToLat(ty + v / ext, z))], own: (x, zz) => x >= box[0] && x < box[2] && zz >= box[1] && zz < box[3] };
+    const far = half + reach, around: Tile['box'] = [Math.max(-far, e[0]), Math.max(-far, e[1]), Math.min(far, e[2]), Math.min(far, e[3])];
+    return { box, around, at: ([u, v], ext) => [X(txToLon(tx + u / ext, z)), Z(tyToLat(ty + v / ext, z))], own: (x, zz) => x >= box[0] && x < box[2] && zz >= box[1] && zz < box[3] };
   };
   const poly = (t: Tile, ft: Feature, ext: number, kind: string, tag: string, id?: string) => {
     for (const g of ft.geom as [number, number][][][]) {
@@ -135,6 +140,8 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
       const k = kind + (id ?? ft.props.id) + (tag ? '/' + tag : ''), e = joined.get(k) ?? { q: ft.props, kind, parts: [] }; e.parts.push(c); joined.set(k, e);
     }
   };
+  /** The same feature as far as the land round about is drawn. */
+  const about = (t: Tile, ft: Feature, ext: number, to: Pt[][][]) => { for (const g of ft.geom as [number, number][][][]) { const c = clipPolygonRect(g.map((r) => r.map((p) => t.at(p, ext))), ...t.around); if (c) to.push(c); } };
   /** A line's stretch inside a tile's own square, with whether the tile holds all of the line. */
   const line = (t: Tile, g: [number, number][], ext: number): { l: Pt[]; whole: boolean } => ({ l: g.map((p) => t.at(p, ext)), whole: g.every(([u, v]) => u > 0 && v > 0 && u < ext && v < ext) });
 
@@ -198,7 +205,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
             const brunnel = p.bridge ? 'bridge' : p.tunnel ? 'tunnel' : '';
             if (road && !brunnel && !p.layer && !priv) fringe.road(round(p.points), cls[0]);
             for (const part of clipLineRect(p.points, ...t.box)) {
-              const points = round(part);
+              const points = round(part); if (p.bridge) decks.push({ points, width: 10 });
               (road ? raw.roads : raw.rails).push({ points, class: cls[0], subclass: cls[1], brunnel, layer: p.layer, oneway: one, service: q.subclass ?? '', surface: json<any[]>(q.road_surface, [])[0]?.value ?? '' });
               if (road && !p.tunnel) osm.ways.push({ id: q.id, points, highway: q.class, ...(q.subclass === 'crosswalk' ? { crosswalk: 'marked' } : {}), name: q['@name'] ?? null, lanes: null, lanesForward: null, lanesBackward: null, maxspeed: speed, oneway: one, sidewalk: null, turnLanes: null, layer: p.layer, bridge: p.bridge, steps: q.class === 'steps' });
             }
@@ -207,6 +214,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
       }
     } },
     base: { z: 13, need: true, layers: ['land', 'land_use', 'water', 'infrastructure'], take(t, L) {
+      if (t.box[0] >= t.box[2] || t.box[1] >= t.box[3]) { for (const ft of L.water?.features ?? []) if (ft.type === 3 && !dry(ft.props)) about(t, ft, L.water.extent, wide); return; }      // a tile outside the square: only where its water is
       for (const n of ['land_use', 'land']) for (const ft of L[n]?.features ?? []) {
         const q = ft.props;
         if (ft.type === 3) { if (LAND[q.class] && !(q.class === 'pedestrian' && json<Props>(q.source_tags, {}).area === 'no')) poly(t, ft, L[n].extent, 'land', q.class); continue; }
@@ -214,14 +222,15 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
         if (ft.type === 2 && q.class === 'tree_row') for (const g of ft.geom) for (const part of clipLineRect(line(t, g, L[n].extent).l, ...t.box)) raw.trees.push(...along(part, 8).map(([x, z]) => [r2(x), r2(z), species(json<Props>(q.source_tags, {})), 0]));
       }
       for (const ft of L.water?.features ?? []) {
-        const q = ft.props; if (q.is_intermittent || q.class === 'swimming_pool' || (num(q.level) ?? 0) < 0) continue;
-        if (ft.type === 3) poly(t, ft, L.water.extent, 'water', q.class);
+        const q = ft.props; if (dry(q)) continue;
+        if (ft.type === 3) { poly(t, ft, L.water.extent, 'water', q.class); about(t, ft, L.water.extent, wide); }
         else if (ft.type === 2 && ['river', 'canal', 'stream', 'ditch', 'drain'].includes(q.class)) { const tags = json<Props>(q.source_tags, {}); for (const g of ft.geom) for (const part of clipLineRect(line(t, g, L.water.extent).l, ...t.box)) raw.waterways.push({ points: round(part), class: q.class, brunnel: tags.tunnel && tags.tunnel !== 'no' ? 'tunnel' : '' }); }
       }
       for (const ft of L.infrastructure?.features ?? []) {
         const q = ft.props, ext = L.infrastructure.extent, tags = () => json<Props>(q.source_tags, {});
         if (ft.type === 1) for (const p of ft.geom) { const [x, z] = t.at(p, ext); if (t.own(x, z)) point(q, r2(x), r2(z), tags()); }
-        else if (ft.type === 3 && q.class === 'pier') poly(t, ft, ext, 'land', 'plaza');
+        else if (ft.type === 3 && SHORE.has(q.class)) { poly(t, ft, ext, 'land', 'plaza'); about(t, ft, ext, mainland); }
+        else if (ft.type === 2 && MOLE.has(q.class)) for (const g of ft.geom) for (const part of clipLineRect(line(t, g, ext).l, ...t.box).filter((l) => l.length > 1)) raw.areas.push({ rings: [ribbon(part, num(tags().width) ?? (q.class === 'pier' ? 2.4 : 5))], class: 'pier', subclass: q.class, layer: 'transportation', ...(tags().floating === 'yes' ? { floating: true } : {}) });      // a landing stage or a mole drawn as a line
         else if (ft.type === 3 && q.class === 'parking') { const g = tags(); if ((!g.parking || g.parking === 'surface') && !g.building && g.covered !== 'yes') for (const r of ft.geom as [number, number][][][]) { const points = round(r[0].map((p) => t.at(p, ext))), key = 'parking/' + q.id; if (!seen.has(key) && points.some(([x, z]) => Math.abs(x) < half && Math.abs(z) < half)) { seen.add(key); osm.sites.push({ id: q.id, kind: 'parking', points, height: null }); } } }
         else if (ft.type === 2 && (q.class === 'hedge' || q.class === 'power_line')) for (const g of ft.geom) { const l = round(line(t, g, ext).l); if (q.class === 'hedge') for (const part of clipLineRect(l, ...t.box)) osm.sites.push({ id: q.id, kind: 'hedge', points: round(part), height: num(q.height) }); else osm.powerLines.push({ id: q.id, points: l, voltage: null, cables: null }); }
       }
@@ -234,6 +243,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
       }
     } },
   };
+  const dry = (q: Props) => q.is_intermittent || q.class === 'swimming_pool' || (num(q.level) ?? 0) < 0;
   function point(q: Props, x: number, z: number, tags: Props) {
     const key = `${q.class}/${q.id}`; if (seen.has(key)) return; seen.add(key);
     const node = (kind: string, more: Props = {}) => osm.nodes.push({ id: q.id, kind, x, z, name: q['@name'] ?? null, ...more });
@@ -246,8 +256,8 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
   }
 
   log('Reading the streets');
-  const [ground, hung] = await Promise.all([
-    terrain(f, size).catch(() => null),
+  const [surveyed, hung] = await Promise.all([
+    survey(f, size, reach).catch(() => null),
     read === direct ? hungAbout(lat, lon, size).catch((e) => { console.warn('[street] bridges', e); return null; }) : null,
     // the buildings round about, where they lie in other tiles than the square's own: the town can do without them
     near ? null : (async () => {
@@ -256,9 +266,9 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
       await Promise.race([Promise.all(jobs), new Promise((ok) => setTimeout(ok, 4000))]);
     })(),
     ...Object.entries(themes).map(async ([theme, d]) => {
-      const reach = half, la0 = lat - reach / f.mLat, la1 = lat + reach / f.mLat, lo0 = lon - reach / f.mLon, lo1 = lon + reach / f.mLon, jobs: Promise<void>[] = [];
+      const far = theme === 'base' ? half + reach : half, la0 = lat - far / f.mLat, la1 = lat + far / f.mLat, lo0 = lon - far / f.mLon, lo1 = lon + far / f.mLon, jobs: Promise<void>[] = [];
       for (let x = Math.floor(lonToTx(lo0, d.z)); x <= Math.floor(lonToTx(lo1, d.z)); x++) for (let y = Math.floor(latToTy(la1, d.z)); y <= Math.floor(latToTy(la0, d.z)); y++)
-        jobs.push(read(theme, d.z, x, y).then((b) => { return b ? d.take(tile(d.z, x, y), decodeTile(b, d.layers), x, y, d.z) : undefined; }));
+        jobs.push(read(theme, d.z, x, y).then((b) => { return b ? d.take(tile(d.z, x, y), decodeTile(b, d.layers), x, y, d.z) : undefined; }).catch((e) => { const { box } = tile(d.z, x, y); if (box[0] < box[2] && box[1] < box[3]) throw e; }));
       try { await Promise.all(jobs); } catch (e) { if (d.need) throw e; console.warn('[street]', theme, e); }
     }),
   ]);
@@ -270,7 +280,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
     if (polygonArea(rings) < 2) continue;
     if (hung && (kind === 'part' ? hung.towers.has(q.building_id) : hung.towers.has(String(q.id)))) continue;   // the tower of a bridge, which comes with its cables
     if (kind === 'water') raw.water.push({ rings: rings.map(round), class: q.subtype === 'ocean' ? 'ocean' : q.class ?? 'water', brunnel: '' });
-    else if (kind === 'land') raw.areas.push({ rings: rings.map(round), class: q.class === 'pier' ? 'pier' : LAND[q.class] ?? 'plaza', subclass: q.class ?? '', layer: q.class === 'pier' ? 'transportation' : 'land' });
+    else if (kind === 'land') raw.areas.push({ rings: rings.map(round), class: SHORE.has(q.class) ? 'pier' : LAND[q.class] ?? 'plaza', subclass: q.class ?? '', layer: SHORE.has(q.class) ? 'transportation' : 'land', ...(SHORE.has(q.class) && json<Props>(q.source_tags, {}).floating === 'yes' ? { floating: true } : {}) });
     else {
       const floors = num(q.num_floors), hgt = num(q.height), b: any = { rings: fix(rings), height: hgt && hgt > 1.5 && hgt < 1000 ? hgt : null, minHeight: num(q.min_height) ?? 0, record: record(q, floors) }; if (q.id) b.seed = seedOf(String(q.id));
       if (kind === 'part') { const l = parts.get(q.building_id) ?? []; l.push(b); parts.set(q.building_id, l); } else { b.id = q.id; b.has = q.has_parts === true || q.has_parts === 'true'; wholes.push(b); }
@@ -291,10 +301,12 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
   const boxed = raw.buildings.map((b) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of b.rings[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } return { b, x0, x1, z0, z1 }; });
   raw.trees = raw.trees.filter(([x, z]) => !boxed.some((q) => x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && pointInPolygon(x, z, q.b.rings)));
 
+  const ground = surveyed && settle(surveyed, size, { water: [...wide, ...raw.waterways.filter((w) => w.brunnel !== 'tunnel' && w.class === 'river').map((w) => [ribbon(w.points, 8)])], roofs: raw.buildings.filter((b) => !b.minHeight).map((b) => b.rings), bridges: decks });
+  const outside = outsideMask(half, reach, wide, mainland);
   const edge = fringe.finish(), nearby = about.finish(), country = Object.entries(countries).sort((a, b) => b[1] - a[1])[0]?.[0] ?? (await countryAt(lat, lon, read).catch(() => null)), region: Region = regionOf(country);
   if (!raw.buildings.length && !raw.roads.length && !raw.water.length && !raw.areas.length && !raw.rails.length) return null;
   const credits = [{ text: 'Overture Maps Foundation · © OpenStreetMap contributors', link: 'https://www.openstreetmap.org/copyright' }]; if (ground) credits.push({ text: ground.source, link: ground.link });
-  const town = { format: 'hakoniwa-raw-v1', name: name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`, center: [lat, lon], size, credits, ...raw, ...(edge ? { fringe: edge } : {}), ...(nearby ? { around: { buildings: nearby } } : {}), ...(hung ? { hung: hung.mesh } : {}), terrain: ground, osm, country, region };
+  const town = { format: 'hakoniwa-raw-v1', name: name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`, center: [lat, lon], size, credits, ...raw, ...(edge ? { fringe: edge } : {}), ...(nearby ? { around: { buildings: nearby } } : {}), ...(outside ? { outside } : {}), ...(hung ? { hung: hung.mesh } : {}), terrain: ground, osm, country, region };
   Object.defineProperty(town, 'osmReady', { enumerable: false, value: Promise.resolve(osm) });   // nothing is still to come, as it is from the Overpass API
   return town;
 }
@@ -316,6 +328,11 @@ function along(l: Pt[], step: number): Pt[] {
   const out: Pt[] = []; let left = 0;
   for (let i = 1; i < l.length; i++) { const dx = l[i][0] - l[i - 1][0], dz = l[i][1] - l[i - 1][1], L = Math.hypot(dx, dz) || 1; let d = left; for (; d < L; d += step) out.push([l[i - 1][0] + (dx * d) / L, l[i - 1][1] + (dz * d) / L]); left = d - L; }
   return out;
+}
+/** A line as a strip of the given width. */
+function ribbon(l: Pt[], width: number): Pt[] {
+  const side = (s: number) => l.map((p, i) => { const a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [r2(p[0] - ((b[1] - a[1]) / L) * s), r2(p[1] + ((b[0] - a[0]) / L) * s)] as Pt; });
+  return [...side(width / 2), ...side(-width / 2).reverse()];
 }
 /** The country a point lies in, from Overture's boundaries, where no place about it says. */
 async function countryAt(lat: number, lon: number, read: Read): Promise<string | null> {

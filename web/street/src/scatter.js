@@ -879,7 +879,7 @@ export function buildShore(scene, preset, surface) {
   const group = new THREE.Group(); group.name = 'Shore';
   const grid = surface.grid, half = scene.size / 2 - 2, rocks = [], reeds = [], random = rng(scene.water.length * 53 + 7);
   const land = (x, z) => Math.abs(x) < half && Math.abs(z) < half && !surface.wet.at(x, z) && !isRoad(grid.at(x, z)) && grid.at(x, z) !== C.BUILDING && grid.at(x, z) !== C.WATER && !surface.deck.at(x, z);
-  const lines = [...scene.water.flatMap(w => w.rings.map(r => [...r, r[0]])), ...scene.streams.flatMap(s => [-1, 1].map(side => walkPolyline(s.points, 1.5).map(([x, z, dx, dz]) => [x - dz * side * s.width / 2, z + dx * side * s.width / 2])))];
+  const lines = [...scene.water.flatMap(w => w.rings.map(r => Object.assign([...r, r[0]], { sea: w.kind === 'ocean' }))), ...scene.streams.flatMap(s => [-1, 1].map(side => walkPolyline(s.points, 1.5).map(([x, z, dx, dz]) => [x - dz * side * s.width / 2, z + dx * side * s.width / 2])))];
   // Where the bank stands above the water it becomes a stone revetment with a waterside terrace, and here and there stone steps down to the water
   const batch = new Batch(), wallKey = 'wall', capKey = 'cap', ledgeKey = 'ledge';
   let walls = 0, stairs = 0;
@@ -887,7 +887,7 @@ export function buildShore(scene, preset, surface) {
   const keeps = (scene.pois || []).filter(q => q.class === 'castle'), moat = (x, z) => scene.moatWalls && keeps.some(q => Math.hypot(x - q.x, z - q.z) <= 450);
   for (const line of lines) { let prev = null, terrace = [], stair = null, landing = null; const flush = () => { if (terrace.length > 1) surface.addPlatform(terrace, 1.5); terrace = []; };
   for (const [x, z, dx, dz, dist] of walkPolyline(line, 1.7, random() * 1.7)) {
-    const side = land(x - dz * 0.9, z + dx * 0.9) ? 1 : land(x + dz * 0.9, z - dx * 0.9) ? -1 : 0;
+    const side = surface.wet.at(x + dz * 0.9, z - dx * 0.9) && land(x - dz * 0.9, z + dx * 0.9) ? 1 : surface.wet.at(x - dz * 0.9, z + dx * 0.9) && land(x + dz * 0.9, z - dx * 0.9) ? -1 : 0;   // (under a pier the map's shoreline is no shore)
     const wl = side ? surface.waterAt(x - (-dz * side) * 0.8, z - (dx * side) * 0.8) : NaN, inland = side ? grid.at(x + -dz * side * 2.8, z + dx * side * 2.8) : 0;
     if(preset.architecturalDetail && inland===C.SAND){
       flush();stair=null;landing=null;prev=null;continue;
@@ -901,7 +901,7 @@ export function buildShore(scene, preset, surface) {
       const mx = (ax + bx) / 2, mz = (az + bz) / 2, w0 = Math.min(prev.wl, here.wl), t1 = Math.max(prev.top, here.top) + 0.05, nx = (prev.nx + here.nx) / 2, nz = (prev.nz + here.nz) / 2;
       batch.box(wallKey, mx, (w0 - 1 + t1) / 2, mz, ux, uz, len / 2 + 0.03, (t1 - w0 + 1) / 2, 0.32, { uvScale: 1.4 });
       batch.box(capKey, mx, t1 + 0.07, mz, ux, uz, len / 2 + 0.03, 0.07, 0.4);
-      const wide = surface.wet.at(mx - nx * 4.5, mz - nz * 4.5) && surface.wet.at(mx - nx * 2.2, mz - nz * 2.2);                              // no terrace on a narrow stream
+      const wide = !line.sea && surface.wet.at(mx - nx * 4.5, mz - nz * 4.5) && surface.wet.at(mx - nx * 2.2, mz - nz * 2.2);                              // no terrace on a narrow stream
       const low = w0 + 0.27, A = [prev.x - prev.nx * 0.7, prev.z - prev.nz * 0.7], B = [here.x - here.nx * 0.7, here.z - here.nz * 0.7];
       // Between the top of the bank and the terrace the only way is the steps (you can jump down from above). The revetment itself is a wall that cannot be climbed from the terrace
       // (at the head of the steps, and for two lengths of wall past it, the wall is not a thing in the way: there one steps across its top between the steps and the bank)
