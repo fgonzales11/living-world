@@ -7,9 +7,10 @@
 import { PMTiles, FetchSource } from 'pmtiles';
 import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
-import { type Box, type Frame, toX, toN, txToLon, tyToLat, boxOf } from './frame.ts';
+import { type Box, type Frame, toX, toN, txToLon, tyToLat, boxOf, tilesOf } from './frame.ts';
 import { type Line, type Paths, type Path, S, clipLine, boundsOf } from './poly.ts';
 import { area as ringArea } from 'clipper2-ts';
+import { type Hung, UNSAID, unsaid } from './cables.ts';
 
 export const RELEASE = '2026-11-18.0';
 /** Where the archives are: Overture's own, unless the page keeps tiles of this place beside itself (tools/live_tiles.ts), which the net worker is then told.
@@ -72,13 +73,24 @@ function lines(a: At, ft: VectorTileFeature): { c: Line; cutA: boolean; cutB: bo
 }
 const tags = (s: unknown): Record<string, string> => { if (typeof s !== 'string' || s.length < 3) return {}; try { return JSON.parse(s); } catch { return {}; } };
 const num = (v: unknown): number | null => { const m = /[\d.]+/.exec(String(v ?? '')); if (!m) return null; const f = parseFloat(m[0]); return Number.isFinite(f) ? f : null; };
+/** A bridge that hangs from cables, or a support of one (cables.ts makes towers and cables of them). */
+function hungFrom(a: At, ft: VectorTileFeature, q: Record<string, any>, out: Hung) {
+  const t = tags(q.source_tags), st = t['bridge:structure'] ?? '', kind = /suspension/.test(st) ? 'susp' as const : /cable-stayed/.test(st) ? 'stay' as const : null, prop = q.class === 'bridge_support'; if (!kind && !prop) return;
+  const col = t.colour ?? t['bridge:colour'] ?? t['building:colour'] ?? t.color ?? '';
+  for (const ring of ft.loadGeometry()) {
+    const pts = ring.map((p) => [Math.round(px(a, p.x) * 10) / 10, Math.round(py(a, p.y) * 10) / 10] as [number, number]); if (ft.type === 3 && pts.length > 3) pts.pop(); if (pts.length < 2) continue;
+    if (prop) out.prop.push({ id: String(q.id), h: typeof q.height === 'number' ? q.height : num(t.height) ?? 0, pylon: t['bridge:support'] === 'pylon', col, pts });
+    else out.span.push({ id: String(q.id), kind: kind!, name: q['@name'] ?? '', col, area: ft.type === 3, cut: ring.some((p) => p.x < 0 || p.y < 0 || p.x > a.ext || p.y > a.ext), pts });
+    if (ft.type === 3) break;   // the outline alone
+  }
+}
 /** A repeatable number 0..255 from a feature's id, so that the pieces of one area in two tiles take the same shade. */
 const shade = (id: unknown) => { const s = String(id ?? ''); let h = 0; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0; return (h >>> 0) % 256; };
 
 // ---------------------------------------------------------------- buildings
 /** A building, or a part of one (a tower on its podium, a setback, a spire): `of` names the building a part belongs to, `has` marks a building that has parts.
  *  lo is the height its walls start at, roof and rh the shape of its roof and how tall that is, mat what its walls are made of. */
-export interface BPiece { id: string; p: Paths; cut: number; h: number | null; fl: number | null; cls: string; sub: string; name: string; of: string; has: boolean; lo: number; roof: string; rh: number; mat: string }
+export interface BPiece { col: string; id: string; p: Paths; cut: number; h: number | null; fl: number | null; cls: string; sub: string; name: string; of: string; has: boolean; lo: number; roof: string; rh: number; mat: string }
 export interface BTile { x: number; y: number; box: Box; b: BPiece[] }
 // ---------------------------------------------------------------- roads and rails
 export interface Flag { values: string[]; between?: [number, number] }
@@ -87,7 +99,7 @@ export interface TTile { x: number; y: number; box: Box; r: RPiece[] }
 // ---------------------------------------------------------------- land, water and what stands on them
 export interface Area { p: Paths; bb: Box; c: string; rnd: number; whole: boolean }
 export interface Water { p: Paths; bb: Box; sea: boolean; whole: boolean; name: string }
-export interface GTile { x: number; y: number; box: Box; area: Area[]; water: Water[]; pier: { p: Paths; bb: Box }[]; tree: [number, number, number][]; lamp: [number, number][]; run: { c: Line; kind: 'runway' | 'taxiway'; w: number }[] }
+export interface GTile { x: number; y: number; box: Box; area: Area[]; water: Water[]; pier: { p: Paths; bb: Box }[]; tree: [number, number, number][]; lamp: [number, number][]; run: { c: Line; kind: 'runway' | 'taxiway'; w: number }[]; hung: Hung }
 
 const AREA: [string, string, string | null][] = [['leisure', 'park', 'park'], ['leisure', 'garden', 'park'], ['leisure', 'golf_course', 'golf'], ['leisure', 'pitch', 'pitch'], ['leisure', 'track', 'track'], ['leisure', 'playground', 'playground'],
   ['leisure', 'nature_reserve', 'reserve'], ['leisure', 'dog_park', 'park'], ['leisure', 'swimming_pool', 'pool'], ['leisure', 'marina', null], ['leisure', 'stadium', 'campus'],
@@ -111,6 +123,21 @@ export class Source {
     if (this.kept.size > this.cap) this.kept.delete(this.kept.keys().next().value!);
     return p;
   }
+  /** The hung bridges of a place whose own tiles leave them out (tools/live_bridges.ts), or nothing where the tiles have them. */
+  private apart: Hung | null = null;
+  setHung(h: Hung | null) { this.apart = h; }
+  /** The pieces of hung bridges about a box, each bridge followed into the tiles it runs on into. */
+  async hung(box: Box): Promise<Hung> {
+    if (this.apart) return this.apart; const have = new Map<string, GTile>(), out: Hung = { span: [], prop: [] }; let want = tilesOf(this.f, box, 13);
+    for (const u of UNSAID) { const x = toX(this.f, u.at[1]), n = toN(this.f, u.at[0]); if (x > box[0] - 1500 && x < box[2] + 1500 && n > box[1] - 1500 && n < box[3] + 1500) for (const q of tilesOf(this.f, [x - 800, n - 800, x + 800, n + 800], 13)) if (!want.some((w) => w[0] === q[0] && w[1] === q[1])) want.push(q); }
+    for (let round = 0; round < 5 && want.length && have.size < 20; round++) {
+      await Promise.all(want.map(async ([x, y]) => have.set(x + '_' + y, await this.ground(x, y, 13)))); const more = new Map<string, [number, number]>();
+      for (const t of have.values()) for (const s of t.hung.span) if (s.cut) { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, y] of s.pts) { a = Math.min(a, x); c = Math.max(c, x); b = Math.min(b, y); d = Math.max(d, y); } for (const q of tilesOf(this.f, [a - 5, b - 5, c + 5, d + 5], 13)) if (!have.has(q[0] + '_' + q[1])) more.set(q[0] + '_' + q[1], q); }
+      want = [...more.values()];
+    }
+    const seen = new Set<string>(); for (const t of have.values()) { out.span.push(...t.hung.span); for (const p of t.hung.prop) { const k = p.id + Math.round(p.pts[0][0]) + '_' + Math.round(p.pts[0][1]); if (!seen.has(k)) { seen.add(k); out.prop.push(p); } } }
+    out.span.push(...unsaid(out.prop, (lat, lon) => [toX(this.f, lon), toN(this.f, lat)])); return out;
+  }
   has(kind: string, z: number, x: number, y: number) { return this.kept.has(`${kind}/${z}/${x}/${y}`); }
 
   buildings(x: number, y: number, z = 14): Promise<BTile> {
@@ -121,7 +148,7 @@ export class Source {
         for (let i = 0; i < l.length; i++) {
           const ft = l.feature(i), q = ft.properties as Record<string, any>; if (ft.type !== 3 || q.is_underground || (part && typeof q.building_id !== 'string')) continue;
           const { p, cut } = polygon(a, ft); if (!p.length) continue;
-          out.b.push({ id: String(q.id), p, cut, h: typeof q.height === 'number' ? q.height : null, fl: typeof q.num_floors === 'number' ? q.num_floors : null, cls: part ? '' : q.class ?? '', sub: part ? '' : q.subtype ?? '', name: part ? '' : q['@name'] ?? '',
+          out.b.push({ col: q.class === 'bridge_structure' && typeof q.facade_color === 'string' ? q.facade_color : '', id: String(q.id), p, cut, h: typeof q.height === 'number' ? q.height : null, fl: typeof q.num_floors === 'number' ? q.num_floors : null, cls: part ? '' : q.class ?? '', sub: part ? '' : q.subtype ?? '', name: part ? '' : q['@name'] ?? '',
             of: part ? q.building_id : '', has: !part && this.parts && (q.has_parts === true || q.has_parts === 'true'), lo: typeof q.min_height === 'number' && q.min_height > 0 ? q.min_height : 0, roof: typeof q.roof_shape === 'string' ? q.roof_shape : '', rh: typeof q.roof_height === 'number' && q.roof_height > 0 ? q.roof_height : 0, mat: typeof q.facade_material === 'string' ? q.facade_material : '' });
         }
       }
@@ -144,7 +171,7 @@ export class Source {
   }
   ground(x: number, y: number, z = 13): Promise<GTile> {
     return this.keep(`g/${z}/${x}/${y}`, async () => {
-      const vt = await raw('base', z, x, y), out: GTile = { x, y, box: boxOf(this.f, z, x, y), area: [], water: [], pier: [], tree: [], lamp: [], run: [] }; if (!vt) return out;
+      const vt = await raw('base', z, x, y), out: GTile = { x, y, box: boxOf(this.f, z, x, y), area: [], water: [], pier: [], tree: [], lamp: [], run: [], hung: { span: [], prop: [] } }; if (!vt) return out;
       const at = (l: { extent: number }): At => ({ f: this.f, z, x, y, ext: l.extent });
       for (const name of ['land_use', 'land'] as const) {
         const l = vt.layers[name]; if (!l) continue; const a = at(l);
@@ -171,6 +198,7 @@ export class Source {
         if (ft.type === 1) { if (q.class === 'street_lamp') { const g = ft.loadGeometry()[0][0]; if (g.x >= 0 && g.y >= 0 && g.x < a.ext && g.y < a.ext) out.lamp.push([px(a, g.x), py(a, g.y)]); } continue; }
         if (ft.type === 3 && ['pier', 'breakwater', 'quay', 'groyne'].includes(q.class)) { const t = tags(q.source_tags); if (t.floating === 'yes') continue; const { p } = polygon(a, ft); if (p.length) out.pier.push({ p, bb: boundsOf(p) }); }
         else if (ft.type === 2 && (q.class === 'runway' || q.class === 'taxiway')) { const t = tags(q.source_tags), wd = num(t.width); for (const g of lines(a, ft)) out.run.push({ c: g.c, kind: q.class, w: wd ?? (q.class === 'runway' ? 45 : 22) }); }
+        else if (q.subtype === 'bridge') hungFrom(a, ft, q, out.hung);
       } }
       return out;
     });

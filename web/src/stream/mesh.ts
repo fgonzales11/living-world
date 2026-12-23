@@ -5,7 +5,7 @@
 import { Q, type Box } from './frame.ts';
 import { type Line, type Paths, type Grid, S, fill, meet, polysOf, rectOf, triangulate } from './poly.ts';
 
-export const MAT: Record<string, number> = Object.fromEntries(['land', 'park', 'wood', 'grass', 'pitch', 'cemetery', 'golf', 'beach', 'wetland', 'rock', 'residential', 'commercial', 'industrial', 'campus', 'railyard', 'construction', 'parking', 'plaza', 'aerodrome', 'apron', 'pier', 'seawall', 'track', 'playground', 'scrub', 'reserve', 'pool', 'sidewalk', 'footpath', 'service', 'street', 'avenue', 'highway', 'runway', 'taxiway', 'rail', 'breakwater', 'water', 'deckside', 'busway', 'concourse', 'steel', 'vermilion', 'amber'].map((k, i) => [k, i]));
+export const MAT: Record<string, number> = Object.fromEntries(['land', 'park', 'wood', 'grass', 'pitch', 'cemetery', 'golf', 'beach', 'wetland', 'rock', 'residential', 'commercial', 'industrial', 'campus', 'railyard', 'construction', 'parking', 'plaza', 'aerodrome', 'apron', 'pier', 'seawall', 'track', 'playground', 'scrub', 'reserve', 'pool', 'sidewalk', 'footpath', 'service', 'street', 'avenue', 'highway', 'runway', 'taxiway', 'rail', 'breakwater', 'water', 'deckside', 'busway', 'concourse', 'steel', 'vermilion', 'amber', 'skyblue', 'palegreen', 'offwhite', 'granite', 'darksteel'].map((k, i) => [k, i]));
 export const STYLES = ['wood', 'brick', 'brownstone', 'stone', 'concrete', 'glass', 'industrial', 'civic', 'structure', 'modern'];
 export type Sections = Record<string, Int16Array | Uint8Array | Uint16Array | Uint32Array>;
 const c16 = (v: number) => (v > 32767 ? 32767 : v < -32767 ? -32767 : v);

@@ -16,6 +16,7 @@ import { direct } from '../stream/source.ts';
 import { makeFrame, lonToTx, latToTy, txToLon, tyToLat, toX, toN } from '../stream/frame.ts';
 import { terrain } from './terrain.ts';
 import { regionOf, type Region } from './region.ts';
+import { hungAbout } from './cables.ts';
 
 export interface Ask { lat: number; lon: number; size?: number; name?: string; log?: (s: string) => void }
 type Props = Record<string, any>;
@@ -241,8 +242,9 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
   }
 
   log('Reading the streets');
-  const [ground] = await Promise.all([
+  const [ground, hung] = await Promise.all([
     terrain(f, size).catch(() => null),
+    read === direct ? hungAbout(lat, lon, size).catch((e) => { console.warn('[street] bridges', e); return null; }) : null,
     ...Object.entries(themes).map(async ([theme, d]) => {
       const reach = half, la0 = lat - reach / f.mLat, la1 = lat + reach / f.mLat, lo0 = lon - reach / f.mLon, lo1 = lon + reach / f.mLon, jobs: Promise<void>[] = [];
       for (let x = Math.floor(lonToTx(lo0, d.z)); x <= Math.floor(lonToTx(lo1, d.z)); x++) for (let y = Math.floor(latToTy(la1, d.z)); y <= Math.floor(latToTy(la0, d.z)); y++)
@@ -256,6 +258,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
   const fix = (rings: Pt[][]) => rings.map((ring, i) => { const r = round(ring); if (ringArea(r) > 0 !== (i === 0)) r.reverse(); return r; });
   for (const { q, kind, parts: ps } of joined.values()) for (const rings of ps.length > 1 ? mergePieces(ps) : ps) {
     if (polygonArea(rings) < 2) continue;
+    if (hung && (kind === 'part' ? hung.towers.has(q.building_id) : hung.towers.has(String(q.id)))) continue;   // the tower of a bridge, which comes with its cables
     if (kind === 'water') raw.water.push({ rings: rings.map(round), class: q.subtype === 'ocean' ? 'ocean' : q.class ?? 'water', brunnel: '' });
     else if (kind === 'land') raw.areas.push({ rings: rings.map(round), class: q.class === 'pier' ? 'pier' : LAND[q.class] ?? 'plaza', subclass: q.class ?? '', layer: q.class === 'pier' ? 'transportation' : 'land' });
     else {
@@ -281,7 +284,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
   const edge = fringe.finish(), country = Object.entries(countries).sort((a, b) => b[1] - a[1])[0]?.[0] ?? (await countryAt(lat, lon, read).catch(() => null)), region: Region = regionOf(country);
   if (!raw.buildings.length && !raw.roads.length && !raw.water.length && !raw.areas.length && !raw.rails.length) return null;
   const credits = [{ text: 'Overture Maps Foundation · © OpenStreetMap contributors', link: 'https://www.openstreetmap.org/copyright' }]; if (ground) credits.push({ text: ground.source, link: ground.link });
-  const town = { format: 'hakoniwa-raw-v1', name: name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`, center: [lat, lon], size, credits, ...raw, ...(edge ? { fringe: edge } : {}), terrain: ground, osm, country, region };
+  const town = { format: 'hakoniwa-raw-v1', name: name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`, center: [lat, lon], size, credits, ...raw, ...(edge ? { fringe: edge } : {}), ...(hung ? { hung: hung.mesh } : {}), terrain: ground, osm, country, region };
   Object.defineProperty(town, 'osmReady', { enumerable: false, value: Promise.resolve(osm) });   // nothing is still to come, as it is from the Overpass API
   return town;
 }

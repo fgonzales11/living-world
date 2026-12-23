@@ -18,4 +18,5 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
   horse), all new; `src/ride.js` drives all three mounts, `src/play.js` lets one choose in any style (`game.ride`, `game.life`). `src/scatter.js` lends the shapes of its parked cars, `src/world.js` its road graph.
 - **Roads meet smoothly on hills.** `src/surface.js`: a road may be as steep as the land it lies on, and `easeJunctions` brings the paving round every meeting into one surface.
 - **Trains and streetcars glide.** `src/rails.js`: a car is placed between the track's one-metre points, not at the nearest one, and rides over short ledges in the street as on springs.
+- **Suspension and cable-stayed bridges.** `src/hung-bridges.js` (new): towers and cables that come with the map (`raw.hung`), stood on the town's own deck. Used in `spec` and `world`.
 - **three.js 0.187.** The paint shader's `vColor` is a `vec4`, and shadows use `PCFShadowMap`.

@@ -59,4 +59,5 @@ It is an impression of the place, not a survey: a building has the right shape a
 - A phone's browser closes a page that holds too much, so there (`isTouch` in `web/src/engine/device.ts`, `HAKONIWA_START.lite`) a square is 250 m, its larger pictures are half the size
   (`web/street/src/style/slim.js`), it starts in "Run lighter", the picture stands still while the next square is built, and the street opens in place of the map instead of over it.
   In midtown Manhattan that took a square from about 2.4 GB to 0.4 GB (graphics card, canvases and script together, measured in Chromium at a phone's size).
+- Suspension and cable-stayed bridges have the map's towers and cables, stood on the street view's own deck, which runs lower over the water than the real one. One can walk through a tower's legs.
 - A railway's bridges and tunnels are placed from its junctions. Where the map gives only one, their place along the line is an estimate.

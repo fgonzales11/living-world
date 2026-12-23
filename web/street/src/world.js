@@ -18,6 +18,7 @@ import { finish } from './steps.js';
 import { surfaceSteps, C } from './surface.js';
 import { groundPainter, groundSteps, buildWater, buildBridges, buildKerbs, buildDeckGuards } from './ground.js';
 import { buildRails } from './rails.js';
+import { buildHung } from './hung-bridges.js';
 import { backdropTexture } from './textures.js';
 import { claimBridges } from './landmarks.js';
 import { buildingSteps } from './buildings.js';
@@ -48,6 +49,7 @@ export function* townSteps(scene, preset, options = {}) {
   const water = yield* buildWater(scene, preset, surface);
   claimBridges(scene, surface);                                          // bridges that a landmark builds itself
   const bridges = yield* buildBridges(scene, preset, surface); yield 'bridges';
+  const hung = yield* buildHung(scene, surface);
   const buildings = yield* buildingSteps(scene, preset, surface, info); yield 'buildings';
   if(preset.architecturalDetail && surface.transit?.bays.length>=3)surface.stationSquare=stationSquare(scene,surface);
   const ground=yield* groundSteps(scene,preset,surface,options,paint); yield 'ground';
@@ -57,7 +59,7 @@ export function* townSteps(scene, preset, options = {}) {
   const railway = buildRails(scene, preset, surface); yield 'rails';
   const deckGuards = buildDeckGuards(preset, surface);                  // (after the railway: its platforms and stairs are decks too)
   const kerbs = yield* buildKerbs(scene, preset, surface); yield 'kerbs';
-  city.add(...[ground, bridges, railway, deckGuards, kerbs, buildings.group, trees, props, lotEdges, buildShore(scene, preset, surface)].filter(Boolean));   // a town with no water has no shore, one with no railway no trains
+  city.add(...[ground, bridges, hung, railway, deckGuards, kerbs, buildings.group, trees, props, lotEdges, buildShore(scene, preset, surface)].filter(Boolean));   // a town with no water has no shore, one with no railway no trains
   if (water) city.add(water);
 
   yield 'kerbs';

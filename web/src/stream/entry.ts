@@ -12,6 +12,7 @@
  * The city's facts, which a baked city reads from cities/<id>/city.json, are put together here and left in a global for
  * shared/city.ts; then the workers are started and the page proper is loaded.
  */
+import type { Packed } from './hung.ts';
 import { install } from './live.ts';
 import { guideFor, SIGN } from './guide.ts';
 
@@ -61,7 +62,8 @@ async function sky(): Promise<{ tz: string; env: unknown[] }> {
 const guide = guideFor(lat, lon, half);
 say('Finding ' + name);
 // the map's sources can fail the page (a dropped connection, a release Overture no longer keeps): say so and stop
-const [here, live] = await Promise.all([sky(), install({ lat, lon, half, tiles: home ? tilesAt + home.slug + '/' : undefined, whole: q.get('parts') === '0', guide }, say)]).catch((e) => {
+const hung = home ? await import('./hung.json').then((d) => (d.default as unknown as Record<string, Packed>)[home.slug] ?? { span: [], prop: [] }).catch(() => undefined) : undefined;
+const [here, live] = await Promise.all([sky(), install({ lat, lon, half, tiles: home ? tilesAt + home.slug + '/' : undefined, whole: q.get('parts') === '0', hung, guide }, say)]).catch((e) => {
   const p = boot?.querySelector('p');
   if (home || !kept.length || !p) say('The map data for this place could not be reached, so there is nothing to draw. Reload to try again.');
   else {
