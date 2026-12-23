@@ -127,6 +127,8 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
     if (o.driver && lod < 2 && people.length) {                           // someone of people.js at the wheel, and now and then one beside
       o.who ??= Math.floor(Math.random() * people.length); o.mate ??= Math.random() < 0.3 ? Math.floor(Math.random() * people.length) : -1; const [sx, sy, sz] = m.x.seat;
       for (const [who, side] of [[o.who, o.driver], [o.mate, -o.driver]]) if (who >= 0) { W.multiplyMatrices(B, t.makeTranslation(side * sx, sy - 0.05, sz - 0.06)); for (const part of people[who]) put('p' + part.id, part, W); }
+      if (k.file === 'bus') for (let row = 0; row < 9; row++) for (const sx of [-0.64, 0.64]) { const n = (row * 2 + (sx > 0 ? 1 : 0)) * 7 + o.who * 3;      // and some of its seats taken (the rows of tools/make-vehicles.py)
+        if (n % 5 < 2) { W.multiplyMatrices(B, t.makeTranslation(sx, 1.0, -3.8 + row * 0.82 + 0.05)); for (const part of people[n % people.length]) put('p' + part.id, part, W); } }
     } else if (o.driver && lod < 2) { if (o.driver < 0) B.scale(s.set(-1, 1, 1)); for (const part of o.driver < 0 ? m.mirrored : m.driver) put(k.file + 'd', part, B); }
   }
   return { group, add, materials: M, get ready() { return ready; }, models, kinds: KINDS, get parked() { return parked; },
@@ -139,16 +141,17 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
     /** Fetches the shapes, once, when the street is already on screen. */
     load(warm = null) { if (started) return; started = true; const files = [...new Set(Object.values(KINDS).filter(k => k.share || k.parks).map(k => k.file))];
       return Promise.all(files.map(f => loadVehicle(f).then(m => { models[f] = m; }))).then(async () => {
-        if (!lite) people = await loadSeated().catch(() => []);
         if (warm) {                                                        // one of each material, drawn as the fleet draws them, so that their programs are made before the first car and not in its frame
           const g = new THREE.Group(), m = models[files[0]], seen = new Set(), one = (part, material) => { if (seen.has(material)) return; seen.add(material); const i = new THREE.InstancedMesh(part.geometry, material, 1);
             i.setMatrixAt(0, B.identity()); if (['paint', 'lampF', 'lampB'].includes(part.mat)) i.setColorAt(0, color.set('#ffffff')); i.castShadow = part.mat === 'paint' || part.mat === 'trim'; i.receiveShadow = true; g.add(i); };
-          for (const body of people) for (const part of body) one(part, part.material);
           for (const part of [...m.lods[0], ...m.wheels[0], ...m.mirrored]) { one(part, part.mat === 'paint' ? M.fine : part.map ? plateOf(part) : M[part.mat]); if (part.mat === 'paint') one(part, M.plain); }
           await warm(g).catch(() => {}); g.scale.setScalar(0.002); for (const i of g.children) i.frustumCulled = false; group.add(g); warming = { g, frames: 3 };   // then three frames before the eye, too small to see: the shadow and mirror passes make theirs, and the shapes go to the card
           await new Promise(done => { warming.done = done; });
         }
-        ready = true; }).catch(error => console.warn('The vehicles stay plain:', error?.message || error)); },
+        ready = true;
+        if (!lite) loadSeated().then(async list => {                        // those who sit in them come after, without holding the vehicles up; plain figures sit there meanwhile
+          if (warm) { const g = new THREE.Group(); for (const body of list) for (const part of body) { const i = new THREE.InstancedMesh(part.geometry, part.material, 1); i.setMatrixAt(0, B.identity()); g.add(i); } await warm(g).catch(() => {}); for (const i of g.children) i.dispose(); }
+          people = list; }).catch(() => {}); }).catch(error => console.warn('The vehicles stay plain:', error?.message || error)); },
     /** The cars that stand in a town (the list scatter.js made), each given a kind that fits its bay and a paint. */
     park(items = []) { parked = items.map(c => { const h = Math.abs(Math.sin(c.x * 12.9898 + c.z * 78.233) * 43758.5453) % 1, kind = c.kind || kindFor(h, c.bay || 'sedan'), at = new THREE.Matrix4();
       q.setFromAxisAngle(up, c.rot || 0); if (c.up) q.premultiply(tilt.setFromUnitVectors(up, v.set(c.up[0], c.up[1], c.up[2]))); at.compose(p.set(c.x, c.y - 0.015, c.z), q, s.set(1, 1, 1));
