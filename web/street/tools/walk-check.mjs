@@ -36,10 +36,11 @@ if (profileTo) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.set
 const out = await pg.evaluate(async ({ squares, h, speed, slowMs }) => {
   const g = hakoniwa.game, p = g.player.position, mem = () => { gc(); gc(); return Math.round(performance.memory.usedJSHeapSize / 1048576); }, gpu = () => ({ ...g.renderer.info.memory, programs: g.renderer.info.programs.length });
   const slow = [], frames = [], swaps = [], towns = [], late = [], known = new Set(g.renderer.info.programs), inFrame = { links: 0, calls: {} }; const kept = {}, parts = w => ({ raw: hakoniwa.state.raw === undefined ? null : w.raw0, scene: w.scene, surface: w.surface, city: w.city, ground: w.ground, foliage: w.foliage, life: w.life }); globalThis.hakoniwaTrace = []; g.keys.add('KeyW'); g.face?.(h);
+  (function __walkStart() { const t = performance.now(); while (performance.now() - t < 30); })(); const gaps = [], gapMs = Math.max(40, slowMs / 3); let lastEnd = 0;
   let w = hakoniwa.state.world, last = performance.now(), built = 0; w.raw0 = hakoniwa.state.raw; const T0 = last, start = { heap: mem(), gpu: gpu() }; console.log('walk: start ' + JSON.stringify(start)); __gl.take(); __gl.links = __gl.inDraw = 0;
   while (swaps.length < squares && performance.now() - T0 < 600000) {
     const now = performance.now(), d = Math.min(0.1, (now - last) / 1000) * speed; last = now; p.x += Math.sin(h) * d; p.z += Math.cos(h) * d;
-    const n = hakoniwaTrace.length, a = performance.now(); g.stepFrame(33); const ms = performance.now() - a, calls = __gl.take(), steps = hakoniwaTrace.slice(n);
+    const n = hakoniwaTrace.length, a = performance.now(); if (lastEnd && a - lastEnd > gapMs) gaps.push([Math.round(lastEnd - T0), Math.round(a - lastEnd)]); g.stepFrame(33); lastEnd = performance.now(); const ms = performance.now() - a, calls = __gl.take(), steps = hakoniwaTrace.slice(n);
     if (__gl.inDraw) { late.push([Math.round(a - T0), __gl.inDraw, g.renderer.info.programs.filter(q => !known.has(q)).map(q => q.name).join(',')]); __gl.inDraw = 0; } for (const q of g.renderer.info.programs) known.add(q);
     frames.push(ms); for (const [name, t] of calls) { const e = inFrame.calls[name] ||= [0, 0, 0]; e[0]++; e[1] += t; e[2] = Math.max(e[2], t); }
     if (ms > slowMs) slow.push([Math.round(a - T0), Math.round(ms), steps.filter(e => e[1] > 8).map(e => e[0] + ':' + Math.round(e[1])).join(' '), calls.filter(c => c[1] > 8).map(c => `${c[0]}${c[2] ? '(' + c[2] + ')' : ''}:${Math.round(c[1])}`).join(' '), Math.round(ms - steps.reduce((s, e) => s + e[1], 0))]);
@@ -47,13 +48,13 @@ const out = await pg.evaluate(async ({ squares, h, speed, slowMs }) => {
       towns.push(new WeakRef(w)); for (const [k, o] of Object.entries(parts(w))) if (o) (kept[k] ||= []).push(new WeakRef(o)); w = null; g.keys.delete('KeyW'); const links = __gl.links, at = Math.round(a - T0), end = performance.now() + 30000; let idle = 0;
       while (performance.now() < end && idle < 30) { const n = hakoniwaTrace.length; g.stepFrame(33); idle = hakoniwaTrace.length === n ? idle + 1 : 0; await new Promise(r => setTimeout(r, 5)); }
       await new Promise(r => setTimeout(r, 50)); gc(); await new Promise(r => setTimeout(r, 50));
-      swaps.push({ at, frame: Math.round(ms), links, heap: mem(), ...gpu(), alive: towns.filter(t => t.deref()).length, held: Object.fromEntries(Object.entries(kept).map(([k, l]) => [k, l.filter(t => t.deref()).length]).filter(e => e[1])) }); console.log('walk: crossed ' + JSON.stringify(swaps.at(-1))); __gl.take(); w = hakoniwa.state.world; w.raw0 = hakoniwa.state.raw; g.keys.add('KeyW'); last = performance.now(); }
+      swaps.push({ at, frame: Math.round(ms), links, heap: mem(), ...gpu(), alive: towns.filter(t => t.deref()).length, held: Object.fromEntries(Object.entries(kept).map(([k, l]) => [k, l.filter(t => t.deref()).length]).filter(e => e[1])) }); console.log('walk: crossed ' + JSON.stringify(swaps.at(-1))); __gl.take(); w = hakoniwa.state.world; w.raw0 = hakoniwa.state.raw; g.keys.add('KeyW'); last = performance.now(); lastEnd = 0; }
     await new Promise(r => setTimeout(r, 1));
   }
   g.keys.delete('KeyW'); w = null;
   const by = {}; for (const [n, ms] of hakoniwaTrace) { const e = by[n] ||= [0, 0, 0]; e[0]++; e[1] += ms; e[2] = Math.max(e[2], ms); }
   frames.sort((a, b) => a - b); const q = f => Math.round(frames[Math.min(frames.length - 1, Math.floor(frames.length * f))] * 10) / 10;
-  return { slow, swaps, start, alive: towns.map(t => Boolean(t.deref())), frames: { n: frames.length, median: q(0.5), p95: q(0.95), p99: q(0.99), longest: q(1) }, links: __gl.links, late,
+  return { slow, gaps, swaps, start, alive: towns.map(t => Boolean(t.deref())), frames: { n: frames.length, median: q(0.5), p95: q(0.95), p99: q(0.99), longest: q(1) }, links: __gl.links, late,
     calls: Object.entries(inFrame.calls).sort((a, b) => b[1][2] - a[1][2]).map(([n, e]) => `${n} n${e[0]} sum${Math.round(e[1])} max${Math.round(e[2])}`),
     steps: Object.entries(by).sort((a, b) => b[1][2] - a[1][2]).map(([n, e]) => [n, e[0], Math.round(e[1]), Math.round(e[2] * 10) / 10]), took: Math.round((performance.now() - T0) / 1000) };
 }, { squares: +squares, h: +heading, speed, slowMs });
@@ -61,10 +62,17 @@ if (heapCdp) { const { profile } = await heapCdp.send('HeapProfiler.getSamplingP
   const walk = (n, path) => { const f = n.callFrame, name = `${f.functionName || '(anon)'} ${f.url.split('/').pop()}:${f.lineNumber + 1}`, here = [...path, name]; if (n.selfSize) { self.set(name, (self.get(name) || 0) + n.selfSize); for (const m of new Set(here)) tot.set(m, (tot.get(m) || 0) + n.selfSize); } for (const c of n.children || []) walk(c, here); };
   walk(profile.head, []); const top = (m, k) => [...m].sort((a, b) => b[1] - a[1]).slice(0, k).map(([n, v]) => `  ${(v / 1048576).toFixed(1)} MB ${n}`).join('\n');
   console.log('still in the heap, by the function that made it:\n' + top(self, 40) + '\nand by whoever called it:\n' + top(tot, 60)); if (allocTo !== true) fs.writeFileSync(allocTo, JSON.stringify(profile)); }
-if (profileTo) { const { profile } = await cdp.send('Profiler.stop'); fs.writeFileSync(profileTo, JSON.stringify(profile)); }
+if (profileTo) { const { profile } = await cdp.send('Profiler.stop'); fs.writeFileSync(profileTo, JSON.stringify(profile));
+  // what filled each wait between two frames and each slow frame: the functions with most time in the samples of that stretch
+  const N = new Map(profile.nodes.map(n => [n.id, n])), par = new Map(); for (const n of profile.nodes) for (const c of n.children || []) par.set(c, n.id);
+  const nm = n => `${n.callFrame.functionName || '(anon)'}@${n.callFrame.url.split('/').pop().slice(0, 18)}:${n.callFrame.lineNumber + 1}`; let t = 0, zero = null; const S = profile.samples.map((id, i) => { t += (profile.timeDeltas[i] || 0) / 1000; if (zero == null && N.get(id).callFrame.functionName === '__walkStart') zero = t; return [t, id, (profile.timeDeltas[i + 1] || 0) / 1000]; });
+  const inside = (a, d, k = 12) => { const tot = new Map(), self = new Map(); for (const [at, id, dt] of S) if (at >= zero + 30 + a - 3 && at <= zero + 30 + a + d + 3) { self.set(nm(N.get(id)), (self.get(nm(N.get(id))) || 0) + dt); const seen = new Set(); for (let q = id; q; q = par.get(q)) { const m = nm(N.get(q)); if (!seen.has(m)) { seen.add(m); tot.set(m, (tot.get(m) || 0) + dt); } } }
+    const top = m => [...m].filter(e => !/^\((root|program|idle)\)/.test(e[0]) && !/^\(anon\)@:/.test(e[0])).sort((x, y) => y[1] - x[1]).slice(0, k).map(([n, v]) => `${Math.round(v)} ${n}`).join(' | '); return `self: ${top(self)}\n      in all: ${top(tot)}`; };
+  out.gapsTold = out.gaps.map(([a, d]) => `  [${a}, ${d}] ${inside(a, d)}`); out.slowTold = out.slow.filter(f => f[4] > slowMs / 2).map(f => `  [${f[0]}, ${f[1]}, outside steps ${f[4]}] ${inside(f[0], f[1])}`); }
 await b.close(); srv.close();
 console.log(`${out.swaps.length} squares crossed in ${out.took} s; frames ${JSON.stringify(out.frames)}`);
 console.log('slow frames [ms into the walk, ms, steps, WebGL calls, ms outside the steps]:'); for (const s of out.slow) console.log(' ', JSON.stringify(s));
+console.log('waits between two frames [ms into the walk, ms]:', JSON.stringify(out.gaps)); if (out.gapsTold) console.log(out.gapsTold.join('\n') + '\nslow frames that no step explains:\n' + out.slowTold.join('\n'));
 console.log('steps of the background job [name, times, ms in all, longest]:'); for (const s of out.steps.slice(0, +flag('top', 24))) console.log(' ', s.join(' '));
 console.log('WebGL calls above 2 ms inside frames:', out.calls.join(' | ') || 'none', `; programs linked while walking: ${out.links}`);
 console.log('programs first made while a frame was drawn, not ahead of it [ms, how many, kinds]:', JSON.stringify(out.late));

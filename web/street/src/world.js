@@ -1,6 +1,6 @@
 import { stationSquare, clearWalks } from './station-square.js';
 import {edgePavement} from './style/edge-pavement.js';
-import {edgeWalk} from './edge-walk.js';
+import {edgeWalkSteps} from './edge-walk.js';
 import {fringePlan} from './style/fringe.js';
 import {buildingInfo,findCourts,layCourts} from './tower-court.js';
 import { wallSteps } from './style/wall-visibility.js';
@@ -219,7 +219,7 @@ export function* townSteps(scene, preset, options = {}) {
         const roof = new THREE.BufferGeometry(); roof.setAttribute('position', new THREE.Float32BufferAttribute(tri.flat().flatMap(n => v[n]), 3)); roof.computeVertexNormals();
         if(district) {
           distantDistrict(environment,items,roof,haze,wallTones,roofTones,mood.night);
-          yield 'district'; walkSurface=edgeWalk(surface,edge,pos,idx,wetAt,m*3,items);
+          yield 'district'; walkSurface=yield* edgeWalkSteps(surface,edge,pos,idx,wetAt,m*3,items);
           yield 'edge walk'; if(walkSurface)paintEdge=edgePavement(environment,apron,edge,scene.size);
         }
         else {
