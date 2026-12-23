@@ -1890,8 +1890,8 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
   { const parkGround = (x, z) => { const v = grid.at(x, z); return (v === C.GRASS || v === C.PLAY) && ok(x, z) && !surface.wet.at(x, z); };
     const taken = [], WILD = new Set(['golf', 'golf_course', 'driving_range', 'fairway', 'green', 'tee', 'rough', 'grassland', 'meadow', 'scrub', 'heath', 'greenfield']);
     const FOOT = { bench: [[-0.8, 0], [0, 0], [0.8, 0], [0, 0.8], [0, 2.6]], slide: [[0, -1.2], [0, 0], [0, 1.5], [0, 3.3], [0.6, 0], [-0.6, 0]], other: [[-1.7, -0.8], [1.7, -0.8], [-1.7, 0.8], [1.7, 0.8], [0, 0], [0, 1.8], [0, -1.8]] };
-    const fits = (clear, footprint) => (x, z, rot) => { if (!inside(x, z, 3) || taken.some(q => Math.hypot(q[0] - x, q[1] - z) < q[2] + clear)) return false; const sn = Math.sin(rot), cs = Math.cos(rot);
-      return (FOOT[footprint] || FOOT.other).every(([u, v]) => { const px = x + cs * u + sn * v, pz = z - sn * u + cs * v; return parkGround(px, pz) && !solids.hit(px, pz, null, 0.45); }); };
+    const fits = (clear, footprint) => (x, z, rot) => { if (!inside(x, z, 3) || taken.some(q => Math.hypot(q[0] - x, q[1] - z) < q[2] + clear)) return false; const sn = Math.sin(rot), cs = Math.cos(rot), y0 = ground(x, z), most = footprint === 'bench' ? 0.18 : 0.3;   // (nor on ground steeper than about one in five: rise in the first metre and a half round it)
+      return (FOOT[footprint] || FOOT.other).every(([u, v]) => { const px = x + cs * u + sn * v, pz = z - sn * u + cs * v; return parkGround(px, pz) && !solids.hit(px, pz, null, 0.45) && !(Math.hypot(u, v) < 1.6 && Math.abs(ground(px, pz) - y0) > most); }); };
     const put1 = (b, clear) => { if (!b) return null; taken.push([b.x, b.z, clear]); return { x: b.x, y: ground(b.x, b.z), z: b.z, rot: b.rot }; };
     for (const area of scene.areas || []) {
       if ((area.kind !== 'grass' && area.kind !== 'play') || !area.rings?.[0] || area.rings[0].length < 3) continue;
@@ -1916,7 +1916,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
       for (const x of [-0.6, -0.2, 0.2, 0.6]) for (const z of [-0.17, 0.175]) parts.push({ geometry: cyl(0.012, 0.012, 0.012, 6), color: '#c9cccd', matrix: M(x, 0.458, z) });
       put('Park benches', mergeColored(parts), parkBenches); }
     // where one can sit and where a bus is waited for (people.js): the middle of each seat, the way it faces, its height
-    group.userData.seats = [...parkBenches.map(b => ({ x: b.x, z: b.z, rot: b.rot, wide: 1.3, up: 0.455, deep: 0.115 })), ...busStops.filter(p => !p.bare).map(p => ({ x: p.x - cos(p.rot) * 1.3 - sin(p.rot) * 0.5, z: p.z + sin(p.rot) * 1.3 - cos(p.rot) * 0.5, rot: p.rot, wide: 1.1, up: 0.44, deep: 0.035 }))]; group.userData.stops = busStops.map(p => ({ x: p.x, z: p.z, rot: p.rot }));
+    group.userData.seats = [...parkBenches.map(b => ({ x: b.x, y: b.y, z: b.z, rot: b.rot, wide: 1.3, up: 0.455, back: 0.227, lean: 0.16 })), ...busStops.filter(p => !p.bare).map(p => ({ x: p.x - cos(p.rot) * 1.3 - sin(p.rot) * 0.5, z: p.z + sin(p.rot) * 1.3 - cos(p.rot) * 0.5, y: p.y, rot: p.rot, wide: 1.1, up: 0.44, back: 0.145, lean: 0 }))]          /* (y: what the bench stands on; up: the seat above that; back: how far behind the middle of the seat the front of the back rest is, a hand above the seat; lean: how much further for each metre up) */; group.userData.stops = busStops.map(p => ({ x: p.x, z: p.z, rot: p.rot }));
     // a swing: two A-frames and a top bar of painted pipe, two seats on chains, and a low rail in front so that nobody walks into it
     { const blue = '#3d7fd9', parts = [pipe(-1.7, 2.3, 0, 1.7, 2.3, 0, 0.045, blue)];
       for (const x of [-1.6, 1.6]) { parts.push(pipe(x, 2.3, 0, x, 0, 0.8, 0.04, blue), pipe(x, 2.3, 0, x, 0, -0.8, 0.04, blue), pipe(x, 0.9, 0.49, x, 0.9, -0.49, 0.025, blue)); for (const z of [-0.8, 0.8]) parts.push({ geometry: cyl(0.09, 0.09, 0.03, 8), color: '#9a9ea0', matrix: M(x, 0.015, z) }); }

@@ -5,7 +5,8 @@ import { buildScene } from '../src/spec.js';
 import { buildSurface } from '../src/surface.js';
 import { footing } from '../src/footing.js';
 import { beyondField } from '../src/beyond.js';
-import { shoreCut } from '../src/quays.js';
+import { shoreCut, quayLines } from '../src/quays.js';
+import { finish } from '../src/steps.js';
 import { buildRoadGraph } from '../src/road-graph.js';
 import { treads, stepsFrom } from '../src/stair-treads.js';
 
@@ -79,4 +80,12 @@ for (const terrain of [null, land(() => 5)]) { // one road over another: clear o
     const hs = []; let y = null; for (let d = 4; d < L - 0.6; d++) hs.push(y = surface.groundAt(ux * d, uz * d, y)); assert.ok(Math.max(...hs) - Math.min(...hs) < 0.3, `jetty of ${L.toFixed(1)} m: ${hs.map(v => v.toFixed(1))}`); assert.equal(surface.bridges.length, 0);
     assert.ok(!surface.wet.at(ux * (L - 0.3), uz * (L - 0.3)) && surface.heightAt(ux * (L - 0.3), uz * (L - 0.3)) > surface.waterAt(ux * (L - 0.3), uz * (L - 0.3)) + 0.1, `the end of the jetty of ${L.toFixed(1)} m is dry`); }
 }
-console.log('Heights: flyover, ways up, four levels, steps, hill under a bridge, treads, inland sea, jetties, hillside, footing, shore and beyond passed');
+{ // a pier at any slant to the map's squares: one edge round it, straight along both sides and as far from the middle on the one as on the other; a slit between two parts of a landing is closed
+  const sea = [{ rings: [[[-150, 0], [150, 0], [150, 150], [-150, 150], [-150, 0]]], class: 'ocean', brunnel: '' }], pier = r => ({ rings: [[...r, r[0]]], class: 'pier', subclass: 'pier', layer: 'transportation' }), ground = land((x, z) => (z > 0 ? 0 : 2.6));
+  for (let k = 0; k < 16; k++) { const a = -0.75 + k * 0.1, ux = Math.sin(a), uz = Math.cos(a), w = 2.6, L = 110, at = (d, o) => [ux * d + uz * o, uz * d - ux * o];
+    const { scene, surface } = town({ terrain: ground, water: sea, areas: [pier([at(-8, w), at(L, w), at(L, -w), at(-8, -w)])], roads: [road([at(-14, 0.6), at(L - 1, 0.6)], 'path')] });
+    const lines = finish(quayLines(scene, surface)).filter(l => l.kind.startsWith('pier') && l.points.some(p => p[0] * ux + p[1] * uz > 20)); assert.equal(lines.length, 1, `a pier at ${a.toFixed(2)}: its edge in ${lines.length} pieces`);
+    for (const side of [-1, 1]) for (const p of lines[0].points) { const d = p[0] * ux + p[1] * uz, o = p[0] * uz - p[1] * ux; if (d > 10 && d < L - 3 && o * side > 0) assert.ok(Math.abs(o * side - w) < 0.3, `a pier at ${a.toFixed(2)}: its edge ${(o * side).toFixed(2)} m from the middle`); } }
+  const { surface } = town({ terrain: ground, water: sea, areas: [pier([[-10, -5], [0, -5], [0, 40], [-10, 40]]), pier([[1, -5], [10, -5], [10, 40], [1, 40]])] }); for (let z = 5; z < 38; z++) assert.ok(!surface.wet.at(0.5, z), 'no slit in a landing'); assert.ok(surface.wet.at(14, 20));
+}
+console.log('Heights: flyover, ways up, four levels, steps, hill under a bridge, treads, inland sea, jetties, slanting piers, hillside, footing, shore and beyond passed');
