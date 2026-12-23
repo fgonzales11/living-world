@@ -1,4 +1,4 @@
-# Who holds an object that should have been collected: python3 held-by.py heap.heapsnapshot [property name, default __leakMark]
+# Who holds an object that should have been collected: python3 held-by.py heap.heapsnapshot [property name, default __leakMark | @id of a node, as a chain names it]
 # walk-check.mjs --snapshot=file marks the first town's ground with that property; this prints the shortest chain of references from a root to its owner.
 import json, sys, collections
 snap = json.load(open(sys.argv[1])); mark = sys.argv[2] if len(sys.argv) > 2 else '__leakMark'
@@ -10,12 +10,15 @@ for i in range(count): first[i] = e; e += nodes[i * n_fields + N_EDGES] * e_fiel
 first[count] = e
 target = None; parent = {0: None}; queue = collections.deque([0])                 # breadth first from the root, over everything but weak references
 def label(i): return f"{ntypes[nodes[i * n_fields + N_TYPE]]} {strings[nodes[i * n_fields + N_NAME]][:60]}"
+N_ID = NF.index('id'); want = int(mark[1:]) if mark.startswith('@') else None
 while queue and target is None:
     i = queue.popleft()
+    if want is not None and nodes[i * n_fields + N_ID] == want: target = i; break
     for k in range(first[i], first[i + 1], e_fields):
         t = etypes[edges[k + E_TYPE]]
         if t in ('weak', 'shortcut'): continue
         name = strings[edges[k + E_NAME]] if t in ('property', 'internal', 'context', 'hidden') and isinstance(edges[k + E_NAME], int) and t != 'hidden' else str(edges[k + E_NAME])
+        if 'part of key' in name: continue                                  # (a WeakMap's value lives only while its key does: not a hold of its own)
         if t == 'property' and name == mark: target = i; break
         j = edges[k + E_TO] // n_fields
         if j not in parent: parent[j] = (i, t, name); queue.append(j)

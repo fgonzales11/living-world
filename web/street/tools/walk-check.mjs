@@ -29,7 +29,7 @@ const allocTo = flag('alloc', ''), heapCdp = allocTo ? await pg.context().newCDP
 if (heapCdp) { await heapCdp.send('HeapProfiler.enable'); await heapCdp.send('HeapProfiler.startSampling', { samplingInterval: 32768 }); }
 const t0 = Date.now(); await pg.goto(`http://localhost:${srv.address().port}/street.html?${query}`);
 await pg.waitForFunction(() => globalThis.hakoniwa?.state?.world && document.getElementById('veil')?.classList.contains('out'), null, { timeout: 300000, polling: 500 }); console.log('built', ((Date.now() - t0) / 1000).toFixed(1) + 's');
-await pg.evaluate(async ({ draw, level }) => { window.__hold = true; const g = hakoniwa.game; g.setQuality(level); g.setAuto(false); if (!draw) g.pipeline.render = () => {};
+await pg.evaluate(async ({ draw, level }) => { window.__hold = true; const g = hakoniwa.game; g.setQuality(level); g.setAuto(false); if (!draw) g.pipeline.render = (scene, eye) => { scene.onBeforeRender(g.renderer, scene, eye); scene.onAfterRender(g.renderer, scene, eye); };   // (what the game does round each picture still happens)
   for (let i = 0; i < 40; i++) { g.stepFrame(33); await new Promise(r => setTimeout(r, 5)); } }, { draw, level });
 const cdp = await pg.context().newCDPSession(pg);
 // --census: everything alive of the kinds that hold the bulk (array buffers, canvases, bitmaps), whether or not the scene still names it
