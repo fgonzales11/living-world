@@ -102,5 +102,10 @@ describe('people and the roadway', () => {
     expect(t.people.length).toBeGreaterThan(30); expect(seen).toBeGreaterThan(100000);
     expect(worst).toBeLessThan(1);          // (someone new has no speed yet for a moment)
     expect(deep).toBe(0);                   // on a roadway only along its edge, where there is no pavement
+    // and after walking on into the next square (the same streets, one block on): the same holds from the first moment
+    const before = t.people.length; t.enter(where, [80, 0], plan(where)); who.x -= 80; expect(t.people.length).toBeGreaterThan(before * 0.4); slow.clear(); worst = 0; deep = 0;
+    run(t, 60, who, () => { for (const p of t.people) { if (!road(p.x, p.z)) { slow.delete(p); continue; } if (![[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [1.06, 1.06], [-1.06, 1.06], [1.06, -1.06], [-1.06, -1.06]].some(([a, b]) => !road(p.x + a, p.z + b))) deep++;
+      const s = p.v < 0.2 ? (slow.get(p) || 0) + 1 / 30 : 0; slow.set(p, s); worst = Math.max(worst, s); } });
+    expect(worst).toBeLessThan(1); expect(deep).toBe(0);
   }, 60000);
 });
