@@ -32,3 +32,4 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
   square as the same cars in the same paint (`carryKerb`, `joinKerb`), and between looks one that stands stays until it is left well behind (`chooseSlots`).
 - **Walkers mind each other.** `src/traffic.js`: those who walk go round whoever stands about (`town.still`, the standing people of `people.js`) and past whoever comes the other way, never off the pavement.
 - **Benches and play equipment** stand in the same places in every square that shows a park (`src/park-things.js`, new), and whoever sits keeps the seat only where the next square has it too.
+- **Hung bridges past the square** (`src/hung-bridges.js`) stand on the deck as the map has it, high over the sea, and always on the upper of two decks; the cables no longer go up and down with the shore at the square's edge.
