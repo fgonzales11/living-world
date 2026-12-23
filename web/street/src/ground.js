@@ -19,6 +19,7 @@ import { Batch, FineBatch } from './mesh.js';
 import { rng } from './geo.js';
 import { C } from './surface.js';
 import { lifeTime } from './life.js';
+import { dressWater } from './style/water.js';
 import { lotRnd, mixHex, lotBlobs, urbanField } from './lot.js';
 import { groundPattern, toTexture, waterTexture, rippleNormal } from './textures.js';
 import { findJunctions } from './junctions.js';
@@ -962,7 +963,6 @@ export function* buildWater(scene, preset, surface) {
   const map = waterTexture(scene.water.some(w => w.kind === 'ocean') ? (preset.water.seaColor || '#4f8dab') : preset.water.color);   // the sea is bluer than a river, but not ink: seen from the air it is a soft grey-blue
   const ripple = rippleNormal(); ripple.repeat.set(2.3, 2.3);
   yield 'buildWater'; const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, normalMap: ripple, normalScale: new THREE.Vector2(0.55, 0.55), transparent: true, opacity: Math.min(1, preset.water.opacity + 0.06), roughness: 0.07, metalness: 0.1, envMapIntensity: 1.6, depthWrite: false }));
-  if (preset.mood?.night) mesh.material.color.set('#3b4963');      // by night water is dark, with only the lights and the sky in it (it kept its daytime turquoise)
   mesh.name = 'Water'; mesh.receiveShadow = true; mesh.renderOrder = 1;
   mesh.userData.flow = map; mesh.userData.ripple = ripple;
   let sumY = 0; for (let i = 1; i < pos.length; i += 3) sumY += pos[i];
@@ -988,48 +988,7 @@ export function* buildWater(scene, preset, surface) {
   }
   const wetMask = new THREE.DataTexture(mask, wn, wn, surf?THREE.RGFormat:THREE.RedFormat); wetMask.magFilter = wetMask.minFilter = THREE.LinearFilter; wetMask.needsUpdate = true;
   yield 'buildWater'; const reflection = mesh.userData.reflection = { uRefl: { value: null }, uReflMatrix: { value: new THREE.Matrix4() }, uReflStrength: { value: 0 }, uWetMask: { value: wetMask }, uWetSize: { value: wetGrid.size } };
-  mesh.material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, reflection, { uLifeTime: lifeTime });
-    shader.vertexShader = 'uniform mat4 uReflMatrix;\nattribute vec2 aFlow;\nvarying vec4 vReflCoord;\nvarying vec2 vFlow;\nvarying vec2 vWetUv;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vReflCoord = uReflMatrix * modelMatrix * vec4(transformed, 1.0); vFlow = aFlow; vWetUv = (modelMatrix * vec4(transformed, 1.0)).xz;');
-    // Flow: the water pattern is carried along the flow. Two phases are cross-faded so the pattern is handed on before it stretches too far
-    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
-      float flowT = uLifeTime * 0.3, flowA = fract(flowT), flowB = fract(flowT + 0.5);
-      vec2 flowStep = vFlow * 0.62;
-      vec4 flowColor = mix(texture2D(map, vMapUv - flowStep * flowA), texture2D(map, vMapUv - flowStep * flowB + 0.37), abs(1.0 - 2.0 * flowA));
-      float streak = smoothstep(0.62, 0.9, flowColor.g) * length(vFlow);                   // fast water shows white streaks
-      diffuseColor *= flowColor; diffuseColor.rgb += streak * 0.10;
-      float wetK = texture2D(uWetMask, vWetUv / uWetSize + 0.5).r; if (wetK < 0.3) discard; diffuseColor.a *= smoothstep(0.3, 0.55, wetK);`);
-    shader.fragmentShader = 'uniform sampler2D uRefl, uWetMask;\nuniform float uReflStrength, uLifeTime, uWetSize;\nvarying vec4 vReflCoord;\nvarying vec2 vFlow;\nvarying vec2 vWetUv;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      if (uReflStrength > 0.0) {
-        vec2 ruv = vReflCoord.xy / vReflCoord.w + normal.xy * 0.035;
-        vec3 mirrored = texture2D(uRefl, clamp(ruv, 0.002, 0.998)).rgb;
-        float fres = pow(1.0 - max(dot(normalize(vViewPosition), normal), 0.0), 2.0);
-        float k = uReflStrength * (0.22 + 0.78 * fres);
-        totalEmissiveRadiance += mirrored * k * 0.85;
-        diffuseColor.rgb *= 1.0 - 0.6 * k;
-      }
-      #ifdef BEACH_SURF
-        vec2 p=vWetUv;
-        float d=texture2D(uWetMask,p/uWetSize+.5).g*31.875;
-        float t=uLifeTime;
-        float swell=sin(dot(p,vec2(.19,.29))+t*.71)+.43*sin(dot(p,vec2(.77,-.32))-t*.8);
-        float chop=sin(dot(p,vec2(1.54,2.21))+.91*t)+.75*sin(dot(p,vec2(3.6,-2.42))-t);
-        float phase=d*1.34+t*1.83+1.32*swell+normal.x*1.84+.24*chop;
-        float fade=(1.-smoothstep(10.,26.,d))*(1.-smoothstep(.46,.51,max(abs(p.x),abs(p.y))/uWetSize));
-        float crest=smoothstep(.61,.99,cos(phase))*(1.-smoothstep(.35,2.8,fwidth(phase)));
-        float surfBand=1.-smoothstep(.65,2.55,d+.4*swell);
-        float foam=fade*max(surfBand,crest*(.64+.32*sin(phase*.45+swell)));
-        foam*=clamp(.46+1.27*normal.x+.33*chop+.26*swell,.036,1.);
-        // Blue-green shallows absorb less light than the shelf offshore.
-        float shallow=fade*(.88+.12*swell);
-        diffuseColor.rgb*=mix(vec3(.61,.79,.95),vec3(.63,1.18,1.11),shallow);
-        totalEmissiveRadiance*=mix(.57,.46,shallow)*(.94+.09*swell);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.86,.88),foam*.85);
-        diffuseColor.a=mix(diffuseColor.a,1.,.44+.48*foam);
-      #endif
-      `);
-  };
-  mesh.material.customProgramCacheKey = () => surf?'water-beach':'water-mirror-flow';
+  yield* dressWater(mesh, { scene, preset, surface, reflection, surf, ripple });   // waves, colour by depth, foam and the mirror: style/water.js
   // Foam and leaves drifting on the surface, so the direction and speed of the flow can be seen
   const flecks = 360, fp = new Float32Array(flecks * 3), age = new Float32Array(flecks), wetList = [];
   for (let i = 0; i < n * n; i++) if (wetV[i] && ok(i) && (fx[i] || fz[i])) wetList.push(i);

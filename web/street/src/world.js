@@ -91,14 +91,14 @@ export function* townSteps(scene, preset, options = {}) {
     rim.sort((p, q) => Math.atan2(p[1], p[0]) - Math.atan2(q[1], q[0]));
     const inside = v => Math.max(-half + 1, Math.min(half - 1, v)), hs = rim.map(p => surface.heightAt(inside(p[0]), inside(p[1]))), wl = rim.map(p => surface.classAt(inside(p[0]), inside(p[1])) === 20 ? surface.waterAt(inside(p[0]), inside(p[1])) : NaN);
     // (only the sea carries on: a river or a moat that leaves the square is a few metres of water at the edge, and must not run to the horizon as a wedge)
-    { const ocean = (scene.water || []).some(w => w.kind === 'ocean'), stepLen = scene.size / n, m0 = rim.length; if (!ocean) wl.fill(NaN); else for (let i = 0; i < m0; i++) { if (Number.isNaN(wl[i]) || !Number.isNaN(wl[(i + m0 - 1) % m0])) continue; let len = 0; while (len < m0 && !Number.isNaN(wl[(i + len) % m0])) len++; if (len * stepLen < 40) for (let k = 0; k < len; k++) wl[(i + k) % m0] = NaN; } }
+    { const ocean = (scene.water || []).some(w => w.kind === 'ocean'), stepLen = scene.size / n, m0 = rim.length; for (let i = 0; i < m0; i++) { if (Number.isNaN(wl[i]) || !Number.isNaN(wl[(i + m0 - 1) % m0])) continue; let len = 0; while (len < m0 && !Number.isNaN(wl[(i + len) % m0])) len++; if (len * stepLen < (ocean ? 40 : 200)) for (let k = 0; k < len; k++)   /* (a lagoon or a lake that fills 200 m of the edge carries on as the sea does) */ wl[(i + k) % m0] = NaN; } }
     const wet = wl.filter(v => !Number.isNaN(v)), sorted = hs.slice().sort((p, q) => p - q), base = wet.length ? Math.min(...wet) - 0.1 : sorted[Math.floor(sorted.length * 0.15)];
     const G = preset.ground, land = new THREE.Color(G.lot).lerp(new THREE.Color(G.grass), 0.1).lerp(new THREE.Color(mood.fog), 0.5), sea = new THREE.Color(scene.water?.some(w => w.kind === 'ocean') ? (preset.water?.seaColor || '#4f8dab') : (preset.water?.color || '#4a9aa6')).lerp(new THREE.Color('#ffffff'), 0.18).multiplyScalar(1.3);   /* (measured against the town's own sea by day and at dusk: the water there is lighter than its colour, being clear over sand) */
     // (it claims nothing about what is out there: one plain tone of open ground, thinning out to nothing by 700 m, so that the sky's own horizon shows)
     sea.r *= 0.6; sea.g *= 0.91; sea.b *= 1.03;   /* (a middle value: it matches the sea at dusk and is a little pale by day) */
     if (mood.beyond !== false) land.copy(new THREE.Color('#6f6e6a').lerp(new THREE.Color(mood.fog), 0.3));                    // (under the roofs that carry on, the ground is street and yard, not open sand)
     const rings = [0, 25, 80, 220, 420, 700, scene.size * 3.2], fade = [1, 1, 0.92, 0.62, 0.25, 0, 0], pos = [], col = [], idx = [], ease = t => { t = Math.min(1, t); return t * t * (3 - 2 * t); };
-    rings.forEach((d, r) => rim.forEach((p, i) => { const w = !Number.isNaN(wl[i]), k = (half + (w && !d ? -0.5 : d)) / half,   /* (under the sea's own edge the apron starts half a metre inside, or the bare bed shows as a pale strip where the water's mesh stops) */ y = w ? wl[i] - 0.06 : base + (hs[i] - 0.06 - base) * (1 - ease(d / 220)); pos.push(p[0] * k, y, p[1] * k); const c = w ? sea : land; col.push(c.r, c.g, c.b, w ? 1 : fade[r]); }));   /* (the sea does not thin out: it runs on to its own horizon) */
+    rings.forEach((d, r) => rim.forEach((p, i) => { const w = !Number.isNaN(wl[i]), k = (half + (w && !d ? -0.5 : d)) / half,   /* (under the sea's own edge the apron starts half a metre inside, or the bare bed shows as a pale strip where the water's mesh stops) */ y = w ? wl[i] - 0.06 : base + (hs[i] - 0.06 - base) * (1 - ease(d / 220)); pos.push(p[0] * k, y, p[1] * k); const c = land;   /* (the sea itself is the 'Sea beyond' below; a sea-coloured corner here showed as a pale band along the far shore) */ col.push(c.r, c.g, c.b, w ? 1 : fade[r]); }));   /* (the sea does not thin out: it runs on to its own horizon) */
     // (two meshes: the sea is solid and writes depth like any ground, so the finishing passes treat it as ground; the land thins out, so it is drawn as glass)
     const m = rim.length, seaIdx = [], wetAt = i => !Number.isNaN(wl[i % m]); for (let r = 0; r + 1 < rings.length; r++) for (let i = 0; i < m; i++) { const a = r * m + i, b = r * m + (i + 1) % m, c = a + m, e = b + m; (wetAt(i) && wetAt(i + 1) ? seaIdx : idx).push(a, b, c, b, e, c); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(idx); g.computeVertexNormals();
@@ -441,7 +441,7 @@ export function* disposeSteps(world, after = null) {
   // Reflection targets, in contrast, belong to the player and are reused.
   world.sun?.shadow?.dispose();
   for (const level of world.ground?.userData.levels ?? []) level.texture.dispose();
-  world.water?.userData.reflection?.uWetMask.value.dispose();
+  world.water?.userData.reflection?.uWetMask.value.dispose(); world.water?.userData.reflection?.uShore?.value.dispose();
   world.skyAccess?.map.dispose();
   world.skyAccess?.survey.dispose();
   world.lightField?.dispose();
