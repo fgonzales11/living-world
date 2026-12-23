@@ -20,26 +20,29 @@ export function greenBeyond(scene) { if (!scene || typeof scene !== 'object') re
 
 /** One for a town's trees. scatter.js hands it every kind of tree as it is made; world.js then calls beyond() and, each frame, update() and bake(). */
 export function treeLod() {
-  const U = { eye: { value: new THREE.Vector3() }, reach: { value: new THREE.Vector4(160, 24, 1500, 120) } }, cells = [], kinds = [], rows = [];
-  /** Lets a material of the trees thin out to nothing as its tree nears the end of what is drawn leaf by leaf. */
-  const fade = (material, whole = false) => {                                        // whole: to the end of what is drawn at all (the shade on the ground)
+  const U = { eye: { value: new THREE.Vector3() }, reach: { value: new THREE.Vector4(160, 24, 1500, 120) }, mid: { value: new THREE.Vector2(64, 10) } }, cells = [], kinds = [], rows = [];
+  /** Lets a material of the plants thin out to nothing with distance. how: undefined, to the end of what is drawn leaf by leaf; 'near', to the end of the whole
+   *  tree (two fifths of that); 'mid', the reduced tree, from there to the leaves' end; 'whole', to the end of what is drawn at all (the shade on the ground). */
+  const fade = (material, how = '') => {
     const before = material.onBeforeCompile, key = material.customProgramCacheKey;
-    material.onBeforeCompile = (shader, renderer) => { before?.call(material, shader, renderer); shader.uniforms.uLodEye = U.eye; shader.uniforms.uLodReach = U.reach;
-      shader.vertexShader = 'uniform vec3 uLodEye; uniform vec4 uLodReach; varying float vLodFade;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    const gate = how === 'mid' ? '1.0 - smoothstep(uLodMid.x - uLodMid.y, uLodMid.x, lodAway)' : '0.0';
+    const out = how === 'near' ? 'smoothstep(uLodMid.x - uLodMid.y, uLodMid.x, lodAway)' : how === 'whole' ? 'smoothstep(uLodReach.z - uLodReach.w, uLodReach.z, lodAway)' : 'smoothstep(uLodReach.x - uLodReach.y, uLodReach.x, lodAway)';
+    material.onBeforeCompile = (shader, renderer) => { before?.call(material, shader, renderer); shader.uniforms.uLodEye = U.eye; shader.uniforms.uLodReach = U.reach; shader.uniforms.uLodMid = U.mid;
+      shader.vertexShader = 'uniform vec3 uLodEye; uniform vec4 uLodReach; uniform vec2 uLodMid; varying vec2 vLodFade;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
-          vLodFade = 1.0 - smoothstep(uLodReach.${whole ? 'z' : 'x'} - uLodReach.${whole ? 'w' : 'y'}, uLodReach.${whole ? 'z' : 'x'}, distance(instanceMatrix[3].xyz, uLodEye));
+          float lodAway = distance(instanceMatrix[3].xyz, uLodEye); vLodFade = vec2(${gate}, 1.0 - ${out});
         #else
-          vLodFade = 1.0;
+          vLodFade = vec2(0.0, 1.0);
         #endif`);
-      shader.fragmentShader = 'varying float vLodFade;\n' + shader.fragmentShader.replace(/void main\(\) \{/, `void main() {\n  if (vLodFade < 1.0 && vLodFade <= ${IGN}) discard;`); };
-    material.customProgramCacheKey = () => (key ? key.call(material) : '') + (whole ? '|lod-whole' : '|lod');
+      shader.fragmentShader = 'varying vec2 vLodFade;\n' + shader.fragmentShader.replace(/void main\(\) \{/, `void main() {\n  { float speck = ${IGN}; if (vLodFade.x > speck || (vLodFade.y < 1.0 && vLodFade.y <= speck)) discard; }`); };
+    material.customProgramCacheKey = () => (key ? key.call(material) : '') + '|lod' + how;
     return material;
   };
-  /** The same as instancedByArea, in areas this hides beyond the leaves' reach. */
-  const split = (geometry, material, items, name) => {
+  /** The same as instancedByArea, in areas this hides where their band of distance ends ('near', 'mid', or to the leaves' end). */
+  const split = (geometry, material, items, name, band = '') => {
     const by = new Map(); for (const t of items) { const id = Math.floor(t.x / CELL) + ',' + Math.floor(t.z / CELL); (by.get(id) || by.set(id, []).get(id)).push(t); }
     return [...by.entries()].map(([id, list]) => { const [i, j] = id.split(',').map(Number), mesh = instanced(geometry, material, list, name);
-      mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 1.2; mesh.frustumCulled = true; cells.push({ mesh, x: (i + 0.5) * CELL, z: (j + 0.5) * CELL }); return mesh; });
+      mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 1.2; mesh.frustumCulled = true; cells.push({ mesh, x: (i + 0.5) * CELL, z: (j + 0.5) * CELL, band }); return mesh; });
   };
   /** A kind of tree: its three shapes and what they are drawn with, and where it stands in the square. */
   const kind = (name, parts, items) => { kinds.push({ name, parts, row: kinds.length }); for (const t of items) rows.push([t.x, t.y, t.z, t.rot || 0, t.sx, t.sy, kinds.length - 1 + 0.5, t.color ? (t.color.r + t.color.g + t.color.b) / 3 : 1]); };
@@ -49,12 +52,12 @@ export function treeLod() {
 
   /** Stands the trees beyond the square and makes the far picture of every tree. A generator: it yields often. */
   function* beyond(scene, preset, surface, spec) {
-    inside = rows.length; const half = scene.size / 2, plan = greenBeyond(scene), out = [], index = Object.fromEntries(kinds.map(k => [k.name, k.row]));
+    inside = rows.length; const half = scene.size / 2, plan = greenBeyond(scene), out = [], index = {}; for (const k of kinds) (index[k.name.replace(/ \d$/, '')] ||= []).push(k.row);   // (a kind grown as several individuals has a row for each: style/tree-model.js)
     const edge = v => Math.max(-half + 1, Math.min(half - 1, v)), ground = (x, z) => (surface.beyondHeight ? surface.beyondHeight(x, z) : surface.heightAt(edge(x), edge(z))) - 0.04;
     if (plan && kinds.length) {
       const origin = scene.origin || [0, 0], here = chances(origin, 5), cell = 3, names = { 1: 'grass', 2: 'wood', 3: 'cemetery' }, most = quality.lite ? 5000 : 70000;
       const put = (name, x, z, size, d) => { const s = spec.species[name]; if (!s || index[name] == null) return; const random = here(x, z), h = (s.height[0] + random() * (s.height[1] - s.height[0])) * size, tone = 0.86 + random() * 0.24, wide = h * (0.9 + random() * 0.25);
-        out.push([x, ground(x, z), z, random() * Math.PI * 2, wide, h, index[name], tone * 0.97, d]); };
+        out.push([x, ground(x, z), z, random() * Math.PI * 2, wide, h, index[name][hash2(x * 1.3, z * 1.7) % index[name].length], tone * 0.97, d]); };
       const away = (x, z) => Math.hypot(Math.max(0, Math.abs(x) - half), Math.max(0, Math.abs(z) - half));
       const lo = Math.ceil((-plan.extent + origin[0]) / cell), hi = Math.floor((plan.extent + origin[0]) / cell), lz = Math.ceil((-plan.extent + origin[1]) / cell), hz = Math.floor((plan.extent + origin[1]) / cell), per = plan.cell / cell;
       // the lattice of buildTrees (scatter.js), counted from the same point on the map, with the same dice: what stands here is what the next square plants
@@ -68,7 +71,7 @@ export function treeLod() {
               if (!name || random() > (spec.density?.[name] || 0) * cell * cell || !spec.mix?.[name]) continue;
               const sp = spec.mix[name][Math.floor(random() * spec.mix[name].length)], d = away(px, pz);
               if ((Math.abs(px) < half && Math.abs(pz) < half) || plan.blocked(px, pz) || (d > 250 && spec.species[sp]?.shape === 'bush')) continue;
-              if (d > 350 && (hash2(px * 3.1, pz * 2.7) % 1000) / 1000 > Math.max(0.4, 1 - (d - 350) / 1900)) continue;                  // thinner with distance, where one cannot count them
+              if (d > 350 && (hash2(px * 3.1, pz * 2.7) % 1000) / 1000 > Math.max(0.4, 1 - (d - 350) / 1900) * Math.min(1, (plan.reach - d) / 220)) continue;                  // thinner with distance, where one cannot count them
               put(sp, px, pz, 1, d);
             } } } }
       let n = 0; for (const [x, z, species, height] of plan.trees) { if (++n % 2000 === 0) yield 'trees beyond'; if (plan.kind(x, z) === 255) continue;
@@ -83,7 +86,7 @@ export function treeLod() {
     rows.length = 0; yield 'trees beyond';
     const aPos = new THREE.InstancedBufferAttribute(pos, 4), aDim = new THREE.InstancedBufferAttribute(dim, 4), quad = new THREE.PlaneGeometry(1, 1);
     const shape = g => { const out2 = new THREE.InstancedBufferGeometry(); out2.index = g.index; out2.setAttribute('position', g.attributes.position); out2.setAttribute('normal', g.attributes.normal); out2.setAttribute('uv', g.attributes.uv); out2.setAttribute('aPos', aPos); out2.setAttribute('aDim', aDim); out2.instanceCount = 0; return out2; };
-    const size = quality.lite ? 64 : 128;
+    const size = quality.lite ? 64 : kinds.length > 10 ? 96 : 128;
     atlas = { size, colour: new THREE.WebGLRenderTarget(COLS * size, kinds.length * TILTS.length * size, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: true }),
       normal: new THREE.WebGLRenderTarget(COLS * size, kinds.length * TILTS.length * size, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: true }) };
     const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
@@ -168,7 +171,8 @@ export function treeLod() {
     if (!eye) return;
     const leaves = Math.max(8, Math.min(quality.leaves, quality.trees)), trees = Math.max(leaves, quality.trees);
     U.eye.value.copy(eye); U.reach.value.set(leaves, Math.min(24, leaves * 0.3), trees, Math.max(10, trees * 0.12));
-    const r = leaves + CELL * 0.71 + 2; for (const c of cells) { const dx = c.x - eye.x, dz = c.z - eye.z; c.mesh.visible = dx * dx + dz * dz < r * r; }
+    const whole = leaves * 0.4, band = Math.min(10, whole * 0.3), slack = CELL * 0.71 + 2; U.mid.value.set(whole, band);
+    for (const c of cells) { const d = Math.hypot(c.x - eye.x, c.z - eye.z); c.mesh.visible = c.band === 'near' ? d < whole + slack : d < leaves + slack && (c.band !== 'mid' || d > whole - band - slack); }
     if (mesh && far) { let lo = 0, hi = far.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (far[mid] <= trees) lo = mid + 1; else hi = mid; } mesh.geometry.instanceCount = blobs.geometry.instanceCount = inside + lo; }
   }
   return { fade, split, kind, beyond, bake, update, group, get count() { return far ? far.length : 0; }, get ready() { return !mesh || baked >= kinds.length; } };
@@ -177,10 +181,11 @@ export function treeLod() {
 /** The ground of the parks and woods beyond the square: the apron there is one plain tone, and trees on it stood on bare earth. */
 function greenCarpet(plan, preset, half, ground, U) {
   const n = plan.n, px = new Uint8Array(n * n * 4); let any = false;
-  for (let i = 0; i < n * n; i++) { const v = plan.coarse[i]; if (v >= 1 && v <= 3) { px[i * 4] = 255; px[i * 4 + 1] = v === 2 ? 255 : 0; any = true; } px[i * 4 + 3] = 255; }
+  for (let i = 0; i < n * n; i++) { const v = plan.coarse[i]; if (v >= 1 && v <= 3) { px[i * 4] = 255; px[i * 4 + 1] = v === 2 ? 255 : 0; any = true; } else if (v === 255) px[i * 4 + 2] = 255; px[i * 4 + 3] = 255; }
   if (!any) return null;
   const map = new THREE.DataTexture(px, n, n); map.magFilter = map.minFilter = THREE.LinearFilter; map.needsUpdate = true;
-  const step = 48, m = Math.ceil(2 * plan.extent / step), pos = [], idx = [], at = new Map(), green = (x, z) => { for (let dz = -step; dz <= step; dz += 12) for (let dx = -step; dx <= step; dx += 12) { const v = plan.kind(x + dx, z + dz); if (v >= 1 && v <= 3) return true; } return false; };
+  const ways = new THREE.DataTexture(plan.fine.map(v => v ? 255 : 0), plan.fineN, plan.fineN, THREE.RedFormat); ways.magFilter = ways.minFilter = THREE.LinearFilter; ways.unpackAlignment = 1; ways.needsUpdate = true;   // roads, paths and buildings: the ground beneath shows there
+  const step = 48, m = Math.ceil(2 * plan.extent / step), pos = [], idx = [], at = new Map(), green = (x, z) => { for (let dz = -step; dz <= step; dz += 12) for (let dx = -step; dx <= step; dx += 12) { const v = plan.kind(x + dx, z + dz); if (v) return true; } return false; };
   const vertex = (i, j) => { const key = j * (m + 1) + i; if (!at.has(key)) { let x = -plan.extent + i * step, z = -plan.extent + j * step;
       if (Math.abs(x) < half && Math.abs(z) < half) { if (half - Math.abs(x) < half - Math.abs(z)) x = Math.sign(x) * half; else z = Math.sign(z) * half; }   // (the inner rim lies on the square's own edge)
       at.set(key, pos.length / 3); pos.push(x, ground(x, z) + 0.16, z); } return at.get(key); };
@@ -188,14 +193,16 @@ function greenCarpet(plan, preset, half, ground, U) {
     const a = vertex(i, j), b = vertex(i + 1, j), c = vertex(i, j + 1), d = vertex(i + 1, j + 1); idx.push(a, c, b, b, c, d); }
   if (!idx.length) { map.dispose(); return null; }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-  const G = preset.ground || {}, material = new THREE.MeshLambertMaterial({ color: '#ffffff', transparent: true, depthWrite: false, map });
-  material.onBeforeCompile = shader => { Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uGrass: { value: new THREE.Color(G.grass || '#6f9a4f').lerp(new THREE.Color('#b9c8a6'), 0.5).multiplyScalar(0.8) }, uWood: { value: new THREE.Color(G.wood || G.grass || '#5d7f47').lerp(new THREE.Color('#b9c8a6'), 0.35).multiplyScalar(0.66) }, uSpan: { value: plan.extent } });
+  const G = preset.ground || {}, material = new THREE.MeshLambertMaterial({ color: '#ffffff', transparent: true, depthWrite: false, map, alphaMap: ways });
+  material.onBeforeCompile = shader => { Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uGrass: { value: new THREE.Color(G.grass || '#6f9a4f').lerp(new THREE.Color('#b9c8a6'), 0.5).multiplyScalar(0.8) }, uWood: { value: new THREE.Color(G.wood || G.grass || '#5d7f47').lerp(new THREE.Color('#b9c8a6'), 0.35).multiplyScalar(0.66) }, uSpan: { value: plan.extent }, uSea: { value: new THREE.Color(preset.water?.color || '#4a8fa6').multiplyScalar(0.8) } });
     shader.vertexShader = 'varying vec3 vLand;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLand = position;');
-    shader.fragmentShader = 'uniform vec3 uLodEye; uniform vec4 uLodReach; uniform vec3 uGrass; uniform vec3 uWood; uniform float uSpan; varying vec3 vLand;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
-      vec4 land = texture2D(map, (vLand.xz + uSpan) / (2.0 * uSpan));
-      float mow = sin(vLand.x * 0.021 + sin(vLand.z * 0.013) * 2.0) * sin(vLand.z * 0.017 + 1.3);                                          // broad lighter and darker reaches, so it is not one green
-      diffuseColor.rgb = mix(uGrass, uWood, land.g) * (0.9 + 0.1 * mow);
-      diffuseColor.a = smoothstep(0.35, 0.65, land.r) * (1.0 - smoothstep(uLodReach.z * 0.9, uLodReach.z * 1.15 + 60.0, distance(vLand.xz, uLodEye.xz)));`); };
+    shader.fragmentShader = 'uniform vec3 uLodEye; uniform vec4 uLodReach; uniform vec3 uGrass; uniform vec3 uWood; uniform vec3 uSea; uniform float uSpan; varying vec3 vLand;\n' + shader.fragmentShader.replace('#include <alphamap_fragment>', '').replace('#include <map_fragment>', `
+      vec2 landAt = (vLand.xz + uSpan) / (2.0 * uSpan); vec4 land = texture2D(map, landAt);
+      float mow = sin(vLand.x * 0.021 + sin(vLand.z * 0.013) * 2.0) * sin(vLand.z * 0.017 + 1.3), way = smoothstep(0.25, 0.7, texture2D(alphaMap, landAt).r), wet = smoothstep(0.4, 0.6, land.b);   // broad lighter and darker reaches, so it is not one green
+      diffuseColor.rgb = mix(mix(uGrass, uWood, land.g) * (0.9 + 0.1 * mow), uSea, wet);
+      // soft where the park ends and where what is known ends; open over the roads and paths, which the land beneath shows
+      float rim = 1.0 - smoothstep(0.84, 0.99, max(abs(vLand.x), abs(vLand.z)) / uSpan);
+      diffuseColor.a = max(wet, smoothstep(0.15, 0.85, land.r) * (1.0 - way)) * rim * (1.0 - smoothstep(uLodReach.z * 0.9, uLodReach.z * 1.15 + 60.0, distance(vLand.xz, uLodEye.xz)));`); };
   const mesh = new THREE.Mesh(g, material); mesh.name = 'Green beyond'; mesh.frustumCulled = false; mesh.renderOrder = -3; mesh.receiveShadow = false;
   return mesh;
 }

@@ -53,5 +53,5 @@ export function farPlan(data) {
   const extent = data.half + data.reach, c = unrle(data.coarse.rle, data.coarse.n ** 2), f = unrle(data.fine.rle, data.fine.n ** 2);
   const at = (a, g, x, z) => { const i = Math.floor((x + extent) / g.cell), j = Math.floor((z + extent) / g.cell); return i < 0 || j < 0 || i >= g.n || j >= g.n ? 0 : a[j * g.n + i]; };
   const trees = (Array.isArray(data.trees) ? data.trees : []).filter(t => Array.isArray(t) && Number.isFinite(t[0]) && Number.isFinite(t[1])).slice(0, 40000);
-  return { extent, half: data.half, reach: data.reach, n: data.coarse.n, cell: data.coarse.cell, coarse: c, kind: (x, z) => at(c, data.coarse, x, z), blocked: (x, z) => at(f, data.fine, x, z) !== 0 || at(c, data.coarse, x, z) === 255, trees };
+  return { extent, half: data.half, reach: data.reach, n: data.coarse.n, cell: data.coarse.cell, coarse: c, fine: f, fineN: data.fine.n, kind: (x, z) => at(c, data.coarse, x, z), blocked: (x, z) => at(f, data.fine, x, z) !== 0 || at(c, data.coarse, x, z) === 255, trees };
 }

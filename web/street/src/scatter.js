@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { walkPolyline, walkEven, chances, distanceField, rng, hash2, strokeLine, pointInPolygon, distToPolyline } from './geo.js';
 import { mergeColored, instanced, Batch, instancedByArea, FineBatch, contactShadows } from './mesh.js';
 import { treeLod } from './style/foliage.js';
+import { plantGrown } from './style/tree-model.js';
 import { postBoxTexture, recycleBinTexture, vendingTexture, foliageTexture, sprigAtlas, leafCardTexture, shade, stoneTexture, barkTexture, castConcreteTexture, blockWallTexture, plankTexture } from './textures.js';
 import { C, isRoad } from './surface.js';
 import { addSway, tuftGeometry } from './life.js';
@@ -367,8 +368,9 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
     };
   }
   const lod = treeLod(); group.userData.lod = lod; group.userData.spec = spec;                        // how far each is drawn, and as what (style/foliage.js)
-  const plain = new Map([material, barkMaterial, cardMaterial].map(m => { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; lod.fade(m); return [m, c]; })); { const shade = group.getObjectByName('Contact shadows (plants)'); if (shade) lod.fade(shade.material, true); }   // (pots keep materials that do not thin out: they have no far picture)
+  const plain = new Map([material, barkMaterial, cardMaterial].map(m => { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; lod.fade(m); return [m, c]; })); { const shade = group.getObjectByName('Contact shadows (plants)'); if (shade) lod.fade(shade.material, 'whole'); }   // (pots keep materials that do not thin out: they have no far picture)
   for (const [species, items] of Object.entries(bySpecies)) if (items.length) { yield 'species';
+    if (yield* plantGrown(group, lod, species, spec.species[species], items, scene)) { count += items.length; continue; }   // trees are grown (style/tree-model.js); shrubs and pots are made below
     const { core, trunk, fringe } = treeGeometry(spec.species[species],preset.architecturalDetail && spec.species[species].height[1]>2.5);
     // pots and shrubs are small: split by area and drawn only within 110 m. Trees are always drawn.
     const far = !spec.species[species].shape.startsWith('pot');                                           // (pots stay street furniture; shrubs and trees go on as pictures of themselves beyond the leaves' reach)
