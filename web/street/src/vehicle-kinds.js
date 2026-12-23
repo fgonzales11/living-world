@@ -21,7 +21,7 @@ export const KINDS = {
   kei11: { file: 'hatchback11', long: 1.73, half: 0.82, axle: 1.08, share: 0, parks: 40, fits: 'kei', scale: 0.9 },
 };
 /** What cars are painted, as often as one sees it: mostly white, black, grey and silver, some blue and red. */
-export const PAINTS = ['#eef0f1', '#eef0f1', '#eef0f1', '#e4e6e8', '#0e0f11', '#0e0f11', '#16181b', '#5d6266', '#5d6266', '#8f9498', '#b9bdc1', '#b9bdc1', '#c9ccce', '#2a3138', '#1f3f6e', '#27598f', '#8c1d1f', '#a8282a', '#3d4a42', '#6b5a48'];
+export const PAINTS = ['#f1f2f2', '#f1f2f2', '#eceeee', '#e6e8ea', '#f4f3ee', '#1c1e21', '#1c1e21', '#24272b', '#17181a', '#c3c7ca', '#c3c7ca', '#aeb3b7', '#989da2', '#7d8388', '#6a7076', '#d4d6d7', '#2f62a8', '#3d7cc0', '#a3262a', '#b9302f', '#4d6b58', '#8a7558'];
 export const NIGHT_PAINTS = ['#2a2e31', '#3c4246', '#1d2022', '#565d61', '#23302b'];
 const frac = v => v - Math.floor(v);
 /** The kind for a number in [0, 1): by `share` on the road, by `parks` in a bay of the given size. */
