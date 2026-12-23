@@ -1000,7 +1000,7 @@ export function* buildWater(scene, preset, surface) {
       vec4 flowColor = mix(texture2D(map, vMapUv - flowStep * flowA), texture2D(map, vMapUv - flowStep * flowB + 0.37), abs(1.0 - 2.0 * flowA));
       float streak = smoothstep(0.62, 0.9, flowColor.g) * length(vFlow);                   // fast water shows white streaks
       diffuseColor *= flowColor; diffuseColor.rgb += streak * 0.10;
-      float wetK = texture2D(uWetMask, vWetUv / uWetSize + 0.5).r; if (wetK < 0.3) discard; diffuseColor.a *= smoothstep(0.3, 0.55, wetK);`);
+      float wetK = max(abs(vWetUv.x), abs(vWetUv.y)) > uWetSize * 0.5 ? 1.0 : texture2D(uWetMask, vWetUv / uWetSize + 0.5).r; if (wetK < 0.3) discard; diffuseColor.a *= smoothstep(0.3, 0.55, wetK);`);
     shader.fragmentShader = 'uniform sampler2D uRefl, uWetMask;\nuniform float uReflStrength, uLifeTime, uWetSize;\nvarying vec4 vReflCoord;\nvarying vec2 vFlow;\nvarying vec2 vWetUv;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       if (uReflStrength > 0.0) {
         vec2 ruv = vReflCoord.xy / vReflCoord.w + normal.xy * 0.035;

@@ -55,7 +55,7 @@ export function check(scene, s) {
     const outside = rim.map(p => [p, s.heightAt(p[0] + p[3] * sign * 0.6, p[1] - p[2] * sign * 0.6)]).filter(([p]) => !s.wet.at(p[0] + p[3] * sign * 0.6, p[1] - p[2] * sign * 0.6) && s.classAt(p[0] + p[3] * sign * 0.8, p[1] - p[2] * sign * 0.8) !== C.BUILDING);
     if (!outside.length) continue; const road = b.road != null ? scene.roads[b.road] : null, dist = p => (road ? distToPolyline(p[0], p[1], road.points) : 0), nearest = road ? Math.min(...outside.map(([p]) => dist(p))) : 0, front = road ? outside.filter(([p]) => dist(p) < nearest + 1.5) : outside;
     const fg = median(front.map(q => q[1])); if (fg - foot.base > 1) note('buried', cx, cz, fg - foot.base); if (foot.base - fg > 1.2) note('door', cx, cz, foot.base - fg);
-    const lowest = Math.min(...outside.map(([p]) => s.heightAt(p[0], p[1]))); if (!foot.piles && foot.low > lowest + 0.05) note('float', cx, cz, foot.low - lowest); }
+    const lowest = Math.min(...outside.filter(([p]) => !s.wet.at(p[0], p[1])).map(([p]) => s.heightAt(p[0], p[1]))); if (!foot.piles && foot.low > lowest + 0.05) note('float', cx, cz, foot.low - lowest); }
   return { n, found };
 }
 /** The sites past the edge where world.js makes up a house (where the map's own edge is built up) that lie in mapped water. */

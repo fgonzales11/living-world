@@ -4,7 +4,7 @@
 import { finish } from './steps.js';
 import { Grid, fillPolygon, strokeLine, walkPolyline, polylineLength, pointInPolygon, distToPolyline } from './geo.js';
 import { distanceSteps, refine, stillWater, pierCells, pierLevels, keepDry, splitShore } from './waterline.js';
-import { findRaised, raise } from './elevated.js';
+import { findRaised, metres, raise } from './elevated.js';
 import { footing } from './footing.js';
 import { gradeTracks } from './trackbed.js';
 
@@ -176,7 +176,8 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
   // Level every road across its width. Elevation data is coarse, so a road along a hillside used to lean with the hill and wave like a ribbon, with the
   // pavement and kerb leaning too. A real road is cut into the slope: flat from side to side, rising evenly along its length. Each road takes its height from
   // its own centre line (smoothed along the road), the pavement is held at the same height, and the ground beside it is eased back to the hill over a few metres.
-  const paved = new Uint8Array(n * n); let levelled = scene.roads.map(() => null);
+  const paved = new Uint8Array(n * n), held = new Uint8Array(n * n);      // held: points whose height a road or path has set
+  let levelled = scene.roads.map(() => null);
   if (dem) {
     const at0In = (f, x, z) => { const c = Math.max(0, Math.min(n - 1, Math.round((x + half) / step))), r = Math.max(0, Math.min(n - 1, Math.round((z + half) / step))); let v = f[r * n + c]; for (let d = 0; d < 8 && Number.isNaN(v); d++) { const rr = r + [0, 0, 1, -1, 1, 1, -1, -1][d], cc = c + [1, -1, 0, 0, 1, -1, 1, -1][d]; if (rr >= 0 && cc >= 0 && rr < n && cc < n) v = f[rr * n + cc]; } return v; };
     const at0 = (x, z) => { const max = n - 1, u = Math.max(0, Math.min(max, (x + half) / step)), v = Math.max(0, Math.min(max, (z + half) / step)), c = Math.min(max - 1, Math.floor(u)), r = Math.min(max - 1, Math.floor(v)), a = u - c, b = v - r, i = r * n + c; return orig[i] * (1 - a) * (1 - b) + orig[i + 1] * a * (1 - b) + orig[i + n] * (1 - a) * b + orig[i + n + 1] * a * b; };
@@ -217,9 +218,16 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
           for (const e of [0, p.xs.length - 1]) { let best = null; const x = p.xs[e], z = p.zs[e];
             for (let gx = -2; gx <= 2; gx++) for (let gz = -2; gz <= 2; gz++) for (const [q, k] of coarse.get((Math.floor(x / 8) + gx) + ',' + (Math.floor(z / 8) + gz)) || []) { if (q === p || q.road.width <= p.road.width) continue; const d = Math.hypot(q.xs[k] - x, q.zs[k] - z); if (d < q.road.width / 2 + (q.road.sidewalk || 0) + 2 && (!best || d < best.d)) best = { d, q, k }; }
             if (best) shared.push([[p, e], [best.q, best.k]]); } }
+        // the nearest point of a road that pick() takes, within reach of (x, z)
+        const near8 = new Map(); for (const list of coarse.values()) for (const e of list) if (!e[0].narrow) { const k = Math.floor(e[0].xs[e[1]] / 8) * 4096 + Math.floor(e[0].zs[e[1]] / 8); (near8.get(k) || near8.set(k, []).get(k)).push(e); }
+        const closest = (x, z, gap, pick) => { let best = null; const X = Math.floor(x / 8), Z = Math.floor(z / 8); for (let gx = -2; gx <= 2; gx++) for (let gz = -2; gz <= 2; gz++) { const list = near8.get((X + gx) * 4096 + Z + gz); if (list) for (const e of list) { const q = e[0], dx = q.xs[e[1]] - x, dz = q.zs[e[1]] - z, r = q.half + gap; if (dx * dx + dz * dz > r * r || !pick(q)) continue; const d = Math.sqrt(dx * dx + dz * dz) - q.half; if (!best || d < best.d) best = { d, q, j: e[1] }; } } return best; };
+        let seen = 0; for (const p of profiles) if (p) p.half = p.road.width / 2 + (p.road.sidewalk || 0);
         // A path that runs along or across a wider road lies in that road's surface as long as it is within it
-        for (const p of profiles) { if (!p || !p.narrow || p.road.kind === 'steps') continue; for (let k = 0; k < p.xs.length; k++) { const x = p.xs[k], z = p.zs[k], X = Math.floor(x / 8), Z = Math.floor(z / 8); let best = null; for (let gx = -2; gx <= 2; gx++) for (let gz = -2; gz <= 2; gz++) for (const [q, j] of coarse.get((X + gx) + ',' + (Z + gz)) || []) { if (q.narrow) continue; const d = Math.hypot(q.xs[j] - x, q.zs[j] - z) - q.road.width / 2 - (q.road.sidewalk || 0); if (d < 1.4 && (!best || d < best.d)) best = { d, q, j }; } if (best) inRoad.push([p, k, best.q, best.j]); } } }
-      for (const list of shared) { const wide = list.filter(([p]) => !p.narrow); if (wide.length < 2 || wide.every(([p]) => p === wide[0][0])) continue;
+        for (const p of profiles) { if (!p || !p.narrow || p.road.kind === 'steps') continue; for (let k = 0; k < p.xs.length; k++) { if (++seen % 400 === 0) yield 'surface ties'; const best = closest(p.xs[k], p.zs[k], 1.4, q => true); if (best) inRoad.push([p, k, best.q, best.j]); } }
+        // The two carriageways of one avenue, drawn as two roads whose pavements overlap, lie at one height (on the slope of a dyke they made a step along the middle)
+        for (const p of profiles) { if (!p || p.narrow || p.road.kind === 'rail') continue; for (let k = 1; k + 1 < p.xs.length; k += 2) { if (++seen % 400 === 0) yield 'surface ties'; const best = closest(p.xs[k], p.zs[k], p.half, q => q.roadIndex > p.roadIndex && q.road.kind !== 'rail');
+          if (!best || !best.j || best.j + 1 >= best.q.xs.length) continue; const { q, j } = best, ax = p.xs[k + 1] - p.xs[k - 1], az = p.zs[k + 1] - p.zs[k - 1], bx = q.xs[j + 1] - q.xs[j - 1], bz = q.zs[j + 1] - q.zs[j - 1]; if (Math.abs(ax * bx + az * bz) > 0.94 * Math.hypot(ax, az) * Math.hypot(bx, bz)) shared.push(Object.assign([[p, k], [q, j]], { beside: true })); } } }
+      for (const list of shared) { if (list.beside) continue; const wide = list.filter(([p]) => !p.narrow); if (wide.length < 2 || wide.every(([p]) => p === wide[0][0])) continue;
         const [p, k] = wide[0]; joins.push([p.xs[k], p.zs[k], Math.max(...wide.map(([q]) => q.road.width / 2 + (q.road.sidewalk || 0)))]); }
       for (let round = 0; round < 14; round++) {
         yield 'surface rounds';
@@ -246,6 +254,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
       }
     }
     for (let i = 0; i < orig.length; i++) if (sumW[i] > 0) orig[i] += (sumH[i] / sumW[i] - orig[i]) * maxW[i];
+    for (let i = 0; i < n * n; i++) if (maxW[i] > 0.98) held[i] = 1;
     yield 'surface levelled'; yield* easeJunctions(orig, n, step, half, paved, joins);
     yield 'surface rim';
     // Level the plot under every building. A building is built on a levelled site, not on the raw hillside: on a slope its uphill side used to be buried
@@ -255,7 +264,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
     let plots = 0; for (const b of scene.buildings) {
       if (++plots % 40 === 0) yield 'surface plot';
       const ring = b.rings?.[0]; if (!ring || ring.length < 3 || b.style?.hide) continue;
-      const hs = ring.map(([x, z]) => at0(x, z)).sort((p, q) => p - q), foot = footing({ heightAt: at0, wet, waterAt: (x, z) => at0In(waterY, x, z), half, pierAt: pier && ((x, z) => pier.at(x, z)) }, ring, scene.roads[b.road]); if (foot.deck === 'piles' || foot.deck === 'hull') continue;
+      const hs = ring.map(([x, z]) => at0(x, z)).sort((p, q) => p - q), foot = footing({ heightAt: at0, wet, waterAt: (x, z) => at0In(waterY, x, z), half, classAt: (x, z) => grid.at(x, z), pierAt: pier && ((x, z) => pier.at(x, z)) }, ring, scene.roads[b.road]); if (foot.deck === 'piles' || foot.deck === 'hull') continue;
       if (hs[hs.length - 1] - hs[0] < 0.25 && Math.abs(hs[0] - foot.base) < 0.25) continue;             // already level enough
       const base = foot.base;
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
@@ -338,7 +347,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
     if ((c > 0 && near(i - 1)) || (c < n - 1 && near(i + 1)) || (r > 0 && near(i - n)) || (r < n - 1 && near(i + n))) ring[i] = level2 + 2;
   }
   for (let i = 0; i < ring.length; i++) if (ring[i]) ring[i] -= 2;
-  yield 'surface shore'; const fixed = i => { const v = grid.at(vx(i % n), vx(Math.floor(i / n))); return isRoad(v) || v === C.BUILDING; };
+  yield 'surface shore'; const fixed = i => { const v = grid.at(vx(i % n), vx(Math.floor(i / n))); return held[i] || isRoad(v) || v === C.BUILDING; };
   for (let pass = 0; pass < 3; pass++) {
     const prev = heights.slice();
     for (let r = 1; r < n - 1; r++) for (let c = 1; c < n - 1; c++) {
@@ -379,8 +388,8 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
     return a + b <= 1 ? tl + (tr - tl) * a + (bl - tl) * b : br + (bl - br) * (1 - a) + (tr - br) * (1 - b);
   };
   yield* gradeTracks(scene.roads, heights, { n, step, half, sample, fixed: i => !Number.isNaN(waterLevel[i]), paved });
-  const { land, split } = yield* splitShore({ n, step, half, heights, wetV, waterLevel, wet, hardAt, pierTop });
-  const heightAt = (x, z) => { const c = Math.max(0, Math.min(n - 2, Math.floor((x + half) / step))), r = Math.max(0, Math.min(n - 2, Math.floor((z + half) / step))); return split[r * n + c] && !wet.at(x, z) ? sample(land, x, z) : sample(heights, x, z); };
+  const { land, bed, split } = yield* splitShore({ n, step, half, heights, wetV, waterLevel, wet, hardAt: i => held[i] || hardAt(i), pierTop });
+  const heightAt = (x, z) => { const c = Math.max(0, Math.min(n - 2, Math.floor((x + half) / step))), r = Math.max(0, Math.min(n - 2, Math.floor((z + half) / step))); return sample(split[r * n + c] ? (wet.at(x, z) ? bed : land) : heights, x, z); };
   const originalAt = (x, z) => sample(orig, x, z);
 
   // 4) Bridges. A deck over each stretch of road that passes over water
@@ -443,8 +452,9 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
     }
   }
   // The roads that pass over others (elevated.js)
-  yield* raise(raised, levelled, heightAt, (x, z) => (wet.at(x, z) ? sample(sheet, x, z) : NaN), size);
-  for (const p of [...raised].sort((a, b) => (a.road.layer || 0) - (b.road.layer || 0))) { yield 'surface raised'; const last = p.hs.length - 1, points = []; for (let k = 0; k <= last; k++) if (k === 0 || k === last || k % 3 === 0 || Math.abs(p.hs[k + 1] - 2 * p.hs[k] + p.hs[k - 1]) > 0.02) points.push([p.xs[k], p.zs[k], p.hs[k]]);
+  const onGround = levelled.some(Boolean) ? levelled : scene.roads.map(r => { if (r.raised || r.points.length < 2) return null; const l = metres(r.points); return { road: r, ...l, hs: l.xs.map(() => 0) }; });   // (no elevation came: a flat town has its flyovers all the same)
+  yield* raise(raised, onGround, heightAt, (x, z) => (wet.at(x, z) ? sample(sheet, x, z) : NaN), size);
+  for (const p of [...raised].sort((a, b) => (a.road.layer || 0) - (b.road.layer || 0))) { yield 'surface raised'; const last = p.hs.length - 1, points = []; for (let k = 0; k <= last; k++) if (k === 0 || k === last || k % 3 === 0 || Math.abs(p.hs[k + 1] - 2 * p.hs[k] + p.hs[k - 1]) > 0.02 || Math.abs((p.xs[k] - p.xs[k - 1]) * (p.zs[k + 1] - p.zs[k]) - (p.zs[k] - p.zs[k - 1]) * (p.xs[k + 1] - p.xs[k])) > 0.1) points.push([p.xs[k], p.zs[k], p.hs[k]]);
     const width = p.road.width + (p.road.sidewalk || 0) * 2; bridges.push({ points, width, kind: p.road.kind, road: p.i, raised: true, join: p.join }); strokeDeck(points, width, bridges.length); }
   // Decks over the railway and over roads. A footway the map marks as a bridge (a pedestrian deck, a footbridge, the stairs up to one) that passes over
   // a track or a carriageway is built above the ground: the pieces that touch one another form one deck at one level, high enough to clear what is
@@ -508,7 +518,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
         if (p.road.kind === 'steps' && !joined[0] && !joined[1]) continue;                                                   // steps that reach no deck stay on the ground
         const ys = p.sm.map(q => { if (p.road.kind === 'steps') return ends[0] + (ends[1] - ends[0]) * q[4] / p.L;
           let y = level; for (const k of [0, 1]) { if (joined[k]) continue; const d = k ? p.L - q[4] : q[4], run = Math.min(p.L * (joined[1 - k] ? 0.9 : 0.45), Math.max(4, (level - ends[k]) / 0.55)); if (d < run) y = Math.min(y, ends[k] + (level - ends[k]) * d / run); } return y; });
-        const points = p.sm.map((q, k) => [q[0], q[1], ys[k]]).filter((q, k, all) => k === 0 || k === all.length - 1 || k % 3 === 0 || Math.abs(ys[k + 1] - 2 * ys[k] + ys[k - 1]) > 0.02), width = Math.max(2, p.road.width);   /* a point every 3 m, and wherever the slope changes */
+        const points = p.sm.map((q, k) => [q[0], q[1], ys[k]]).filter((q, k, all) => k === 0 || k === all.length - 1 || k % 3 === 0 || Math.abs(ys[k + 1] - 2 * ys[k] + ys[k - 1]) > 0.02 || Math.abs((q[0] - all[k - 1][0]) * (all[k + 1][1] - q[1]) - (q[1] - all[k - 1][1]) * (all[k + 1][0] - q[0])) > 0.1), width = Math.max(2, p.road.width);   /* a point every 3 m, and wherever the slope changes */
         bridges.push({ points, width, kind: p.road.kind, road: p.roadIndex, deck: true, join: joined, level }); strokeDeck(points, width, bridges.length); } } }
   // Around the railway (under viaducts too): the zone where no trees or poles are placed
   const railZone = new Grid(size, cell, Uint8Array);
@@ -648,6 +658,6 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
 
   const waterAt = (x, z) => sample(sheet, x, z);                        // water level around here (NaN if there is no water)
   return { size, half, cell, grid, wet, deck, deck2, decks, block, solids, bridges, deckHeight, waterAt, roomy, nearestFree, addPlatform,
-    terrain: { n, step, heights, land, split, natural, original: orig, waterLevel, sheet, wetV }, pierAt: pier ? (x, z) => pier.at(x, z) : null,
+    terrain: { n, step, heights, land, bed, split, natural, original: orig, waterLevel, sheet, wetV }, pierAt: pier ? (x, z) => pier.at(x, z) : null,
     heightAt, originalAt, groundAt, canWalk, spawn, classAt: (x, z) => grid.at(x, z), cell, grid, stepOfHeights: step, railAt: (x, z) => railZone.at(x, z) === 1, underViaduct: (x, z) => viaductZone.at(x, z) === 1 };
 }

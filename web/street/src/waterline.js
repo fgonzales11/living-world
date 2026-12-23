@@ -26,8 +26,8 @@ export function* stillWater(scene, { n, step, half, wetV, din, level, survey, or
   if (!wetV.some(Boolean)) return; const zero = scene.terrain?.minElevation ?? 0, salt = new Grid(scene.size, step); for (const w of scene.water) if (w.kind === 'ocean') fillPolygon(salt, w.rings, 1);
   const seen = new Uint8Array(n * n), mid = (list, p) => list[Math.min(list.length - 1, Math.floor(list.length * p))], sorted = l => l.sort((a, b) => a - b); yield 'water bodies';
   for (let i0 = 0; i0 < n * n; i0++) { if (!wetV[i0] || seen[i0]) continue; const body = [i0], shore = []; seen[i0] = 1; let sea = 0;
-    for (let q = 0; q < body.length; q++) { if (q % 20000 === 19999) yield 'water bodies'; const i = body[q], c = i % n, r = (i - c) / n; if (salt.at(c * step - half, r * step - half)) sea++; for (const [ok, j] of [[c > 0, i - 1], [c < n - 1, i + 1], [r > 0, i - n], [r < n - 1, i + n]]) { if (!ok) continue; if (!wetV[j]) shore.push(orig[j]); else if (!seen[j]) { seen[j] = 1; body.push(j); } } }
-    if (sea < 12) sea = 0; const open = survey ? body.filter(i => din[i] >= 4 && !Number.isNaN(survey[i])).map(i => survey[i]) : []; sorted(open); sorted(shore);
+    for (let q = 0; q < body.length; q++) { if (q % 4000 === 3999) yield 'water bodies'; const i = body[q], c = i % n, r = (i - c) / n; if (salt.at(c * step - half, r * step - half)) sea++; for (const [ok, j] of [[c > 0, i - 1], [c < n - 1, i + 1], [r > 0, i - n], [r < n - 1, i + n]]) { if (!ok) continue; if (!wetV[j]) shore.push(orig[j]); else if (!seen[j]) { seen[j] = 1; body.push(j); } } }
+    if (sea < 12) sea = 0; yield 'water bodies'; const every = Math.ceil(body.length / 4000), open = survey ? body.filter((i, k) => k % every === 0 && din[i] >= 4 && !Number.isNaN(survey[i])).map(i => survey[i]) : []; sorted(open); sorted(shore);
     if (!open.length && !sea) continue; if (!sea && mid(open, 0.92) - mid(open, 0.08) > 0.7) continue;                                       // a river that falls within the square follows its bed, as before
     let h = open.length ? mid(open, 0.5) : -zero; if (sea) h = Math.max(-0.5 - zero, Math.min(1.5 - zero, h)); else if (shore.length) h = Math.min(h, Math.max(mid(shore, 0.12), h - 2)); for (const i of body) level[i] = h; }
 }
@@ -41,10 +41,10 @@ export function pierCells(scene, wet) {
 }
 export function* pierLevels(pier, wet, { n, step, half, orig, waterY }) {
   const N = pier.n, D = pier.data, seen = new Uint8Array(D.length), top = new Float32Array(n * n).fill(NaN), at = (x, z, f) => { const c = Math.max(0, Math.min(n - 1, Math.round((x + half) / step))), r = Math.max(0, Math.min(n - 1, Math.round((z + half) / step))); return f[r * n + c]; };
-  for (let i0 = 0; i0 < D.length; i0++) { if (!D[i0] || seen[i0]) continue; const kind = D[i0], cells = [i0], shore = [], water = []; seen[i0] = 1;
-    for (let q = 0; q < cells.length; q++) { if (q % 40000 === 39999) yield 'piers'; const i = cells[q], c = i % N, r = (i - c) / N; for (const [ok, j] of [[c > 0, i - 1], [c < N - 1, i + 1], [r > 0, i - N], [r < N - 1, i + N]]) { if (!ok) continue; if (D[j] === kind) { if (!seen[j]) { seen[j] = 1; cells.push(j); } } else { const [x, z] = pier.center(j); if (wet.data[j]) { if (water.length < 400) { const w = at(x, z, waterY); if (!Number.isNaN(w)) water.push(w); } } else if (!D[j]) { const dx = ((j % N) - c) * 3, dz = (Math.floor(j / N) - r) * 3; shore.push(at(x + dx, z + dz, orig)); } } } }
-    if (cells.length < 6) continue; const mid = l => l.sort((a, b) => a - b)[l.length >> 1], wl = water.length ? mid(water) : NaN; let y = kind === 2 ? wl + 0.45 : shore.length ? mid(shore) : wl + 1.6; if (!Number.isNaN(wl) && kind !== 2) y = Math.max(wl + 0.9, Math.min(wl + 3.4, y)); if (Number.isNaN(y)) continue;
-    for (const i of cells) { const [x, z] = pier.center(i), c0 = Math.ceil((x - 1.5 + half) / step), c1 = Math.floor((x + 1.5 + half) / step), r0 = Math.ceil((z - 1.5 + half) / step), r1 = Math.floor((z + 1.5 + half) / step); for (let r = Math.max(0, r0); r <= Math.min(n - 1, r1); r++) for (let c = Math.max(0, c0); c <= Math.min(n - 1, c1); c++) { const k = r * n + c; if (!(top[k] >= y)) top[k] = y; } } }
+  yield 'piers'; for (let i0 = 0; i0 < D.length; i0++) { if (!D[i0] || seen[i0]) continue; const kind = D[i0], cells = [i0], shore = [], water = []; seen[i0] = 1;
+    for (let q = 0; q < cells.length; q++) { if (q % 5000 === 4999) yield 'piers'; const i = cells[q], c = i % N, r = (i - c) / N; for (const [ok, j] of [[c > 0, i - 1], [c < N - 1, i + 1], [r > 0, i - N], [r < N - 1, i + N]]) { if (!ok) continue; if (D[j] === kind) { if (!seen[j]) { seen[j] = 1; cells.push(j); } } else { const [x, z] = pier.center(j); if (wet.data[j]) { if (water.length < 400) { const w = at(x, z, waterY); if (!Number.isNaN(w)) water.push(w); } } else if (!D[j]) { const dx = ((j % N) - c) * 3, dz = (Math.floor(j / N) - r) * 3; shore.push(at(x + dx, z + dz, orig)); } } } }
+    yield 'pier'; if (cells.length < 6) continue; const mid = l => l.sort((a, b) => a - b)[l.length >> 1], wl = water.length ? mid(water) : NaN; let y = kind === 2 ? wl + 0.45 : shore.length ? mid(shore) : wl + 1.6; if (!Number.isNaN(wl) && kind !== 2) y = Math.max(wl + 0.9, Math.min(wl + 3.4, y)); if (Number.isNaN(y)) continue;
+    for (const [q, i] of cells.entries()) { if (q % 5000 === 4999) yield 'pier'; const [x, z] = pier.center(i), c0 = Math.ceil((x - 1.5 + half) / step), c1 = Math.floor((x + 1.5 + half) / step), r0 = Math.ceil((z - 1.5 + half) / step), r1 = Math.floor((z + 1.5 + half) / step); for (let r = Math.max(0, r0); r <= Math.min(n - 1, r1); r++) for (let c = Math.max(0, c0); c <= Math.min(n - 1, c1); c++) { const k = r * n + c; if (!(top[k] >= y)) top[k] = y; } } }
   return top;
 }
 /** The ground next to water is not under it: raised to a hand above the sea for some way inland, by other water only at its very edge (behind a dyke land may lie lower). */
@@ -56,7 +56,7 @@ export function* keepDry(orig, { n, wetV, waterY, sea, hardAt }) {
 
 /**
  * The land carried on to the shoreline. land: heights of the ground, also at points in the water next to a built-up shore; split: 1 for each square of the grid that
- * such a shoreline runs through. In those squares the map says which of land and bed is met.
+ * such a shoreline runs through; bed: the heights of the bottom there. In those squares the map says which of land and bed is met.
  */
 export function* splitShore({ n, step, half, heights, wetV, waterLevel, wet, hardAt, pierTop }) {
   const land = heights.slice(), split = new Uint8Array(n * n), known = new Uint8Array(n * n), per = Math.round(step / wet.cell); for (let i = 0; i < n * n; i++) { if (pierTop && !Number.isNaN(pierTop[i]) && wetV[i]) { land[i] = pierTop[i]; known[i] = 1; } else if (!wetV[i]) known[i] = 1; }
@@ -66,5 +66,7 @@ export function* splitShore({ n, step, half, heights, wetV, waterLevel, wet, har
   // a point in the water takes the height of the land next to it
   for (let pass = 0; pass < 3; pass++) { const add = []; for (const i0 of mixed) for (const i of [i0, i0 + 1, i0 + n, i0 + n + 1]) { if (known[i]) continue; const c = i % n, r = (i - c) / n; let sum = 0, count = 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const rr = r + dr, cc = c + dc; if (rr < 0 || cc < 0 || rr >= n || cc >= n) continue; const j = rr * n + cc; if (known[j]) { const w = dr && dc ? 0.7 : 1; sum += land[j] * w; count += w; } } if (count) add.push([i, sum / count]); } for (const [i, h] of add) { land[i] = h; known[i] = 1; } }
   for (const i of mixed) { const q = [i, i + 1, i + n, i + n + 1], wl = Math.max(...q.map(k => (Number.isNaN(waterLevel[k]) ? -Infinity : waterLevel[k]))); if (!q.some(hardAt)) continue; if (Math.max(...q.filter(k => known[k]).map(k => land[k])) - wl < 0.4) continue; split[i] = 1; for (const k of q) if (wetV[k] && land[k] < wl + 0.35) land[k] = wl + 0.35; }
-  return { land, split };
+  // and beyond the wall the bed lies level to its foot: carried up to the land beside it, it showed as tents of sand in front of the quay
+  const bed = heights.slice(); for (const i of mixed) if (split[i]) for (const k of [i, i + 1, i + n, i + n + 1]) if (!wetV[k]) { const c = k % n, r = (k - c) / n; let low = Infinity; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const rr = r + dr, cc = c + dc; if (rr >= 0 && cc >= 0 && rr < n && cc < n && wetV[rr * n + cc]) low = Math.min(low, heights[rr * n + cc]); } if (low < Infinity) bed[k] = Math.min(bed[k], low); }
+  return { land, bed, split };
 }
