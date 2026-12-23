@@ -18,6 +18,12 @@ export function lighten(gl, ...roots) {
     }
   });
 }
+/** The marked shapes under the roots that the graphics card has not been sent yet (those nobody has looked at). */
+export function unsent(...roots) {
+  const list = [];
+  for (const root of roots) root.traverse(o => { const g = o.geometry; if (o.isMesh && g?.userData.light && [...Object.values(g.attributes), g.index].some(a => a?.array && !a.sent && a.array.byteLength >= MIN)) list.push(o); });
+  return list;
+}
 /** Brings the arrays back for as long as `during` runs (an export), then lets them go again. */
 export async function restored(renderer, root, during) {
   const gl = renderer.getContext(), back = [], list = [];

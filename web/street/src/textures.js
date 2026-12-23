@@ -313,7 +313,6 @@ export function facadeTexture(style, wallColour, part, seed, finish = '') {
   const texture = new THREE.DataTexture(packed, W, W, THREE.RGBAFormat);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.anisotropy = 16; texture.generateMipmaps = true; texture.minFilter = THREE.LinearMipmapLinearFilter; texture.magFilter = THREE.LinearFilter;
   texture.repeat.set(0.5, 0.5); texture.needsUpdate = true;
-  const c = canvas(W); { const m = c.getContext('2d'); m.drawImage(white, 0, 0); m.globalAlpha = 0.5; m.drawImage(black, 0, 0); }   // a mid-toned wall, for what shows through lit windows at night
   // relief (normal map), and a roughness map that makes only the glass glossy
   const normalCanvas = canvas(R), roughCanvas = canvas(R), nctx = normalCanvas.getContext('2d'), rctx = roughCanvas.getContext('2d');
   const nimg = nctx.createImageData(R, R), rimg = rctx.createImageData(R, R), mctx = mask.getContext('2d'), mimg = mctx.createImageData(R, R);
@@ -332,6 +331,7 @@ export function facadeTexture(style, wallColour, part, seed, finish = '') {
   { const rk = `${style}|${part}|${finish}`; let shared = RELIEF.get(rk); if (!shared) RELIEF.set(rk, shared = { normal: plain(normalCanvas), rough: plain(roughCanvas) });
     texture.userData.normal = shared.normal; texture.userData.rough = shared.rough; }
   if (lightsNow) {
+  const c = canvas(W); { const m = c.getContext('2d'); m.drawImage(white, 0, 0); m.globalAlpha = 0.5; m.drawImage(black, 0, 0); }   // a mid-toned wall, for what shows through lit windows at night
   // Window lights at night: a 4×4 block of bays in one picture, each bay either lit or dark
   const N = 4, T = 64, lit = canvas(N * T), L = lit.getContext('2d'), random = rng(seed * 13 + 7);
   const chance = part === 'upper' ? ({ office: 0.35, tower: 0.4, warehouse: 0.15, temple: 0.2, shrine: 0.2, shed: 0.1 }[style] ?? 0.55) : ({ shop: 0.92, warehouse: 0.2, temple: 0.3, shrine: 0.3, shed: 0.1 }[style] ?? 0.6);

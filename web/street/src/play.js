@@ -19,7 +19,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { C } from './surface.js';
 import { t } from './i18n.js';
 import { createWarm } from './style/warm.js';
-import { lighten, restored } from './style/lighten.js';
+import { lighten, restored, unsent } from './style/lighten.js';
 import { createPostPipeline, stabiliseSunShadow } from './style/post-pipeline.js';
 import { turnDepth } from './style/depth.js';
 import { whoMoves } from './style/over-time.js';
@@ -253,6 +253,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     auto.pace.reset();   // a new town is measured afresh
     world = next; if (backdropOn != null) world.setBackdrop?.(backdropOn); world.setQuality?.();
     lighten(renderer.getContext(), world.city, world.environment);   // the big shapes are kept by the graphics card alone from here on
+    background(sendAhead(world)).catch(() => {});
     if (code) { if (!world.signed) world.environment.add(buildCodeSigns(world.lots || [], world.scene.buildings)); grain = streetGrain(world.scene.roads); }
     parkedAt = null; life.enter(world, shift && stay ? [...shift, 0] : null);
     scene3.add(world.city, world.environment);
@@ -306,6 +307,24 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     const [a, b, c] = lo.map((v, k) => (v + hi[k]) / 2); for (let i = 0; i < p.length; i += 3) { const x = p[i] - a, y = p[i + 1] - b, z = p[i + 2] - c, d = x * x + y * y + z * z; if (d > far) far = d; }
     return new THREE.Sphere(new THREE.Vector3(a, b, c), Math.sqrt(far)); }
   /** Makes a town ready to be drawn while another is on screen: its shaders, textures and shapes go to the graphics card one by one, and the ground is painted finely where one will arrive. */
+  // The first town of a visit: its big shapes that nobody has looked at yet are sent to the graphics card one by one, each drawn alone into a picture of four
+  // by four, so that the page can let go of its copy of them too (style/lighten.js). Towns made ready on the way are sent whole by ready().
+  function* sendAhead(town) {
+    for (let i = 0; i < 30; i++) { yield WAIT; if (town !== world) return; }   // (the first pictures first: they make the programs)
+    const list = unsent(town.city, town.environment); if (!list.length) return;
+    const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), eye = new THREE.PerspectiveCamera(50, 1, 0.2, 6000), lights = [];
+    scene3.traverse(o => { if (o.isLight) lights.push(o); });
+    try {
+      for (const o of list) {
+        if (town !== world || !renderer.getContext() || renderer.getContext().isContextLost()) return;
+        const was = [o.visible, o.frustumCulled, scene3.children, scene3.matrixWorldAutoUpdate, scene3.onBeforeRender, scene3.onAfterRender], shadows = renderer.shadowMap.autoUpdate, into = renderer.getRenderTarget();
+        o.visible = true; o.frustumCulled = false; renderer.shadowMap.autoUpdate = false; scene3.children = [...lights, o]; scene3.matrixWorldAutoUpdate = false; scene3.onBeforeRender = scene3.onAfterRender = () => {};
+        try { renderer.setRenderTarget(target); renderer.render(scene3, eye); }
+        finally { [o.visible, o.frustumCulled, scene3.children, scene3.matrixWorldAutoUpdate, scene3.onBeforeRender, scene3.onAfterRender] = was; renderer.shadowMap.autoUpdate = shadows; renderer.setRenderTarget(into); }
+        yield 'upload';
+      }
+    } finally { target.dispose(); }
+  }
   function* ready(next, shift) {
     if (code) { next.environment.add(buildCodeSigns(next.lots || [], next.scene.buildings)); next.signed = true; yield 'signs'; }
     life.prepare(next); yield 'traffic';
