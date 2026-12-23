@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { quality } from './style/quality.js';
 import { KINDS, kindFor, paintFor } from './vehicle-kinds.js';
+import { loadSeated } from './seated.js';
 
 const FILES = {                                                              // (each written out, so that the build finds and copies them)
   sedan03: new URL('../models/vehicles/sedan03.glb', import.meta.url),
@@ -98,12 +99,12 @@ export function vehicleMaterials(skin = m => m) {
 
 /** All vehicles that are drawn as instances. Each frame: begin(camera), add(...) for each, end(). */
 export function createFleet({ lite = false, skin = m => m } = {}) {
-  const group = new THREE.Group(); group.name = 'Vehicles'; const M = vehicleMaterials(skin), models = {}, batches = new Map(); let ready = false, started = false, eye = null, parked = [], warming = null;
+  const group = new THREE.Group(); group.name = 'Vehicles'; const M = vehicleMaterials(skin), models = {}, batches = new Map(); let ready = false, started = false, eye = null, parked = [], warming = null, people = [];
   const frustum = new THREE.Frustum(), clip = new THREE.Matrix4(), ball = new THREE.Sphere(), B = new THREE.Matrix4(), W = new THREE.Matrix4(), t = new THREE.Matrix4(), e = new THREE.Euler(0, 0, 0, 'YXZ'), color = new THREE.Color(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tilt = new THREE.Quaternion(), v = new THREE.Vector3();
   const plates = new Map(), plateOf = part => { if (!plates.has(part.map)) { const m = M.plate.clone(); m.map = part.map; plates.set(part.map, m); } return plates.get(part.map); };   // a number plate's letters are a picture of the file's own
   function batch(key, part, tinted) {
     let b = batches.get(key); if (b && b.n < b.cap) return b;
-    const cap = b ? b.cap * 2 : 8, fine = part.mat === 'paint', mesh = new THREE.InstancedMesh(part.geometry, fine ? M.fine : part.map ? plateOf(part) : M[part.mat], cap); mesh.name = 'Vehicle ' + key; mesh.frustumCulled = false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const cap = b ? b.cap * 2 : 8, fine = part.mat === 'paint', mesh = new THREE.InstancedMesh(part.geometry, fine ? M.fine : part.material || (part.map ? plateOf(part) : M[part.mat]), cap); mesh.name = 'Vehicle ' + key; mesh.frustumCulled = false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.castShadow = !lite && (part.mat === 'paint' || part.mat === 'trim'); mesh.receiveShadow = part.mat !== 'glass'; if (part.mat === 'glass') mesh.renderOrder = 3; if (tinted) mesh.setColorAt(0, color.set('#ffffff'));
     if (b) { mesh.instanceMatrix.array.set(b.mesh.instanceMatrix.array); if (tinted) mesh.instanceColor.array.set(b.mesh.instanceColor.array); group.remove(b.mesh); b.mesh.dispose(); }
     group.add(mesh); b = { mesh, n: b ? b.n : 0, cap, fine }; batches.set(key, b); return b;
@@ -123,7 +124,10 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
     if (o.pitch || o.roll) B.multiply(t.makeRotationFromEuler(e.set(o.pitch || 0, 0, o.roll || 0)).setPosition(0, m.x.R - m.x.R * Math.cos(o.pitch || 0), -m.mid)); else B.multiply(t.makeTranslation(0, 0, -m.mid));
     for (const part of m.lods[lod]) put(key, part, B, paint, part.mat === 'lampF' ? o.head : o.brake);
     if (k.sign) for (const part of m.sign) put(key + 's', part, B, paint, o.head ? 1 : 0.12);
-    if (o.driver && lod < 2) { if (o.driver < 0) B.scale(s.set(-1, 1, 1)); for (const part of o.driver < 0 ? m.mirrored : m.driver) put(k.file + 'd', part, B); }
+    if (o.driver && lod < 2 && people.length) {                           // someone of people.js at the wheel, and now and then one beside
+      o.who ??= Math.floor(Math.random() * people.length); o.mate ??= Math.random() < 0.3 ? Math.floor(Math.random() * people.length) : -1; const [sx, sy, sz] = m.x.seat;
+      for (const [who, side] of [[o.who, o.driver], [o.mate, -o.driver]]) if (who >= 0) { W.multiplyMatrices(B, t.makeTranslation(side * sx, sy - 0.05, sz - 0.06)); for (const part of people[who]) put('p' + part.id, part, W); }
+    } else if (o.driver && lod < 2) { if (o.driver < 0) B.scale(s.set(-1, 1, 1)); for (const part of o.driver < 0 ? m.mirrored : m.driver) put(k.file + 'd', part, B); }
   }
   return { group, add, materials: M, get ready() { return ready; }, models, kinds: KINDS, get parked() { return parked; },
     /** What is drawn now: calls and triangles of one pass, and the megabytes its shapes and pictures take on the graphics card. */
@@ -135,9 +139,11 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
     /** Fetches the shapes, once, when the street is already on screen. */
     load(warm = null) { if (started) return; started = true; const files = [...new Set(Object.values(KINDS).filter(k => k.share || k.parks).map(k => k.file))];
       return Promise.all(files.map(f => loadVehicle(f).then(m => { models[f] = m; }))).then(async () => {
+        if (!lite) people = await loadSeated().catch(() => []);
         if (warm) {                                                        // one of each material, drawn as the fleet draws them, so that their programs are made before the first car and not in its frame
           const g = new THREE.Group(), m = models[files[0]], seen = new Set(), one = (part, material) => { if (seen.has(material)) return; seen.add(material); const i = new THREE.InstancedMesh(part.geometry, material, 1);
             i.setMatrixAt(0, B.identity()); if (['paint', 'lampF', 'lampB'].includes(part.mat)) i.setColorAt(0, color.set('#ffffff')); i.castShadow = part.mat === 'paint' || part.mat === 'trim'; i.receiveShadow = true; g.add(i); };
+          for (const body of people) for (const part of body) one(part, part.material);
           for (const part of [...m.lods[0], ...m.wheels[0], ...m.mirrored]) { one(part, part.mat === 'paint' ? M.fine : part.map ? plateOf(part) : M[part.mat]); if (part.mat === 'paint') one(part, M.plain); }
           await warm(g).catch(() => {}); g.scale.setScalar(0.002); for (const i of g.children) i.frustumCulled = false; group.add(g); warming = { g, frames: 3 };   // then three frames before the eye, too small to see: the shadow and mirror passes make theirs, and the shapes go to the card
           await new Promise(done => { warming.done = done; });
