@@ -623,7 +623,7 @@ def make(name, S):
     if not S.get('nodriver'): groups['driver'] = driver(S)
     for k, fn in S.get('options', {}).items(): groups[k] = fn(S)
     if 'swheel' in S: groups['steer'] = steering(S)
-    extras = dict(steer=[S['seat'][0], S['swheel'][1], S['swheel'][0], 0.42] if 'swheel' in S else None, axles=S['axles'], track=round(S['track'] - S['tw'] / 2, 3), R=S['R'], long=S['L'] / 2, half=S['w'], seat=S['seat'], triangles=count, **({k: S[k] for k in ('rows', 'low', 'rowLow')} if 'own' in S else {}))
+    extras = dict(steer=[S['seat'][0], S['swheel'][1], S['swheel'][0], 0.42] if 'swheel' in S else None, axles=S['axles'], track=round(S['track'] - S['tw'] / 2, 3), R=S['R'], long=S['L'] / 2, half=S['w'], seat=S['seat'], triangles=count, **({k: S[k] for k in ('rows', 'low')} if 'own' in S else {}))
     os.makedirs(OUT, exist_ok=True); path = os.path.join(OUT, name + '.glb'); write_glb(path, groups, extras, plate_image(S.get('plate', 'LW 2041'))); print(name, 'triangles', count, 'bytes', os.path.getsize(path)); S.pop('surface', None)
 
 # ------------------------------------------------------------------ the designs
@@ -729,7 +729,7 @@ def bus_seats(S):
         top = (step if z < -h + 2.4 else S['floor']) + 0.46; arch = any(abs(z - a) < 0.62 for a in S['axles'])
         for side in (1, -1):
             if side < 0 and any(d1 - 0.35 < z < d0 + 0.3 for d1, d0 in bus_spans(S)[2]): continue
-            for x in (0.5, 0.93): out.append((side * x, top + (0.2 if arch else 0), float(z)))
+            for x in (0.5, 0.93): out.append((side * x, S['floor'] + 0.84 if arch else top, float(z)))                    # (over a wheel the seats stand on its housing)
     for x in (-0.86, -0.43, 0, 0.43, 0.86): out.append((x, step + 0.46, -h + 0.68))                                  # the bench across the back
     return out
 
@@ -870,8 +870,8 @@ def designs():
     p['cuts'] = [('top', [(-0.83, -0.95), (0.83, -0.95), (0.83, -2.5), (-0.83, -2.5)], 0.46, 2)]; p['fin'] = 0.0; p['shut'].append([(-0.86, 0.4), (-0.86, 1.14)]); D['pickup'] = p
     # the bus
     Lb = 10.6; h = Lb / 2; fl = 0.36
-    D['bus'] = dict(L=Lb, W=2.52, H=3.0, w=1.26, R=0.48, tw=0.3, clear=0.3, gap=0.07, belt=1.0, wtop=2.4, floor=fl, axles=[h - 2.5, -h + 3.1], track=1.215, seat=[0.62, fl + 0.2 + 0.5, h - 1.45], low=fl + 0.22, rowLow=fl + 0.02, own=bus_build, plate='BN 4127')
-    D['bus']['rows'] = [[round(x, 3), round(top + 0.02, 3), round(z, 3)] for x, top, z in bus_seats(D['bus'])]
+    D['bus'] = dict(L=Lb, W=2.52, H=3.0, w=1.26, R=0.48, tw=0.3, clear=0.3, gap=0.07, belt=1.0, wtop=2.4, floor=fl, axles=[h - 2.5, -h + 3.1], track=1.215, seat=[0.62, fl + 0.2 + 0.5, h - 1.45], low=fl + 0.22, own=bus_build, plate='BN 4127')
+    D['bus']['rows'] = [[round(x, 3), round(top + 0.02, 3), round(z, 3), round(top - 0.08 if any(abs(z - a) < 0.62 for a in D['bus']['axles']) else top - 0.44, 3)] for x, top, z in bus_seats(D['bus'])]    # (the last: below this nothing of who sits there is kept; over a wheel that is the housing's lid)
     return D
 
 if __name__ == '__main__':

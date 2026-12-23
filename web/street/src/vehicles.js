@@ -106,7 +106,7 @@ export function vehicleMaterials(skin = m => m) {
  */
 export function seatsOf(k, x) {
   const [sx, sy, sz] = x.seat, y = sy - SEAT_DROP + (k.seatUp || 0), low = x.low ?? FLOOR, most = k.cut ?? 9, list = [{ x: sx, y, z: sz - 0.06, side: 1, low, most }, { x: -sx, y, z: sz - 0.06, side: -1, low, most }];
-  if (x.rows) { list.pop(); let row = 0; for (const [rx, ry, rz] of x.rows) list.push({ x: rx, y: ry, z: rz, side: 1, row: row++, low: x.rowLow ?? low, most: 9 }); }
+  if (x.rows) { list.pop(); let row = 0; for (const [rx, ry, rz, rlow] of x.rows) list.push({ x: rx, y: ry, z: rz, side: 1, row: row++, low: rlow ?? low, most: 9 }); }
   return list;
 }
 /** All vehicles that are drawn as instances. Each frame: begin(camera), add(...) for each, end(). */
