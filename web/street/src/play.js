@@ -1,9 +1,11 @@
 import { frameBudgetStep } from './style/frame-budget.js';
 import { namedMotion } from './style/avatar-motion.js';
 // Walk, run and jump inside the town. The render loop, camera, character GLB loading, recording and GLB export are here too.
-import { makeWalker } from './walker.js';
-import { makeRider, makeMoth } from './rider.js';
-import { makeRide, stepRide } from './ride.js';
+import { SEATS } from './walker.js';
+import { makeRider, makeHelmeted } from './rider.js';
+import { makeRide, stepRide, fits, RIDES } from './ride.js';
+import { makeMount } from './mounts.js';
+import { createStreetLife } from './street-life.js';
 import { buildCodeSigns } from './code-signs.js';
 import { streetGrain, streetAt } from './style/code-look.js';
 import { characterFill } from './style/street-light.js';
@@ -33,12 +35,14 @@ export const FINISH_LIGHT = {
 const MOVE_KEYS = { ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
 
 // finish: 'takabounce' = post-processing (ambient shading, glow, colour grading) and a painted sky / 'anime' = the same plus outlines and colour steps / 'plain' = none (lighter)
-export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, finish = 'crisp', style = null } = {}) {
-  const code = style === 'code';                                       // the night written over in characters, with a rider and a motorcycle (code-look.js, rider.js)
+export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, finish = 'crisp', style = null, lite = false } = {}) {   // lite: a device with little memory (see app.js)
+  const code = style === 'code';                                       // the night written over in characters, with a rider who starts on a motorcycle (code-look.js, rider.js)
   // 'high-performance': on a laptop with two graphics chips (most Windows laptops with a GeForce or Radeon) the browser otherwise gives a page the
   // weak one built into the processor. This was written and tuned on one fast Mac; nothing in it is Mac-only, but it never asked for the fast chip.
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const renderer = new THREE.WebGLRenderer({ antialias: !lite, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  const sharpness = () => Math.min(window.devicePixelRatio, qualityLock ? 2 : lite ? 1.5 : lightOn ? 1 : 2);
+  let lightOn = false, qualityLock = false;                                                    // 'run lighter': see setLight
+  renderer.setPixelRatio(sharpness());
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -63,29 +67,37 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     const on = finishMode !== 'plain';
     const post = on || code;                                                                // (the 'code' style is itself a pass: it stays when the rest is switched off)
     renderer.toneMapping = post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;       // with post-processing on, tone mapping happens inside it
-    pipeline.configure({ post, ao: on, bloom: on, msaa: on ? 4 : 0 });
+    pipeline.configure({ post, ao: on, bloom: on, msaa: on ? (lite ? 2 : 4) : 0 });
     leafMark.value = post ? 0.2 : 1;
   };
-  let lightOn = false, qualityLock = false;                                                    // 'run lighter': see setLight
   const resize = () => { const w = view.clientWidth || 1, h = view.clientHeight || 1; camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h, false); pipeline.resize(); };
   applyFinish(); new ResizeObserver(resize).observe(view); resize();
 
   // the character (walker.js, until a GLB is opened)
   const player = new THREE.Group(), avatar = new THREE.Group();
   player.add(avatar); scene3.add(player);
-  const walker = code ? makeRider() : makeWalker(), proxy = walker.group, was = new THREE.Vector3(); avatar.add(proxy);
+  const walker = code ? makeRider() : makeHelmeted(), proxy = walker.group, was = new THREE.Vector3(); avatar.add(proxy);
   const fill = characterFill(player.matrixWorld); fill.install(proxy);
   const lantern = new THREE.PointLight('#ffd8a8', 0, 13, 1.5);           // A small light near the character at night. It is not a child of the character, so the number of lights stays the same when the reflection is drawn
 
-  // The motorcycle of the 'code' style. It is a thing of its own in the scene: ridden, it carries the character; left, it stands where it was left.
-  const moth = code ? makeMoth() : null, ride = makeRide(), headlight = code ? new THREE.SpotLight('#ffeccb', 90, 46, 0.5, 0.7, 1.5) : null;
-  let riding = code, seat = code ? 1 : 0, alight = false, parkedAt = null, dragged = 0, clock = 0, grain = null, lane = null, laneTimer = 0, slowTo = Infinity, onRide = () => {};
-  if (code) { fill.install(moth.group); moth.parked(false); walker.helmetOn(true); moth.group.rotation.order = 'YXZ'; scene3.add(moth.group, headlight, headlight.target); }
+  // What can be ridden: a motorcycle, a car and a horse, each made when it is first asked for. `mount` is the one in use, a thing of its own in the scene:
+  // ridden, it carries the character; left, it stands where it was left. The 'code' style starts on the motorcycle, the others on foot and without one.
+  const mounts = {}, ride = makeRide(), headlight = code ? new THREE.SpotLight('#ffeccb', 90, 46, 0.5, 0.7, 1.5) : null, pose = {};
+  let kind = 'motorcycle', mount = null, riding = code, seat = code ? 1 : 0, alight = false, parkedAt = null, dragged = 0, clock = 0, grain = null, lane = null, laneTimer = 0, slowTo = Infinity, onRide = () => {};
+  if (code) scene3.add(headlight, headlight.target);
+  function take(next) {                                                   // makes `next` the mount in use
+    if (mount && kind !== next) { unpark(); mount.group.visible = false; }
+    kind = next; if (!mounts[kind]) { mounts[kind] = makeMount(kind, { code, side: world?.scene.region?.side === 'right' ? 'right' : 'left' }); fill.install(mounts[kind].group); mounts[kind].group.rotation.order = 'YXZ'; scene3.add(mounts[kind].group); }
+    mount = mounts[kind]; mount.group.visible = true;
+  }
+  // the few people and cars that are about (street-life.js)
+  const life = createStreetLife({ lite, code }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group);
 
   let world = null, policy = 'free', spawn = null, following = true;
   let mixer = null, actions = {}, active = null, mode = null, model = null, modelTurn = 0, loadVersion = 0;
   let velocity = 0, grounded = true, jumpRequested = false, recording = null, avatarCredit = '';
-  const keys = new Set();
+  const keys = new Set(), stick = { x: 0, y: 0 };                         // stick: a thumb on the screen, -1 to 1 to the right and ahead (setStick)
+  const steering = () => keys.size > 0 || stick.x !== 0 || stick.y !== 0;
 
   function animate(next) {
     if (mode === next) return;
@@ -99,7 +111,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
   const surface = () => world.walkSurface || world.surface;
   function free(x, z, y) {
     const s = surface();
-    if (!s.canWalk(x, z, y, policy)) return false;
+    if (!s.canWalk(x, z, y, policy) || life.blocks(x, z, y, player.position)) return false;
     const r = 0.35;                                                      // keep a body's width away from buildings
     for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) {
       if (Math.abs(x + dx) >= s.half || Math.abs(z + dz) >= s.half) return false;
@@ -117,32 +129,51 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     }
     return limit;
   }
-  const bikeFree = (x, z) => free(x, z, player.position.y);
-  const unpark = () => { if (parkedAt) parkedAt.off = true; parkedAt = null; };
-  function mount() {
-    unpark(); riding = true; alight = false;
-    player.position.set(moth.group.position.x, surface().groundAt(moth.group.position.x, moth.group.position.z, player.position.y), moth.group.position.z);
-    Object.assign(ride, { v: 0, heading: moth.group.rotation.y, steer: 0, lean: 0 }); player.rotation.y = heading = ride.heading;
-    velocity = 0; grounded = true; moth.parked(false); walker.helmetOn(true); onRide('riding');
+  const rideFree = (x, z) => free(x, z, player.position.y);
+  const unpark = () => { for (const p of parkedAt || []) p.off = true; parkedAt = null; };
+  /** The ground under a mount: its height, and how it tilts along and across. */
+  function footing(x, z, facing) { const s = surface(), y = player.position.y, long = kind === 'car' ? 1.17 : 0.72, wide = kind === 'car' ? 0.75 : 0, sin = Math.sin(facing), cos = Math.cos(facing), at = (l, w) => s.groundAt(x + sin * l + cos * w, z + cos * l - sin * w, y), fore = at(long, 0), aft = at(-long, 0);
+    return { y: (fore + aft) / 2, pitch: Math.max(-0.5, Math.min(0.5, -Math.atan2(fore - aft, long * 2))), roll: wide ? Math.max(-0.3, Math.min(0.3, Math.atan2(at(0, wide) - at(0, -wide), wide * 2))) : 0 }; }
+  function getOn() {
+    unpark(); riding = true; alight = false; const { position: p, rotation: r } = mount.group;
+    player.position.set(p.x, surface().groundAt(p.x, p.z, player.position.y), p.z);
+    Object.assign(ride, { v: 0, heading: r.y, steer: 0, lean: 0, roll: 0, pitch: r.x }); player.rotation.y = heading = ride.heading;
+    velocity = 0; grounded = true; mount.parked(false); walker.helmetOn(kind === 'motorcycle'); onRide('riding', kind);
   }
   function park(x, z, facing) {
-    moth.group.position.set(x, surface().groundAt(x, z, player.position.y), z); moth.group.rotation.set(0, facing, -0.13);    // on its stand, leaning to the left
-    unpark(); parkedAt = surface().solids?.circle(x, z, 0.4, 0.95, moth.group.position.y) || null; moth.parked(true);
+    unpark(); const on = footing(x, z, facing), g = mount.group, long = { motorcycle: 0, car: 1.1, horse: 0.6 }[kind], solids = surface().solids, sin = Math.sin(facing), cos = Math.cos(facing);
+    g.position.set(x, on.y, z); g.rotation.set(on.pitch, facing, kind === 'motorcycle' ? -0.13 : on.roll);                                    // (the motorcycle leans to the left, on its stand)
+    parkedAt = (long ? [-long, 0, long] : [0]).map(l => solids?.circle(x + sin * l, z + cos * l, kind === 'car' ? 0.82 : 0.4, kind === 'horse' ? 1.7 : 0.95, on.y)).filter(Boolean); mount.parked(true); if (g.position.y > -400) mount.update(0, 0, 0);
   }
   function dismount() {
-    const { x, z } = player.position, f = [Math.sin(ride.heading), Math.cos(ride.heading)];
-    const beside = [[f[1], -f[0]], [-f[1], f[0]], [-f[0] * 1.5, -f[1] * 1.5], [f[0] * 1.5, f[1] * 1.5]].map(([a, b]) => [x + a * 0.95, z + b * 0.95]).find(([a, b]) => free(a, b, player.position.y));
+    const { x, z } = player.position, f = [Math.sin(ride.heading), Math.cos(ride.heading)], w = kind === 'car' ? 1.5 : 0.95, l = kind === 'car' ? 1.7 : 1;
+    const beside = [[f[1] * w, -f[0] * w], [-f[1] * w, f[0] * w], [-f[0] * 1.45 * l, -f[1] * 1.45 * l], [f[0] * 1.5 * l, f[1] * 1.5 * l]].map(([a, b]) => [x + a, z + b]).find(([a, b]) => free(a, b, player.position.y));
     alight = false; if (!beside) return;                                  // no room to step off
-    riding = false; ride.v = 0; park(x, z, ride.heading); player.position.x = beside[0]; player.position.z = beside[1]; walker.helmetOn(false); onRide('walking');
+    riding = false; ride.v = 0; park(x, z, ride.heading); player.position.x = beside[0]; player.position.z = beside[1]; player.position.y = surface().groundAt(beside[0], beside[1], player.position.y); walker.helmetOn(false); onRide('walking', kind);
   }
+  /** A place near the character where a mount of this kind has room, as [x, z, heading]: with the street if it can be, and close by. */
+  function roomNear(k, from = 0) {
+    const { x, y, z } = player.position, way = streetAt(world.scene.roads, x, z), along = Math.atan2(way[0], way[1]), turned = Math.cos(along - heading) < 0 ? along + Math.PI : along, ok = (a, b) => free(a, b, y) && Math.abs(surface().groundAt(a, b, y) - y) < 1.6;
+    for (let r = from; r <= 14; r += r < 3 ? 0.75 : 1.5) for (let i = 0, n = r ? Math.max(8, Math.round(r * 4)) : 1; i < n; i++) { const a = heading + i / n * Math.PI * 2, px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; for (const h of [turned, heading, turned + Math.PI / 2]) if (fits(RIDES[k], px, pz, h, 0, ok)) return [px, pz, h]; }
+    return null;
+  }
+  const appear = (x, z, h) => { park(x, z, h); puffs.userData.emit('road', x, mount.group.position.y, z, 14, [0, 0], 1.5); };
   /** F: step off (it brakes first), get on when it is near, or have it brought when it is not. */
   function toggleRide() {
-    if (!code || !world || !spawn) return;
+    if (!world || !spawn) return;
     if (riding) { alight = true; return; }
     if (!grounded) return;
-    if (Math.hypot(moth.group.position.x - player.position.x, moth.group.position.z - player.position.z) < 2.8) return mount();
-    const at = [[1.5, 0], [-1.5, 0], [0, 1.6], [0, -1.6], [1.2, 1.2], [-1.2, 1.2], [1.2, -1.2], [-1.2, -1.2]].map(([a, b]) => [player.position.x + a, player.position.z + b]).find(([a, b]) => free(a, b, player.position.y));
-    if (at) { park(at[0], at[1], heading); puffs.userData.emit('road', at[0], moth.group.position.y, at[1], 14, [0, 0], 1.5); onRide('near'); }
+    if (mount && Math.hypot(mount.group.position.x - player.position.x, mount.group.position.z - player.position.z) < (kind === 'car' ? 3.4 : 2.8) && Math.abs(mount.group.position.y - player.position.y) < 3) return getOn();
+    unpark(); const at = roomNear(kind, kind === 'car' ? 1.9 : 1.5); if (at) { take(kind); appear(...at); onRide('near', kind); } else { putBack(); onRide('tight', kind); }
+  }
+  const putBack = () => { const g = mount?.group; if (g && g.position.y > -400) park(g.position.x, g.position.z, g.rotation.y); };
+  /** Straight into another saddle, or into the first: what was ridden before is put away. */
+  function chooseRide(next) {
+    if (!(next in RIDES) || !world || !spawn || !grounded) return false;
+    if (riding && next === kind) return true;
+    const v = riding ? ride.v : 0; unpark(); const facing = heading, at = riding && fits(RIDES[next], player.position.x, player.position.z, heading, 0, rideFree) ? [player.position.x, player.position.z, facing] : roomNear(next);
+    if (!at) { if (!riding) putBack(); onRide('tight', next); return false; }
+    take(next); appear(...at); getOn(); ride.v = Math.max(0, Math.min(v, RIDES[next].top)); return true;
   }
   let wantDistance = 8, lastDistance = -1;
   function resetPosition() {
@@ -150,7 +181,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     player.visible = Boolean(spawn);
     if (!spawn) return onStatus('status.noSpawn');
     player.position.set(spawn[0], surface().groundAt(spawn[0], spawn[1], null), spawn[1]);
-    velocity = 0; grounded = true; player.rotation.y = heading = 0; if (code) { moth.group.position.copy(player.position); mount(); }
+    velocity = 0; grounded = true; player.rotation.y = heading = 0; if (code || riding) { take(kind); mount.group.position.copy(player.position); getOn(); } else if (mount) { unpark(); mount.group.position.y = -500; }
     if (following) setCamera('follow');
   }
   function setCamera(kind) {
@@ -211,7 +242,8 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     if (!next.water?.userData.reflection) mirror.target.dispose();
     auto.frames = 0; auto.time = 0; auto.skip = true; if (!lightOn) { auto.step = 0; auto.good = 0; }   // a new town is measured afresh
     world = next; if (backdropOn != null) world.setBackdrop?.(backdropOn); world.setLight?.(lightOn);
-    if (code) { if (!world.signed) world.environment.add(buildCodeSigns(world.lots || [], world.scene.buildings)); grain = streetGrain(world.scene.roads); parkedAt = null; }
+    if (code) { if (!world.signed) world.environment.add(buildCodeSigns(world.lots || [], world.scene.buildings)); grain = streetGrain(world.scene.roads); }
+    parkedAt = null; life.enter(world, shift && stay ? [...shift, 0] : null);
     scene3.add(world.city, world.environment);
     scene3.fog = world.fog;
     renderer.toneMappingExposure = world.exposure;
@@ -222,7 +254,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
       spawn = at; player.visible = true;
       player.position.set(at[0], surface().groundAt(at[0], at[1], null), at[1]);
       heading = stay.facing; velocity = 0; grounded = true;
-      if (code && !riding) { const b = moth.group.position, x = b.x + (shift?.[0] || 0), z = b.z + (shift?.[1] || 0); if (surface().canWalk(x, z, null, policy)) park(x, z, moth.group.rotation.y); else { b.set(x, -500, z); } }   // out of the new square: F brings it
+      if (mount && !riding) { const b = mount.group.position, x = b.x + (shift?.[0] || 0), z = b.z + (shift?.[1] || 0); if (b.y > -400 && surface().canWalk(x, z, null, policy)) park(x, z, mount.group.rotation.y); else { b.set(x, -500, z); } }   // out of the new square: F brings it
       if (following) { controls.target.copy(player.position).add(new THREE.Vector3(0, 1.3, 0)); camera.position.copy(controls.target).add(stay.offset); rig.reset({ x: at[0], y: player.position.y, z: at[1], heading }); lastDistance = -1; }
       else { controls.target.copy(stay.target); camera.position.copy(stay.target).add(stay.offset); }
       world.fog.density = world.fogDensity * (following ? 1 : 0.3);
@@ -241,7 +273,8 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     if (backdropOn != null) world.setBackdrop?.(backdropOn); world.setLight?.(lightOn, auto.step === 0.5 ? 3072 : undefined); dressWorld(true);
     lantern.intensity = world.look === 'night' ? (world.lightField ? .65 : 7) : 0;
     for (const p of [player.position, was, camera.position, controls.target]) p.add(by);
-    if (moth) { const b = moth.group.position; b.add(by); if (!riding) { parkedAt = null; if (Math.max(Math.abs(b.x), Math.abs(b.z)) < surface().half - 1 && surface().canWalk(b.x, b.z, null, policy)) park(b.x, b.z, moth.group.rotation.y); else b.y = -500; } pipeline.shiftCode?.(by); }   // out of the new square: F brings it
+    life.enter(world, [sx, sz, rise]); if (code) pipeline.shiftCode?.(by);
+    if (mount) { const b = mount.group.position; b.add(by); if (!riding) { parkedAt = null; if (b.y > -400 && Math.max(Math.abs(b.x), Math.abs(b.z)) < surface().half - 1 && surface().canWalk(b.x, b.z, null, policy)) park(b.x, b.z, mount.group.rotation.y); else b.y = -500; } }   // out of the new square: F brings it
     if (rig.state) { rig.state.x += sx; rig.state.z += sz; rig.state.y += rise; rig.state.cameraY += rise; }
     spawn = [player.position.x, player.position.z]; world.fog.density = world.fogDensity * (following ? 1 : 0.3); controls.update();
   }
@@ -264,6 +297,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
   /** Makes a town ready to be drawn while another is on screen: its shaders, textures and shapes go to the graphics card one by one, and the ground is painted finely where one will arrive. */
   function* ready(next, shift) {
     if (code) { next.environment.add(buildCodeSigns(next.lots || [], next.scene.buildings)); next.signed = true; yield 'signs'; }
+    life.prepare(next); yield 'traffic';
     surfaceFinish(next.city, finishMode === 'real'); next.urbanNight?.(finishMode === 'real'); next.setLight?.(lightOn); yield 'finish';
     const stage = new THREE.Scene(), target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), eye = new THREE.PerspectiveCamera(50, 1, 0.2, 6000), lights = [], solids = [], seen = new Set();
     next.city.updateMatrixWorld(); next.environment.updateMatrixWorld(); yield 'matrices';
@@ -300,9 +334,9 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     if (event.code === 'Space' && !event.repeat) jumpRequested = true;
     keys.add(event.code);
   });
-  if (code) {
-    window.addEventListener('keydown', event => { const t = event.target; if (event.code !== 'KeyF' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || t?.isContentEditable) return; event.preventDefault(); toggleRide(); });
+  {
+    window.addEventListener('keydown', event => { const t = event.target, pick = { Digit1: 'motorcycle', Digit2: 'car', Digit3: 'horse' }[event.code]; if ((event.code !== 'KeyF' && !pick) || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || t?.isContentEditable) return; event.preventDefault(); if (pick) chooseRide(pick); else toggleRide(); });
     controls.addEventListener('start', () => { dragged = Infinity; }); controls.addEventListener('end', () => { dragged = 1.6; });
   }
   window.addEventListener('keyup', event => keys.delete(event.code));
@@ -492,7 +526,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     v.updateMatrixWorld(); v.matrixWorldInverse.copy(v.matrixWorld).invert();
     u.uReflMatrix.value.copy(mirror.bias).multiply(v.projectionMatrix).multiply(v.matrixWorldInverse);
     mirror.plane.constant = -(level + 0.03);
-    const auto = renderer.shadowMap.autoUpdate, hidden = pavement ? [water,ground,puffs].filter(Boolean) : [water,puffs,player,...(moth?[moth.group]:[])];
+    const auto = renderer.shadowMap.autoUpdate, hidden = pavement ? [water,ground,puffs].filter(Boolean) : [water,puffs,player,...(mount?[mount.group]:[])];
     // The distant ocean shares the water shader. It must not sample its
     // own reflection target during this pass.
     if(water?.userData.seaBeyond){
@@ -540,7 +574,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     const shift=18/(9+Math.abs(plane.distanceToPoint(camera.position)));
     camera.updateMatrixWorld();
     mainClip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-    const guard=keys.size?1.16:1.012;
+    const guard=steering()?1.16:1.012;
     let left=1,right=0,bottom=1,top=0;
     for(const mesh of sheet.meshes){
       if(!mesh.visible)continue;
@@ -584,7 +618,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     }
     if(left>=right||bottom>=top)return false;
     // Guard pixels for bilinear filtering and the slight bend in shop glass.
-    const pad=keys.size?34:4;
+    const pad=steering()?34:4;
     const x=Math.max(0,Math.floor(left*w)-pad), y=Math.max(0,Math.floor(bottom*h)-pad);
     const width=Math.min(w,Math.ceil(right*w)+pad)-x;
     const height=Math.min(h,Math.ceil(top*h)+pad)-y;
@@ -694,7 +728,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
       streetTarget.width===w && streetTarget.height===h &&
       Math.abs(plane.w-facadePlane.constant)<.003 && n.dot(plane)>.999999 &&
       Math.abs(facadePlane.distanceToPoint(camera.position))>3 &&
-      Array.from(keys).some(code=>MOVE_KEYS[code]);
+      (stick.x||stick.y||Array.from(keys).some(code=>MOVE_KEYS[code]));
     if(canReuse){lastGlass.reused++;u.uStreetOn.value=1;return;}
     lastGlass.uniforms=null;lastGlass.reused=0;
     if(streetTarget.width!==w||streetTarget.height!==h)streetTarget.setSize(w,h);
@@ -738,19 +772,21 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
       world.walkSurface?.prepare(player.position);
       let mx = 0, mz = 0;
       for (const code of keys) if (MOVE_KEYS[code]) { mx += MOVE_KEYS[code][0]; mz += MOVE_KEYS[code][1]; }
-      const run = keys.has('ShiftLeft') || keys.has('ShiftRight'), moving = Boolean(mx || mz);
+      mx += stick.x; mz += stick.y;
+      const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(stick.x, stick.y) > 0.92, moving = Boolean(mx || mz);
       if (spawn && riding) {
-        jumpRequested = false;
-        if (alight && Math.abs(ride.v) < 0.6) dismount();
+        const how = RIDES[kind]; if (jumpRequested && how.jump && grounded && !alight) { velocity = how.jump; grounded = false; } jumpRequested = false;
+        if (alight && grounded && Math.abs(ride.v) < 0.6) dismount();
         else {
           const from = { x: player.position.x, z: player.position.z };
-          const to = stepRide(ride, { throttle: alight ? 0 : Math.sign(mz), steer: Math.sign(mx), boost: run, stop: alight || keys.has('Space'), limit: slowTo }, dt, from, bikeFree);
+          const to = stepRide(ride, { throttle: alight || Math.abs(mz) < 0.3 ? 0 : Math.sign(mz), steer: Math.max(-1, Math.min(1, mx)), boost: run, stop: alight || (!how.jump && keys.has('Space')), limit: slowTo }, dt, from, rideFree, how);
           player.position.x = to.x; player.position.z = to.z; heading = ride.heading;
-          const s = surface(), sin = Math.sin(heading), cos = Math.cos(heading), y = player.position.y, fore = s.groundAt(to.x + sin * 0.72, to.z + cos * 0.72, y), aft = s.groundAt(to.x - sin * 0.72, to.z - cos * 0.72, y);
-          player.position.y += ((fore + aft) / 2 - y) * Math.min(1, dt * 18); grounded = wasGrounded = true;
-          ride.pitch = (ride.pitch || 0) + (Math.max(-0.5, Math.min(0.5, -Math.atan2(fore - aft, 1.44))) - (ride.pitch || 0)) * Math.min(1, dt * 12);
-          moth.group.position.copy(player.position); moth.group.rotation.set(ride.pitch, heading, ride.lean); moth.update(ride.v * dt, ride.steer);
-          if (to.struck) puffs.userData.emit('dust', to.x + sin, player.position.y + 0.4, to.z + cos, 10, [0, 0], 1.2);
+          const on = footing(to.x, to.z, heading), y = player.position.y;
+          if (!grounded) { velocity -= 14 * dt; player.position.y += velocity * dt; if (player.position.y <= on.y) { grounded = true; velocity = 0; puffs.userData.emit('road', to.x, on.y, to.z, 10, [0, 0], 1.3); } }
+          if (grounded) player.position.y += (on.y - y) * Math.min(1, dt * 18); wasGrounded = grounded;
+          ride.pitch = (ride.pitch || 0) + ((grounded ? on.pitch : -velocity * 0.035) - (ride.pitch || 0)) * Math.min(1, dt * (grounded ? 12 : 6)); ride.roll = (ride.roll || 0) + (on.roll - (ride.roll || 0)) * Math.min(1, dt * 10);
+          mount.group.position.copy(player.position); mount.group.rotation.set(ride.pitch, heading, ride.lean + ride.roll); mount.update(ride.v * dt, ride.steer, dt, !grounded);
+          if (to.struck) puffs.userData.emit('dust', to.x + Math.sin(heading), player.position.y + 0.4, to.z + Math.cos(heading), 10, [0, 0], 1.2);
           animate('idle');
         }
       } else if (spawn) {
@@ -777,9 +813,12 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
         wasGrounded = grounded;
         animate(!grounded ? 'jump' : moving ? (run ? 'run' : 'walk') : 'idle');
       }
+      if (mount && !riding && mount.group.position.y > -400) mount.update(0, 0, dt);
       seat += ((riding ? 1 : 0) - seat) * (1 - Math.exp(-dt * 12)); if (seat < 0.002) seat = 0;
-      if (!model && dt > 0) { const went = Math.hypot(player.position.x - was.x, player.position.z - was.z) / dt; walker.update(dt, went < 25 ? went : 0, !grounded, seat, ride.steer); } was.copy(player.position);
+      if (!model && dt > 0) { const went = Math.hypot(player.position.x - was.x, player.position.z - was.z) / dt; walker.update(dt, went < 25 ? went : 0, !grounded, seat, ride.steer, Object.assign(pose, SEATS[kind], { x: mount?.seatX || 0, y: SEATS[kind].y + (mount?.lift || 0), chest: SEATS[kind].chest - (mount?.rock || 0) * 0.7 })); } was.copy(player.position);
+      avatar.position.y = model && riding ? { motorcycle: 0, car: -0.35, horse: 0.62 }[kind] : 0;                                // (a character of one's own has no sitting pose: it stands in the car and on the horse)
       mixer?.update(dt);
+      Object.assign(me, player.position, { heading, lamps: riding && !code && kind !== 'horse', pitch: ride.pitch || 0, v: riding ? ride.v : 0, half: riding ? { motorcycle: 0.4, car: 0.85, horse: 0.4 }[kind] : 0.3, long: riding ? { motorcycle: 1, car: 1.9, horse: 1.3 }[kind] : 0.3 }); life.update(dt, me, camera);
       puffs.userData.update(dt);
       if (following && spawn) {
         const r = rig.update({ x: player.position.x, y: player.position.y, z: player.position.z, heading }, dt, { grounded });
@@ -787,7 +826,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
         controls.target.add(shift); camera.position.add(shift);
         player.rotation.y = r.heading; avatar.rotation.set(r.pitch, modelTurn, r.roll, 'YXZ');
         if (riding) {                                                                                // the character sits as the machine leans, and the view swings round behind it
-          player.rotation.y = heading; avatar.rotation.set(ride.pitch || 0, modelTurn, ride.lean, 'YXZ');
+          player.rotation.y = heading; avatar.rotation.set(ride.pitch || 0, modelTurn, ride.lean + (ride.roll || 0), 'YXZ');
           if ((dragged -= dt) <= 0 && ride.v > 0.8) { shift.copy(camera.position).sub(controls.target); const now3 = Math.atan2(shift.x, shift.z); let d = heading + Math.PI - now3; d = Math.atan2(Math.sin(d), Math.cos(d));
             shift.applyAxisAngle(camera.up, d * (1 - Math.exp(-dt * Math.min(3.2, ride.v * 0.5)))); camera.position.copy(controls.target).add(shift); }
         }
@@ -805,7 +844,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
           lastDistance = eased;
         } else lastDistance = now3;
       }
-      if (code && !following && spawn) { player.rotation.y = heading; avatar.rotation.set(riding ? ride.pitch || 0 : 0, modelTurn, riding ? ride.lean : 0, 'YXZ'); }   // seen from the overview too, the rider sits as the machine stands
+      if (riding && !following && spawn) { player.rotation.y = heading; avatar.rotation.set(ride.pitch || 0, modelTurn, ride.lean + (ride.roll || 0), 'YXZ'); } else if (!following) avatar.rotation.set(0, modelTurn, 0, 'YXZ');   // seen from the overview too, the rider sits as the machine stands
       world.update(dt, following ? player.position : controls.target, camera.position);
       if (finishMode !== 'plain') stabiliseSunShadow(world.sun);
       advanceWind(dt); skyDome?.update(camera);
@@ -819,9 +858,9 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     }
     { const d = camera.position.distanceTo(controls.target), near = Math.min(12, Math.max(0.2, d * 0.03)); if (Math.abs(camera.near - near) > near * 0.05) { camera.near = near; camera.updateProjectionMatrix(); } }   // seen from far away, raise the near plane to stop overlapping faces flickering
     if (code) {
-      const on = moth.group, a = on.rotation.y; clock += dt; if ((laneTimer -= dt) <= 0) { laneTimer = 0.4; lane = streetAt(world?.scene.roads || [], player.position.x, player.position.z, lane || grain || undefined); }
+      const on = mount?.group || player, a = on.rotation.y; clock += dt; if ((laneTimer -= dt) <= 0) { laneTimer = 0.4; lane = streetAt(world?.scene.roads || [], player.position.x, player.position.z, lane || grain || undefined); }
       pipeline.setCode(player.position, clock, grain, lane);
-      headlight.position.set(on.position.x + Math.sin(a) * 0.75, on.position.y + 0.95, on.position.z + Math.cos(a) * 0.75); headlight.target.position.set(on.position.x + Math.sin(a) * 9, on.position.y - 0.2, on.position.z + Math.cos(a) * 9); headlight.target.updateMatrixWorld(); headlight.intensity = riding ? 90 : 26;
+      headlight.position.set(on.position.x + Math.sin(a) * 0.75, on.position.y + 0.95, on.position.z + Math.cos(a) * 0.75); headlight.target.position.set(on.position.x + Math.sin(a) * 9, on.position.y - 0.2, on.position.z + Math.cos(a) * 9); headlight.target.updateMatrixWorld(); headlight.intensity = kind === 'horse' ? 34 : riding ? 90 : 26;
     }
     lantern.position.set(player.position.x, player.position.y + 2.3, player.position.z);
     if (world) {
@@ -893,15 +932,21 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
     rig.reset({ x: player.position.x, y: player.position.y, z: player.position.z, heading }); return true; }
   const api = { renderer, camera, controls, pipeline, player, canvas, setWorld, goTo, face, background, ready, set hurry(on) { hurry = on; },
     /** The way one is going, as [x, z] in metres a second. */
-    get going() { return riding ? [Math.sin(ride.heading) * ride.v, Math.cos(ride.heading) * ride.v] : keys.size && spawn ? [Math.sin(heading) * 4.6, Math.cos(heading) * 4.6] : [0, 0]; },
-    /** The motorcycle of the 'code' style: null in the others. onRide is told 'riding', 'walking' or 'near' (it was brought). */
-    ride: code ? { get on() { return riding; }, get speed() { return ride.v; }, /** no faster than this under power, for a stretch that is not built yet */ set limit(v) { slowTo = v; }, bike: moth.group, toggle: toggleRide, set onRide(f) { onRide = f; } } : null,
+    get going() { return riding ? [Math.sin(ride.heading) * ride.v, Math.cos(ride.heading) * ride.v] : steering() && spawn ? [Math.sin(heading) * 4.6, Math.cos(heading) * 4.6] : [0, 0]; },
+    /** What one rides. kind: 'motorcycle', 'car' or 'horse'. toggle(): get on or off (F); choose(kind): straight into that saddle. onRide is told what happened, 'riding', 'walking',
+     *  'near' (it was brought) or 'tight' (there is no room for it here), and the kind. */
+    ride: { get on() { return riding; }, get kind() { return kind; }, kinds: Object.keys(RIDES), get speed() { return ride.v; }, /** no faster than this under power, for a stretch that is not built yet */ set limit(v) { slowTo = v; }, get bike() { return mount?.group || null; }, toggle: toggleRide, choose: chooseRide, set onRide(f) { onRide = f; } },
+    /** The people and cars about: share is how much of the usual number there is, 0 for none. */
+    life: { get cars() { return life.sim.cars; }, get people() { return life.sim.people; }, get lanes() { return life.sim.lanes; }, get walks() { return life.sim.walks; }, get share() { return life.sim.share; }, set share(v) { life.sim.share = v; }, group: life.group },
+    /** Where the thumb is on the stick, and a button held: 'Space' jumps, or stops the motorcycle. */
+    setStick(x, y) { stick.x = x; stick.y = y; },
+    press(code, down) { if (!down) return void keys.delete(code); if (code === 'Space') jumpRequested = true; keys.add(code); },
     setQualityLock(on) {
       qualityLock = !!on;
       Object.assign(auto, { step: 0, frames: 0, time: 0, good: 0, skip: true, last: performance.now() });
       api.setLight(false);
     },
-    setLight(on) { lightOn = !!on && !qualityLock; renderer.setPixelRatio(qualityLock ? 2 : Math.min(window.devicePixelRatio, lightOn ? 1 : 2)); resize(); world?.setLight?.(lightOn); }, setCamera, resetPosition, loadAvatar, turnAvatar, exportGLB, takePhoto, loadModels, startRecording, setFinish, stepFrame, keys, setBackdrop(on) { backdropOn = on; world?.setBackdrop?.(on); }, setOutline(amount) { pipeline.setOutline(amount); }, setReflections(on) { mirror.on = on; }, setBlur(amount) { blur = amount; }, setFov(deg) { baseFov = deg; if (!following) { camera.fov = deg; camera.updateProjectionMatrix(); } }, previewTime(hour) { if (world) renderer.toneMappingExposure = world.previewTime(hour); },
+    setLight(on) { lightOn = !!on && !qualityLock; renderer.setPixelRatio(sharpness()); resize(); world?.setLight?.(lightOn); life.sim.share = lightOn && !lite ? 0.6 : 1; }, setCamera, resetPosition, loadAvatar, turnAvatar, exportGLB, takePhoto, loadModels, startRecording, setFinish, stepFrame, keys, setBackdrop(on) { backdropOn = on; world?.setBackdrop?.(on); }, setOutline(amount) { pipeline.setOutline(amount); }, setReflections(on) { mirror.on = on; }, setBlur(amount) { blur = amount; }, setFov(deg) { baseFov = deg; if (!following) { camera.fov = deg; camera.updateProjectionMatrix(); } }, previewTime(hour) { if (world) renderer.toneMappingExposure = world.previewTime(hour); },
     setPolicy(next) { policy = next; if (world && !surface().canWalk(player.position.x, player.position.z, player.position.y, policy)) { const out = surface().nearestFree(player.position.x, player.position.z, policy); if (out) player.position.set(out[0], surface().groundAt(out[0], out[1], null), out[1]); else resetPosition(); } },
     gpu, get world() { return world; }, get following() { return following; }, get recording() { return recording; }, renderOnce: () => frame(performance.now()) };
   return api;

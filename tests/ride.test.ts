@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 // @ts-expect-error plain JavaScript
-import { RIDE, makeRide, stepRide } from '../web/street/src/ride.js';
+import { RIDE, RIDES, fits, makeRide, stepRide } from '../web/street/src/ride.js';
 // @ts-expect-error plain JavaScript
 import { streetAt, streetGrain } from '../web/street/src/style/code-look.js';
 // @ts-expect-error plain JavaScript
@@ -14,7 +14,7 @@ import { finish, flatNormals } from '../web/street/src/steps.js';
 import { chances, walkEven } from '../web/street/src/geo.js';
 import { easeOff, nextTown, readStart } from '../web/src/street/walk.ts';
 
-const go = (ride: any, input: object, seconds: number, at = { x: 0, z: 0 }, free: (x: number, z: number) => boolean = () => true) => { let hit = false; for (let t = 0; t < seconds; t += 1 / 60) { const r = stepRide(ride, input, 1 / 60, at, free); at = { x: r.x, z: r.z }; hit ||= r.struck; } return { ...at, hit }; };
+const go = (ride: any, input: object, seconds: number, at = { x: 0, z: 0 }, free: (x: number, z: number) => boolean = () => true, c: any = RIDE) => { let hit = false; for (let t = 0; t < seconds; t += 1 / 60) { const r = stepRide(ride, input, 1 / 60, at, free, c); at = { x: r.x, z: r.z }; hit ||= r.struck; } return { ...at, hit }; };
 
 describe('the motorcycle of the Matrix streets', () => {
   it('goes the way it faces, up to its top speed, and faster with boost', () => {
@@ -38,6 +38,21 @@ describe('the motorcycle of the Matrix streets', () => {
   it('eases off to a lower limit without braking hard, and picks up again after it', () => {
     const r = makeRide(0); go(r, { throttle: 1 }, 8); const before = r.v; go(r, { throttle: 1, limit: 8 }, 1 / 60); expect(before - r.v).toBeLessThan(0.3);
     go(r, { throttle: 1, limit: 8 }, 6); expect(r.v).toBeCloseTo(8, 0); go(r, { throttle: 1 }, 8); expect(r.v).toBeCloseTo(RIDE.top, 0);
+  });
+});
+
+describe('the car and the horse', () => {
+  it('turn as they are: the horse on the spot, the car only while it rolls and in a wider bow', () => {
+    const horse = makeRide(0), car = makeRide(0); go(horse, { steer: 1 }, 1, undefined, undefined, RIDES.horse); go(car, { steer: 1 }, 1, undefined, undefined, RIDES.car);
+    expect(horse.heading).toBeLessThan(-0.5); expect(car.heading).toBe(0); expect(RIDES.car.radius).toBeGreaterThan(RIDES.motorcycle.radius);
+  });
+  it('gallops with Shift, slower than the machines', () => {
+    const r = makeRide(0); go(r, { throttle: 1 }, 8, undefined, undefined, RIDES.horse); expect(r.v).toBeCloseTo(RIDES.horse.top, 0);
+    go(r, { throttle: 1, boost: true }, 8, undefined, undefined, RIDES.horse); expect(r.v).toBeCloseTo(RIDES.horse.boost, 0); expect(r.v).toBeLessThan(RIDE.top);
+  });
+  it('lets the horse and the motorcycle through a passage that is too narrow for the car, and stops the car before its nose is in a wall', () => {
+    const alley = (x: number) => Math.abs(x) < 0.6; expect(fits(RIDES.motorcycle, 0, 0, 0, 0, alley)).toBe(true); expect(fits(RIDES.horse, 0, 0, 0, 0, alley)).toBe(true); expect(fits(RIDES.car, 0, 0, 0, 0, alley)).toBe(false);
+    const at = go(makeRide(0), { throttle: 1 }, 8, undefined, (_, z) => z < 40, RIDES.car); expect(at.hit).toBe(true); expect(at.z + RIDES.car.reach).toBeLessThanOrEqual(40.01); expect(at.z).toBeGreaterThan(36);
   });
 });
 

@@ -450,7 +450,7 @@ function carBody(stations, { y0 = 0.3, wheelbase, wheel = 0.31, track }) {
   }
   return parts;
 }
-function sedan() {
+export function sedan() {
   const w = 0.86, parts = carBody([[-2.17, 0.62, 0.6, 0.6], [-2.1, 0.78, 0.84, 0.84], [-1.7, 0.86, 0.92, 0.92], [-1.22, 0.86, 0.95, 0.95], [-0.72, 0.86, 0.96, 1.39], [-0.15, 0.86, 0.96, 1.43], [0.38, 0.86, 0.95, 1.4],
     [0.98, 0.86, 0.93, 0.94], [1.6, 0.85, 0.87, 0.87], [2.05, 0.78, 0.76, 0.76], [2.17, 0.6, 0.6, 0.6]], { wheelbase: 2.6 });
   const P = (w2, h, d, color, x, y, z, rx = 0) => parts.push({ geometry: box(w2, h, d), color, matrix: M(x, y, z, 1, 1, 1, rx) });
@@ -477,8 +477,8 @@ function sedan() {
   const isGlass = q => q.glass || q.color === '#4a5d6e' || q.color === '#27323b';
   return { body: mergeColored(parts.filter(q => !isGlass(q))), glass: mergeColored(parts.filter(isGlass)) };
 }
-function keiVan() {
-  const parts = carBody([[-1.7, 0.6, 0.6, 0.6], [-1.68, 0.7, 0.98, 1.62], [-1.55, 0.725, 1.0, 1.74], [-0.5, 0.73, 1.0, 1.77], [0.72, 0.73, 1.0, 1.73], [1.3, 0.72, 0.97, 1.02], [1.58, 0.69, 0.84, 0.84], [1.7, 0.56, 0.6, 0.6]],
+export function keiVan(nose = 0.6) {
+  const parts = carBody([[-1.7, 0.6, 0.6, 0.6], [-1.68, 0.7, 0.98, 1.62], [-1.55, 0.725, 1.0, 1.74], [-0.5, 0.73, 1.0, 1.77], [0.72, 0.73, 1.0, 1.73], [1.3, 0.72, 0.97, 1.02], [1.58, 0.69, 0.84, 0.84], [1.7, 0.56, nose, nose]],
     { wheelbase: 2.3, wheel: 0.27 });
   const P = (w2, h, d, color, x, y, z, rx = 0) => parts.push({ geometry: box(w2, h, d), color, matrix: M(x, y, z, 1, 1, 1, rx) });
   P(1.1, 0.5, 0.02, '#4a5d6e', 0, 1.36, -1.69); P(1.0, 0.05, 0.03, '#15171a', 0, 1.0, -1.7);                                           // rear window, the line of the tailgate

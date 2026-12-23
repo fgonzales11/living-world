@@ -5,7 +5,7 @@
  *   street.html?at=48.8570,2.3590&name=Paris     where to stand: latitude, longitude
  *   &size=500                                    the side of the square built at a time, in metres (100 to 1000)
  *   &hour=18.5&weather=rain&season=autumn        the light and the weather to start in
- *   &basemap=matrix                              the streets of the Matrix basemap: a wet night written over in code, and a motorcycle
+ *   &basemap=matrix                              the streets of the Matrix basemap: a wet night written over in code, begun on a motorcycle
  *
  * A town is a square, but the walk does not end at its edge: near it, the square around where one is going is fetched and built, and one walks on.
  * Inside the map (ui/enter.ts opens this page in a frame) it tells the map where the walker is, so that going back lands there.
@@ -19,10 +19,13 @@ import { search } from '../stream/goto.ts';
 import { makeFrame, toLat, toLon, toN, toX } from '../stream/frame.ts';
 import type { Ask, Town } from './raw.ts';
 import { readTown } from './reader.ts';
-import { readStart, nextTown, runway, leftIn, fits, easeOff, type Start } from './walk.ts';
+import { readStart, nextTown, runway, leftIn, fits, easeOff, stickAt, SIDE, SIDE_LITE, type Start } from './walk.ts';
+import { isTouch } from '../engine/device.ts';
 
 const el = (id: string) => document.getElementById(id) as HTMLElement;
-const framed = window.parent !== window, start: Start = readStart(location.search), g = globalThis as Record<string, any>;
+/** A phone or a tablet: a smaller square, smaller pictures (HAKONIWA_START.lite), and a stick to walk with. */
+const touch = isTouch();
+const framed = window.parent !== window, start: Start = readStart(location.search, touch ? SIDE_LITE : SIDE), g = globalThis as Record<string, any>;
 
 // ---------------------------------------------------------------- the files the page reads by name
 const json = import.meta.glob<{ default: unknown }>(['../../street/presets/*.json', '../../street/examples/demo-town/raw.json']);
@@ -45,19 +48,39 @@ const mine = new WeakSet<object>();
 class Empty extends Error {}
 async function town(ask: Ask): Promise<Town> { const raw = await readTown(ask); if (!raw) throw new Empty('Nothing is mapped here'); mine.add(raw); (raw as { origin?: [number, number] }).origin = [0, 0]; return raw; }
 
-// ---------------------------------------------------------------- the motorcycle of the Matrix streets: what the keys do, and a button for the same
+// ---------------------------------------------------------------- what one rides: a button for each, one to get on and off, and what the keys do
 if (start.matrix) document.body.classList.add('matrix');
-const HINT = { riding: ['Get off', 'W A S D to ride, Shift for more speed, Space to brake'], walking: ['Get on', 'W A S D to walk, Shift to run, Space to jump'], near: ['Get on', 'Your motorcycle is here'] } as const;
-function rideButton(ride: { on: boolean; toggle(): void; onRide: (s: keyof typeof HINT) => void }) {
-  const show = (s: keyof typeof HINT) => { el('ride').replaceChildren(HINT[s][0], Object.assign(document.createElement('kbd'), { textContent: 'F' })); el('keys').textContent = HINT[s][1]; };
-  el('ride').hidden = el('keys').hidden = false; el('ride').onclick = () => { ride.toggle(); el('view').querySelector('canvas')?.focus(); }; ride.onRide = show; show(ride.on ? 'riding' : 'walking');
+type Kind = 'motorcycle' | 'car' | 'horse'; type Ridden = 'riding' | 'walking' | 'near' | 'tight';
+interface Ride { on: boolean; kind: Kind; bike: object | null; toggle(): void; choose(kind: Kind): boolean; onRide: (what: Ridden, kind: Kind) => void }
+const RIDES: Record<Kind, [label: string, keys: string]> = { motorcycle: ['Motorcycle', 'W A S D to ride, Shift for more speed, Space to brake'], car: ['Car', 'W A S D to drive, Shift for more speed, Space to brake'], horse: ['Horse', 'W A S D to ride, Shift to gallop, Space to jump'] };
+function rideButton(ride: Ride) {
+  const back = (act: () => void) => () => { act(); el('view').querySelector('canvas')?.focus(); }, key = (k: string) => Object.assign(document.createElement('kbd'), { textContent: k });
+  const buttons = (Object.keys(RIDES) as Kind[]).map((kind, i) => { const b = document.createElement('button'); b.type = 'button'; b.append(RIDES[kind][0], key(String(i + 1))); b.onclick = back(() => ride.choose(kind)); return { kind, b }; });
+  const show = (what: Ridden, kind: Kind) => {
+    const on = ride.on; for (const { kind: k, b } of buttons) b.setAttribute('aria-pressed', String(on && k === ride.kind));
+    el('ride').hidden = !ride.bike; el('ride').replaceChildren(on ? 'Get off' : 'Get on', key('F'));
+    el('keys').textContent = what === 'tight' ? `There is no room for the ${kind} here` : what === 'near' ? `Your ${kind} is here` : on ? RIDES[kind][1] : 'W A S D to walk, Shift to run, Space to jump';
+    el('hop').textContent = on && ride.kind !== 'horse' ? 'Brake' : 'Jump';
+  };
+  el('rides').replaceChildren(...buttons.map(({ b }) => b)); el('rides').hidden = el('keys').hidden = false; el('ride').onclick = back(() => ride.toggle()); ride.onRide = show; show(ride.on ? 'riding' : 'walking', ride.kind);
+}
+
+// ---------------------------------------------------------------- a thumb on the stick, and a button to jump or to brake
+if (touch) {
+  document.body.classList.add('touch');
+  const pad = el('stick'), knob = pad.firstElementChild as HTMLElement, hop = el('hop'); let held: number | null = null;
+  const put = (x: number, y: number) => { knob.style.transform = `translate(${x * 38}px, ${-y * 38}px)`; current?.game.setStick(x, y); };
+  const move = (e: PointerEvent) => { if (e.pointerId !== held) return; const r = pad.getBoundingClientRect(), s = stickAt(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2, r.width / 2 - 10); put(s.x, s.y); };
+  const drop = (e: PointerEvent) => { if (e.pointerId === held) { held = null; put(0, 0); } };
+  pad.onpointerdown = (e) => { if (held !== null) return; held = e.pointerId; pad.setPointerCapture(held); move(e); }; pad.onpointermove = move; pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = drop;
+  hop.onpointerdown = (e) => { hop.setPointerCapture(e.pointerId); current?.game.press('Space', true); }; hop.onpointerup = hop.onpointercancel = hop.onlostpointercapture = () => current?.game.press('Space', false);
 }
 
 let current: { game: any; state: any } | null = null;
 g.HAKONIWA_START = {
   lang: new URLSearchParams(location.search).get('lang') === 'ja' ? 'ja' : 'en',
   ...(start.at ? { lat: start.at.lat, lon: start.at.lon, size: start.size } : {}),
-  style: start.matrix ? 'code' : null,
+  style: start.matrix ? 'code' : null, lite: touch,
   look: { time: start.hour, weather: start.weather, season: start.season },
   source: {
     async fetchRaw(ask: Ask) {
@@ -70,7 +93,7 @@ g.HAKONIWA_START = {
       return hits.map((h) => ({ name: [h.name, h.where].filter(Boolean).join(', '), lat: h.lat, lon: h.lon }));
     },
   },
-  onTown(at: { game: any; state: any }) { current = at; unveil(); if (at.game.ride) rideButton(at.game.ride); },
+  onTown(at: { game: any; state: any }) { current = at; unveil(); rideButton(at.game.ride); },
 };
 
 // ---------------------------------------------------------------- walking on, and telling the map where one is
@@ -78,7 +101,8 @@ const half = (raw: { size: number }) => raw.size / 2;
 type Ahead = { from: object; at: [number, number]; raw?: Town; shift?: [number, number]; built?: boolean };
 /** The next square, from the moment it is asked for. While `built` is unknown it is on its way; false: it could not be made in the background, and is built when one gets to the edge. */
 let ahead: Ahead | null = null, waitUntil = 0, swapping = false, takes = 9;
-const roomy = ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) >= 4;            // two towns are held at once while one is built
+// two towns are held at once while one is built: not on a phone or a tablet, which would close the page (Safari does not say how much memory there is)
+const roomy = !touch && ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) >= 4;
 function where() {
   const raw = current?.state.raw, p = current?.game.player?.position; if (!raw?.center || !p) return null;
   const f = makeFrame(raw.center[0], raw.center[1], 1); return { raw, f, x: p.x as number, z: p.z as number, lat: toLat(f, -p.z), lon: toLon(f, p.x) };
@@ -97,7 +121,7 @@ async function bring(mine: Ahead, name: string, size: number, f: ReturnType<type
 }
 async function walkOn() {
   const w = where(); if (!w || !mine.has(w.raw) || swapping) return;
-  const game = current!.game, h = half(w.raw), riding = Boolean(game.ride?.on), going = game.going as [number, number], left = runway(w.x, w.z, going, h);
+  const game = current!.game, h = half(w.raw), riding = Boolean(game.ride.on), going = game.going as [number, number], left = runway(w.x, w.z, going, h);
   if (ahead && ahead.from !== w.raw) ahead = null;
   // it was asked for where one was going then: turned round since, one would be out of it
   if (ahead && leftIn(w.x - ahead.at[0], w.z - ahead.at[1], h) < Math.min(25, h * 0.15)) ahead = null;
@@ -106,7 +130,7 @@ async function walkOn() {
     if (at) { ahead = { from: w.raw, at }; void bring(ahead, w.raw.name, w.raw.size, w.f, w.raw.center); }
   }
   const pending = ahead !== null && ahead.built === undefined; game.hurry = pending && left < Math.max(90, Math.hypot(going[0], going[1]) * 7);
-  if (game.ride) game.ride.limit = pending ? easeOff(left) : Infinity;
+  game.ride.limit = pending ? easeOff(left) : Infinity;
   if (!ahead?.raw || !ahead.shift || pending) return;
   if (ahead.built ? fits(w.x, w.z, w.x + ahead.shift[0], w.z + ahead.shift[1], h) : leftIn(w.x, w.z, h) < Math.min(18, h * 0.12)) {
     const next = ahead; ahead = null; swapping = true; try { await g.hakoniwa.enter(next.raw, next.shift); } finally { swapping = false; }
@@ -118,7 +142,7 @@ setInterval(() => { if (framed) { const w = where(); if (w) parent.postMessage({
 el('back').onclick = () => {
   if (framed) { parent.postMessage({ street: 'close' }, location.origin); return; }
   const w = where(), at = w ? `${w.lat.toFixed(5)},${w.lon.toFixed(5)}` : start.at ? `${start.at.lat},${start.at.lon}` : '', name = w?.raw.name || start.name;
-  location.href = './' + (at ? `?at=${at}${name ? '&name=' + encodeURIComponent(name) : ''}` : '');
+  location.href = './' + (at ? `?at=${at}${name ? '&name=' + encodeURIComponent(name) : ''}${start.matrix ? '&basemap=matrix' : ''}` : '');
 };
 const panel = el('panel'), open = el('open');
 const show = (on: boolean) => { panel.classList.toggle('closed', !on); open.setAttribute('aria-expanded', String(on)); };

@@ -3,6 +3,12 @@
 import * as THREE from 'three';
 
 const RAIN_JACKET = { jacket: '#d9632f', seam: '#a84a22', trousers: '#2f3a47', skin: '#c98f6c', hair: '#2a211c', shoe: '#ebe8e0', bag: '#37423c', strap: '#222a26' };
+/** How one sits: where the hips are (metres, from the foot of the mount) and how the joints are bent (radians). */
+export const SEATS = {
+  motorcycle: { x: 0, y: 0.87, z: -0.27, apart: 0.24, in: 0, hip: -1.12, knee: 1.5, foot: -0.3, shoulder: -0.98, arms: 0.16, elbow: -0.42, chest: 0.3, head: -0.2 },
+  car: { x: 0, y: 0.57, z: -0.44, apart: 0.1, in: 0.05, hip: -1.5, knee: 0.42, foot: 0.1, shoulder: -0.85, arms: -0.14, elbow: -0.5, chest: -0.16, head: 0.1 },
+  horse: { x: 0, y: 1.55, z: -0.1, apart: 0.62, in: 0.52, hip: -0.62, knee: 0.86, foot: -0.4, shoulder: -0.42, arms: -0.02, elbow: -0.98, chest: 0.06, head: -0.02 },
+};
 /** colors: other clothes; pack: the rucksack and hood; dress(parts): adds to the figure or changes it (rider.js). */
 export function makeWalker({ colors = {}, pack = true, dress = null } = {}) {
   const K = { ...RAIN_JACKET, ...colors };
@@ -34,8 +40,8 @@ export function makeWalker({ colors = {}, pack = true, dress = null } = {}) {
   dress?.({ add, joint, limb, ball, mat, group, hips, chest, head, legs, arms, materials: { jacket, seam, trousers, skin, hair, shoe, strap } });
 
   let phase = 0, stride = 0, lean = 0, breath = 0;
-  /** speed: metres a second over the ground; air: off the ground; seat: 0 on foot to 1 in the saddle; steer: how far the bars are turned. */
-  function update(dt, speed, air = false, seat = 0, steer = 0) {
+  /** speed: metres a second over the ground; air: off the ground; seat: 0 on foot to 1 in the saddle; steer: how far the bars are turned; pose: how one sits (SEATS). */
+  function update(dt, speed, air = false, seat = 0, steer = 0, pose = SEATS.motorcycle) {
     if (seat) speed *= 1 - seat;
     const ease = 1 - Math.exp(-dt * 11), want = Math.min(1, speed / 1.2), run = Math.min(1, Math.max(0, (speed - 5) / 4));
     stride += (want - stride) * ease; lean += (run - lean) * ease; breath += dt; phase += dt * speed / (0.42 + run * 0.12 + Math.min(speed, 5) * 0.05);
@@ -46,10 +52,10 @@ export function makeWalker({ colors = {}, pack = true, dress = null } = {}) {
     chest.rotation.set(lean * 0.2 + stride * 0.035, Math.sin(phase) * stride * 0.1, 0); head.rotation.x = -lean * 0.15; chest.scale.setScalar(1 + Math.sin(breath * 1.7) * 0.004 * (1 - stride));
     hips.position.y = 0.9 - stride * (0.028 + lean * 0.03) + Math.abs(Math.cos(phase)) * stride * (0.03 + lean * 0.035);
     const to = (o, k, v) => { o[k] += (v - o[k]) * seat; };                  // in the saddle: thighs along the tank, feet on the pegs, hands on the bars
-    hips.position.z = -0.27 * seat; to(hips.position, 'y', 0.87);
-    for (const { hip, knee, foot, s } of legs) { hip.rotation.z = s * 0.24 * seat; to(hip.rotation, 'x', -1.12); to(knee.rotation, 'x', 1.5); to(foot.rotation, 'x', -0.3); }
-    for (const { shoulder, elbow, s } of arms) { to(shoulder.rotation, 'x', -0.98 - s * steer * 0.22); shoulder.rotation.z = s * (0.1 + 0.16 * seat); to(elbow.rotation, 'x', -0.42 + s * steer * 0.2); }
-    if (seat) { to(chest.rotation, 'x', 0.3); to(chest.rotation, 'y', 0); to(head.rotation, 'x', -0.2); }
+    hips.position.x = pose.x * seat; hips.position.z = pose.z * seat; to(hips.position, 'y', pose.y);
+    for (const { hip, knee, foot, s } of legs) { hip.rotation.z = s * pose.apart * seat; knee.rotation.z = -s * pose.in * seat; to(hip.rotation, 'x', pose.hip); to(knee.rotation, 'x', pose.knee); to(foot.rotation, 'x', pose.foot); }
+    for (const { shoulder, elbow, s } of arms) { to(shoulder.rotation, 'x', pose.shoulder - s * steer * 0.22); shoulder.rotation.z = s * (0.1 + pose.arms * seat); to(elbow.rotation, 'x', pose.elbow + s * steer * 0.2); }
+    if (seat) { to(chest.rotation, 'x', pose.chest); to(chest.rotation, 'y', 0); to(head.rotation, 'x', pose.head); }
   }
   update(0, 0); return { group, update };
 }

@@ -1,14 +1,20 @@
 /** The parts of entering a street that are only arithmetic: what the address asks for, and when the walk needs the next square. */
 export interface Start { at: { lat: number; lon: number } | null; name: string; size: number; hour: number | null; weather: string | null; season: string | null; /** the look the map had: only Matrix has streets of its own */ matrix: boolean }
 const WEATHER = new Set(['clear', 'after', 'cloudy', 'rain', 'snow']), SEASON = new Set(['spring', 'summer', 'autumn', 'winter']);
-export function readStart(query: string): Start {
+/** The side of a square unless the address says: a phone or a tablet holds a quarter of the ground a computer does. */
+export const SIDE = 500, SIDE_LITE = 250;
+export function readStart(query: string, side = SIDE): Start {
   const q = new URLSearchParams(query), at = (q.get('at') ?? '').split(',').map((v) => (v.trim() ? Number(v) : NaN)), ok = at.length >= 2 && Number.isFinite(at[0]) && Number.isFinite(at[1]) && Math.abs(at[0]) < 85 && Math.abs(at[1]) <= 180;
-  const size = Number(q.get('size') || 500), hour = Number(q.get('hour') ?? NaN), pick = (v: string | null, of: Set<string>) => (v && of.has(v) ? v : null);
+  const size = Number(q.get('size') || side), hour = Number(q.get('hour') ?? NaN), pick = (v: string | null, of: Set<string>) => (v && of.has(v) ? v : null);
   const matrix = q.get('basemap') === 'matrix';
   return {
-    matrix, at: ok ? { lat: at[0], lon: at[1] } : null, name: (q.get('name') ?? '').trim().slice(0, 60), size: Number.isFinite(size) ? Math.min(1000, Math.max(100, Math.round(size / 50) * 50)) : 500,
+    matrix, at: ok ? { lat: at[0], lon: at[1] } : null, name: (q.get('name') ?? '').trim().slice(0, 60), size: Number.isFinite(size) ? Math.min(1000, Math.max(100, Math.round(size / 50) * 50)) : side,
     hour: matrix ? 22 : q.get('hour') && Number.isFinite(hour) ? Math.round((((hour % 24) + 24) % 24) * 4) / 4 : null, weather: matrix ? 'after' : pick(q.get('weather'), WEATHER), season: pick(q.get('season'), SEASON),
   };
+}
+/** A thumb dx, dy pixels from the middle of a stick of the given radius, as -1 to 1 to the right and ahead. The middle is still, so that a resting thumb goes nowhere. */
+export function stickAt(dx: number, dy: number, radius: number): { x: number; y: number } {
+  const far = Math.hypot(dx, dy) / radius; if (!(far > 0.16)) return { x: 0, y: 0 }; const k = 1 / (radius * Math.max(1, far)); return { x: dx * k, y: -dy * k || 0 };
 }
 /** Metres left to the edge of a square of the given half side. */
 export const leftIn = (x: number, z: number, half: number) => half - Math.max(Math.abs(x), Math.abs(z));
