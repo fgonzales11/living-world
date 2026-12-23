@@ -85,6 +85,14 @@ if (touch) {
 
 let current: { game: any; state: any } | null = null;
 let shown = false;
+/** The graphics card took the picture away and gave it back (a phone that slept, a driver that restarted). The town's big shapes are no longer on the page
+ *  (style/lighten.js), so it cannot be sent again: the page is opened afresh where one stands, at the hour chosen. Once: a card that keeps failing is left alone. */
+function comeBack() {
+  const now = Date.now(), last = Number(sessionStorage.getItem('lb.street.back') || 0); if (now - last < 60000) return; sessionStorage.setItem('lb.street.back', String(now));
+  const w = where(), q = new URLSearchParams(location.search), hour = (document.getElementById('time') as HTMLInputElement | null)?.value;
+  if (w) { q.set('at', `${w.lat.toFixed(5)},${w.lon.toFixed(5)}`); if (w.raw.name) q.set('name', w.raw.name); } if (hour && !start.matrix) q.set('hour', hour);
+  location.replace(`${location.pathname}?${q}`);
+}
 g.HAKONIWA_START = {
   lang: new URLSearchParams(location.search).get('lang') === 'ja' ? 'ja' : 'en',
   ...(start.at ? { lat: start.at.lat, lon: start.at.lon, size: start.size } : {}),
@@ -103,6 +111,7 @@ g.HAKONIWA_START = {
     },
   },
   onTown(at: { game: any; state: any }) {
+    if (!current) at.game.canvas.addEventListener('webglcontextrestored', comeBack);
     current = at; unveil(); rideButton(at.game.ride);
     // where something has happened one arrives beside it, looking at it: once, not again when the hour or the weather is changed
     const inc = at.state.world?.incident; if (inc && !shown) { shown = true; if (at.game.goTo(inc.stand[0], inc.stand[1])) { const p = at.game.player.position; at.game.face(inc.look[0] - p.x, inc.look[1] - p.z, true); } }   // (true: the camera comes round behind, so that the view is of it too)

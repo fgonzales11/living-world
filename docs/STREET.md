@@ -85,7 +85,7 @@ It is an impression of the place, not a survey: a building has the right shape a
 | `web/street/src/style/grass.js`, `land.js`, `shrubs.js`, `water.js`, `depth.js` | grass, lawns, shrubs, water, and how depth is read |
 | `web/street/src/park-things.js` | where benches and play equipment stand: the same places in every square |
 | `web/street/src/incident.js`, `incidentIn` in `web/src/street/walk.ts` | a line brought down by a broken limb: where it is put, how it is drawn, how the arc burns |
-| `web/street/tools/` | how the models were made from their sources; `check-heights.mjs` counts bad heights in the 29 places of `height-places.mjs`; `walk-check.mjs` measures memory and long steps on a walk |
+| `web/street/tools/` | how the models were made from their sources; `check-heights.mjs` counts bad heights in the 29 places of `height-places.mjs`; `shared-ground.mjs` compares what two neighbouring squares show in the same places, `pier-edges.mjs` counts gaps in pier edges, `context-check.mjs` takes the graphics context away and looks whether the street comes back; `walk-check.mjs` measures memory and long steps on a walk |
 | `tools/street-shot.mjs` | takes pictures of the street view, also without a graphics card (`CHROMIUM` names the browser if Playwright's own is not installed) |
 | `web/street/` | HakoniwaCity 0.3.0, with [our changes](../web/street/CHANGES.md) |
 

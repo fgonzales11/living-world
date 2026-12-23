@@ -21,7 +21,7 @@ import { groundPainter, groundSteps, buildWater, buildBridges, buildKerbs, build
 import { buildRails } from './rails.js';
 import { buildHung } from './hung-bridges.js';
 import { buildIncident, layIncident } from './incident.js';
-import { backdropTexture } from './textures.js';
+import { backdropTexture, setWindowLights } from './textures.js';
 import { claimBridges } from './landmarks.js';
 import { beyondField } from './beyond.js';
 import { cutBeyond } from './style/water.js';
