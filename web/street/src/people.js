@@ -205,7 +205,7 @@ export function sittingPlaces(city, town) {
   return out;
 }
 /** lite: a phone. Returns { group, has(o), most(cap), enter(town, walks, shift), blocks(x, z, y, from, body), update(dt, people, camera, frustum, me) }: see street-life.js. */
-export function createPeople({ lite = false } = {}) {
+export function createPeople({ lite = false, warm = null } = {}) {
   const group = new THREE.Group(); group.name = 'People'; const states = new Map(), spare = new Map(), loaded = [], failed = new Set(), A = hold(), B = hold(), ball = new THREE.Sphere(new THREE.Vector3(), 1.6);
   const shades = shade(96), spot = new THREE.Matrix4(), turn = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), wide = new THREE.Vector3(); group.add(shades);
   const phones = new THREE.InstancedMesh(new THREE.BoxGeometry(0.068, 0.14, 0.009), new THREE.MeshStandardMaterial({ color: '#15171a', roughness: 0.25, metalness: 0.3 }), 24); phones.count = 0; phones.frustumCulled = false; phones.name = 'Phones in hand'; group.add(phones);
@@ -225,7 +225,8 @@ export function createPeople({ lite = false } = {}) {
     if (loading || off || !lib || loaded.length + failed.size >= want()) return; let id = null, near = Infinity;
     for (const list of [people, standing]) for (const o of list) { const w = wish(o), d = Math.hypot(o.x - eye.x, o.z - eye.z); if (d < near && !failed.has(w) && !loaded.some(b => b.info.id === w)) { near = d; id = w; } }
     id ??= cast.slice(0, want()).find(p => !failed.has(p.id) && !loaded.some(b => b.info.id === p.id))?.id; if (!id) return;
-    loading = true; loadBody(lib, id).then(b => { loaded.push(b); }, () => { failed.add(id); peopleStats.failed++; }).finally(() => { loading = false; });
+    loading = true; loadBody(lib, id).then(async b => { if (warm) { const rig = makeRig(b, { shadow: !lite, first: lite ? 1 : 0 }); try { await warm(rig.root); } catch { /* shown all the same */ } spare.set(b, [rig]); } loaded.push(b); },   // (its programs are made before anyone wears it, not in the frame they appear in)
+      () => { failed.add(id); peopleStats.failed++; }).finally(() => { loading = false; });
   }
   function retire(s) { group.remove(s.rig.root); if (!spare.has(s.rig.body)) spare.set(s.rig.body, []); spare.get(s.rig.body).push(s.rig); }
   /** The body for someone: the one wished for unless another of it is within sight, otherwise the one whose nearest wearer is furthest; and a tint no wearer near by has. */
@@ -340,12 +341,12 @@ export function stepGait(g, rig, C, speed, dt, out) {
  * feet and hips are when it sits is where this body's are brought, so a seat is described once, in SEATS of walker.js, and may change there).
  * ground(x, z, y): the height of the ground, for setting each foot on it.
  */
-export function makePlayer(fallback, { lite = false, id = PLAYER, ground = null, mount = null } = {}) {
+export function makePlayer(fallback, { lite = false, id = PLAYER, ground = null, mount = null, warm = null } = {}) {
   const group = new THREE.Group(); group.add(fallback.group); const A = hold(), B = hold(), J = fallback.joints, lid = helmet(); lid.visible = false;
   let rig = null, lib = null, asked = false, still = 0, move = 0, up = 0, lids = 2, capped = false; const sides = [], G = { phase: 0, brisk: 0, run: 0, sprint: 0 };
   function begin() {
-    asked = true; loadLibrary().then(l => { lib = l; return loadBody(l, l.people.some(p => p.id === id) ? id : l.people[0].id, !lite); }).then(body => {
-      rig = makeRig(body, { first: lite ? 1 : 0 }); rig.show(0); group.add(rig.root); fallback.group.visible = false; rig.root.updateMatrixWorld(true);
+    asked = true; loadLibrary().then(l => { lib = l; return loadBody(l, l.people.some(p => p.id === id) ? id : l.people[0].id, !lite); }).then(async body => {
+      const made = makeRig(body, { first: lite ? 1 : 0 }); try { await warm?.(made.root); } catch { /* shown all the same */ } rig = made; rig.show(0); group.add(rig.root); fallback.group.visible = false; rig.root.updateMatrixWorld(true);
       const head = rig.byName.Head, at = new THREE.Matrix4().makeTranslation(0, body.info.height - 0.118, 0.012).scale(new THREE.Vector3(0.93, 0.93, 0.93));          // the helmet: upright on the head as it is at rest
       head.add(lid); new THREE.Matrix4().copy(head.matrixWorld).invert().multiply(rig.root.matrixWorld).multiply(at).decompose(lid.position, lid.quaternion, lid.scale);
       for (const s of ['L', 'R']) { const b = n => rig.byName[`${s}_${n}`], left = rig.root.worldToLocal(b('UpperArm').getWorldPosition(va)).x > 0, pick = list => list.find(l => (l.s > 0) === left);   // (the simple figure's left is its +x)

@@ -18,6 +18,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { C } from './surface.js';
 import { t } from './i18n.js';
+import { createWarm } from './style/warm.js';
 import { createPostPipeline, stabiliseSunShadow } from './style/post-pipeline.js';
 import { turnDepth } from './style/depth.js';
 import { holdWall } from './style/street-glass.js';
@@ -67,6 +68,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true; controls.minDistance = 2.5; controls.maxPolarAngle = Math.PI * 0.495;
   const pipeline = createPostPipeline(renderer, { code });
+  const warm = createWarm(renderer, pipeline, scene3, camera);       // what loads late is made ready for the graphics card before it is shown (style/warm.js)
   let skyDome = null, finishMode = finish;
   const applyFinish = () => {
     const on = finishMode !== 'plain';
@@ -81,7 +83,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   // the character (walker.js, until a GLB is opened)
   const player = new THREE.Group(), avatar = new THREE.Group();
   player.add(avatar); scene3.add(player);
-  const walker = code ? makeRider() : makePlayer(makeHelmeted(), { lite, ground: (x, z, y) => world ? surface().groundAt(x, z, y) : y, mount: () => mount?.group }), proxy = walker.group, was = new THREE.Vector3(); avatar.add(proxy);
+  const walker = code ? makeRider() : makePlayer(makeHelmeted(), { lite, warm, ground: (x, z, y) => world ? surface().groundAt(x, z, y) : y, mount: () => mount?.group }), proxy = walker.group, was = new THREE.Vector3(); avatar.add(proxy);
   const fill = characterFill(player.matrixWorld); fill.install(proxy);
   const lantern = new THREE.PointLight('#ffd8a8', 0, 13, 1.5);           // A small light near the character at night. It is not a child of the character, so the number of lights stays the same when the reflection is drawn
 
@@ -92,11 +94,11 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   if (code) scene3.add(headlight, headlight.target);
   function take(next) {                                                   // makes `next` the mount in use
     if (mount && kind !== next) { unpark(); mount.group.visible = false; }
-    kind = next; if (!mounts[kind]) { mounts[kind] = makeMount(kind, { code, side: world?.scene.region?.side === 'right' ? 'right' : 'left' }); fill.install(mounts[kind].group); mounts[kind].whenReal?.(g => { fill.install(g); return renderer.compileAsync(g, camera, scene3); }); mounts[kind].group.rotation.order = 'YXZ'; scene3.add(mounts[kind].group); }
+    kind = next; if (!mounts[kind]) { mounts[kind] = makeMount(kind, { code, side: world?.scene.region?.side === 'right' ? 'right' : 'left' }); fill.install(mounts[kind].group); mounts[kind].whenReal?.(g => { fill.install(g); return warm(g); }); mounts[kind].group.rotation.order = 'YXZ'; scene3.add(mounts[kind].group); }
     mount = mounts[kind]; mount.group.visible = true;
   }
   // the few people and cars that are about (street-life.js)
-  const life = withAnimals(createStreetLife({ lite, code, warm: g => renderer.compileAsync(g, camera, scene3) }), { lite, code, warm: g => renderer.compileAsync(g, camera, scene3) }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group);
+  const life = withAnimals(createStreetLife({ lite, code, warm }), { lite, code, warm }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group);
 
   let world = null, policy = 'free', spawn = null, following = true;
   let mixer = null, actions = {}, active = null, mode = null, model = null, modelTurn = 0, loadVersion = 0;
@@ -773,7 +775,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   const forward = new THREE.Vector3(), right = new THREE.Vector3(), direction = new THREE.Vector3(), shift = new THREE.Vector3();
   let lastBegan = previous;
   function frame(now) {
-    const began = performance.now(), whole = Math.min(400, began - lastBegan); lastBegan = began;        // (a slow machine gives the work ahead a share of its long frames, or it would never be done)
+    const began = performance.now();
     const dt = Math.min(Math.max((now - previous) / 1000, 0), 0.05);
     previous = now;
     if (world) {
@@ -916,7 +918,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       }
       track.requestFrame(); recording.last = now;
     }
-    if (chores.length) work(performance.now() + (hurry ? Math.max(20, whole * 0.5) : Math.max(6, 13 - (performance.now() - began), whole * 0.15)));
+    if (chores.length) work(performance.now() + (hurry ? 10 : Math.min(6, Math.max(4, 12 - (performance.now() - began)))));   // a fixed few milliseconds: a share of the frame grew with a slow frame and made the next one slower still
   }
   renderer.setAnimationLoop(frame);
   // Advance exactly `ms` and draw one frame, with the normal loop stopped. For filming frame by frame (smooth video however slow the machine is).
