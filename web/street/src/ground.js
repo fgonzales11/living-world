@@ -25,6 +25,7 @@ import { lotRnd, mixHex, lotBlobs, urbanField } from './lot.js';
 import { groundPattern, toTexture, waterTexture, rippleNormal } from './textures.js';
 import { findJunctions } from './junctions.js';
 import { landField, LAND_COLOUR, LAND_HEAD, LAND_NORMAL, LAND_ROUGH } from './style/land.js';
+import { wildLand } from './style/wild.js';
 const addAll = (group, list) => { if (list.length) group.add(...list); };   // adding an empty list of meshes is not an error
 
 function offsetLine(points, d) {
@@ -154,7 +155,7 @@ export function groundPainter(scene, preset, surface) {
     gardens.push({ ring, dx, dz, nx, nz, u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs), seed: Math.abs(Math.round(ring[0][0] * 7 + ring[0][1] * 13)) + gardens.length });
   }
   surface.gardens = gardens;
-  surface.parkings = parkings.concat(sites.bays);
+  surface.parkings = parkings.concat(sites.bays); surface.parkingRings = sites.parking.map(q => q.rings);
   surface.parkAt = (x, z) => sites.parkAt(x,z)||surface.classAt(x, z) === C.FARM || parkings.some(q => { const u = (x - q.cx) * q.dx + (z - q.cz) * q.dz, v = (x - q.cx) * q.nx + (z - q.cz) * q.nz; return Math.abs(u) < q.along / 2 + 0.6 && Math.abs(v) < q.deep / 2 + 0.6; });
   const order = kind => preset.roads[kind].order;
   const kinds = [...new Set(scene.roads.map(r => r.kind))].sort((a, b) => order(a) - order(b));
@@ -278,7 +279,8 @@ export function groundPainter(scene, preset, surface) {
     // Land the map says nothing about. One flat colour with a few weeds read as desert, and in the real towns people try first most of the ground is
     // this. It is now rough open ground: broad drifts of low weeds over earth, smaller thick patches, bare worn soil, and fine specks close by.
     // (lotWeeds() below answers "how weedy is it here" for the same drifts, so the blades that grow near the player stand on the green.)
-    { const weed = mixHex(G.weed || G.grass, '#5d6f38', 0.6), soil = G.soil || mixHex(G.lot, '#6f5f45', 0.5), soft = new Map(), blot = (cx, cz, rx, ry, turn, hex, alpha) => {      // (a town has a hundred thousand of these: one gradient for each colour, and no state saved and restored)
+    if (surface.wild) { ctx.globalAlpha = 0.86; surface.wild.lay(ctx, surface.wild.tint); ctx.globalAlpha = 1; yield 'paint 1'; }
+    else { const weed = mixHex(G.weed || G.grass, '#5d6f38', 0.6), soil = G.soil || mixHex(G.lot, '#6f5f45', 0.5), soft = new Map(), blot = (cx, cz, rx, ry, turn, hex, alpha) => {      // (a town has a hundred thousand of these: one gradient for each colour, and no state saved and restored)
         let g = soft.get(hex); if (!g) { const n = parseInt(hex.slice(1), 16), rgb = `${n >> 16},${(n >> 8) & 255},${n & 255}`; soft.set(hex, g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)); g.addColorStop(0, `rgba(${rgb},1)`); g.addColorStop(0.6, `rgba(${rgb},0.8)`); g.addColorStop(1, `rgba(${rgb},0)`); }
         const c = Math.cos(turn) * scale, q = Math.sin(turn) * scale; ctx.setTransform(c * rx, q * rx, -q * ry, c * ry, (cx - x0) * scale, (cz - z0) * scale); ctx.globalAlpha = alpha; ctx.fillStyle = g; ctx.fillRect(-1, -1, 2, 2); };
       const each = (cell, pad, fn) => { for (let j = Math.floor((z0 - pad) / cell); j <= Math.floor((z0 + span + pad) / cell); j++) for (let i = Math.floor((x0 - pad) / cell); i <= Math.floor((x0 + span + pad) / cell); i++) fn(i, j); };
@@ -380,7 +382,7 @@ export function groundPainter(scene, preset, surface) {
     const paved = pattern(ctx, 'paving', G.sidewalk, 1.6);
     ctx.lineJoin = 'round';
     // (round a building the ground is kept: no drift of weeds runs up to the wall or shows through a forecourt)
-    { const bare = pattern(ctx, 'lot', G.lot, 6); for (const b of nearby) if (!b.style?.hide && !surface.courtBuildings?.has(b)) for (const ring of b.rings) stroke(ctx, [...ring, ring[0]], 9.5, bare); }
+    if (!surface.wild) { const bare = pattern(ctx, 'lot', G.lot, 6); for (const b of nearby) if (!b.style?.hide && !surface.courtBuildings?.has(b)) for (const ring of b.rings) stroke(ctx, [...ring, ring[0]], 9.5, bare); }
     // Lawns and beds are washes of colour that spread a little past the plot; forecourts of concrete, gravel and tiles are solid. The washes go
     // down first and the solid ones over them, so that a neighbour's lawn does not tint a tiled forecourt green (it did, in close-built streets).
     for (const pass of [0, 1]) for (const b of nearby) {
@@ -806,6 +808,7 @@ export function* groundSteps(scene, preset, surface, options = {}, paint=groundP
   } : null;
   group.wetReflection=reflection;
   const land = group.land = landField(scene, preset, surface);              // lawn, earth and sand as they are, and what the grass grows by (style/land.js)
+  if (land) surface.wild = yield* wildLand(scene, surface, land);           // and the land no map speaks of (style/wild.js)
   const { n, step, heights } = surface.terrain, half = scene.size / 2, G = preset.ground;
   tiles = tiles || Math.max(1, Math.min(4, Math.ceil(scene.size / 240)));
   // Classify roads independently of their paint, so cracks stop at kerbs.

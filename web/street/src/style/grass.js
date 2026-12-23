@@ -69,7 +69,7 @@ const BLADE = `
         bladeAt = vec3(xz.x, y - 0.006, xz.y) + vec3(bend.x, 0.0, bend.y) * tall * t * t + vec3(0.0, tall * t * (1.0 - drop * t), 0.0) + S * side * wide;
         vec3 N = cross(S, T); N *= sign(N.y + 0.0001); objectNormal = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.46) + S * side * 0.35);
         // its colour is the ground's at its foot, a little its own; the root stands in the shade of its neighbours
-        vec3 tone = lawnColour(w, g, land.a) * (0.95 + 0.7 * r1.y) * mix(1.0, 0.8, uLandAt.w) * rootShade(land.a); float straw = max(step(0.955 - 0.1 * wild, r2.y), stalk) * (1.0 - uLandAt.w);
+        vec3 tone = lawnColour(w, g, land.a, land.b) * (0.95 + 0.7 * r1.y) * mix(1.0, 0.8, uLandAt.w) * rootShade(land.a); float straw = max(step(0.955 - 0.1 * wild, r2.y), stalk) * (1.0 - uLandAt.w);
         tone = mix(tone, uDry * vec3(1.5, 1.42, 1.25), straw * 0.7); tone *= mix(vec3(1.0), vec3(1.16, 1.09, 0.82), t * 0.6);
         float shade = mix(mix(0.3, 0.22, wild), 1.66 + 0.12 * gust * wild, smoothstep(0.0, 0.95, t)); shade = mix(shade, 0.78, smoothstep(0.35, 0.9, away / uLandEye.w) * 0.85);
         vBlade = vec4(underSky(tone * shade, xz), t * (0.4 + 0.6 * up)); if (uLuxOn > 0.5) vLux = TEX(uLux, xz / uLandAt.x + 0.5).rgb * (0.35 + 0.65 * t); } } }

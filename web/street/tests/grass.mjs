@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import { TILE, thinning, tileMap, liftShade } from '../src/style/grass.js';
 import { growth, tallness, naturalGround } from '../src/style/land.js';
+import { climateAt, wildLand } from '../src/style/wild.js';
+import { dimness } from '../src/style/post-pipeline.js';
 
 for (let d = 0.5, last = 1; d < 80; d += 0.5) { const k = thinning(d); assert.ok(k <= last && k > 0); last = k; }
 assert.equal(thinning(1), 1, 'all of it underfoot');
@@ -28,4 +30,13 @@ const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), vivid = h 
 for (const season of ['spring', 'summer', 'autumn', 'winter']) { const g = dressed(season, 'clear').grass; assert.ok(sum(g) < sum(G.grass), season + ': darker than paint'); assert.ok(rgb(g)[1] >= rgb(g)[0] - 2 && vivid(g) < 0.62, season + ': green, but not poison green'); }
 assert.ok(sum(dressed('summer', 'rain', true).grass) < sum(dressed('summer', 'clear').grass), 'wet grass is darker'); assert.ok(sum(dressed('winter', 'snow').grass) > 600, 'snow lies on it');
 assert.equal(naturalGround({ name: 'storybook', ground: G }).natural, undefined, 'the drawn look keeps its colours');
+
+// land no map speaks of: by climate, the same in two squares that share it, thick beside a motorway, thin in a dense town, never on a road, and worked out in short steps
+for (const [name, lat, lon, want] of [['Los Angeles', 34.03, -118.2, 'dry'], ['San Francisco', 37.8, -122.4, 'dry'], ['Phoenix', 33.4, -112, 'arid'], ['Madrid', 40.4, -3.7, 'dry'], ['Tokyo', 35.7, 139.7, 'mild'], ['London', 51.5, -0.1, 'mild'], ['Boston', 42.4, -71, 'mild'], ['Paris', 48.9, 2.3, 'mild'], ['Singapore', 1.3, 103.8, 'wet'], ['Miami', 25.8, -80.1, 'wet'], ['Cairo', 30, 31.2, 'arid'], ['Dubai', 25.2, 55.3, 'arid'], ['Sydney', -33.9, 151.2, 'mild'], ['Cape Town', -33.9, 18.4, 'dry'], ['Santiago', -33.4, -70.7, 'dry'], ['Seattle', 47.6, -122.3, 'mild']]) assert.equal(climateAt(lat, lon), want, name);
+{ const size = 200, m = 101, flat = { n: m, step: 2, heights: new Float32Array(m * m) }, motorway = ox => [[-400 - ox, 10], [400 - ox, 10]];
+  const survey = (ox, center) => { /* (a street runs through both) */ const it = wildLand({ size, center, origin: [ox, 0], roads: [{ kind: 'arterial', width: 14, points: motorway(ox) }, { kind: 'street', width: 8, sidewalk: 2, points: [[-400, -60], [400, -60]] }], buildings: [] }, { terrain: flat }, { canvas: false }); let s; while (!(s = it.next()).done); return s.value; };
+  const a = survey(0, [51.5, 0]), b = survey(60, [51.5, 0]), mean = (w, z) => { let t = 0; for (let c = 0; c < w.n; c++) t += w.cover[Math.floor((z + 100) / 2) * w.n + c]; return t / w.n; };
+  for (let r = 0; r < a.n; r++) for (let c = 66; c < a.n - 36; c++) assert.ok(Math.abs(a.cover[r * a.n + c] - b.cover[r * a.n + c - 30]) < 0.02, 'the same ground in the next square');
+  assert.ok(mean(a, 25) > 0.6, 'a motorway has a green side'); assert.ok(mean(a, 17.5) < 0.3, 'and a shoulder of stones'); assert.ok(mean(survey(0, [33.4, -112]), 60) < 0.3, 'little grows in a desert'); assert.ok(a.bushes.some(q => q.z > 20 && q.z < 32), 'shrubs along it'); }
+assert.equal(dimness(0, 0.8), 0, 'at noon the picture stays as it was'); assert.ok(dimness(0, 0.1) > 0.9 && dimness(0.9, 0.8) === 0.9); assert.equal(dimness(-1, 0), 0, 'and in a drawn look at any hour');
 console.log('grass ok');

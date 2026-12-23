@@ -9,16 +9,18 @@ import { shade, toTexture } from '../textures.js';
 import { mixHex } from '../lot.js';
 import { pointInPolygon } from '../geo.js';
 import { leafMark } from '../life.js';
+import { wildShrubs } from './wild.js';
 
 /** Sorts a town's shrubs into kinds. Before their shapes are made (buildTrees in scatter.js). */
-export function shrubKinds(bySpecies, spec, preset, origin = [0, 0]) {
-  const list = bySpecies.shrub, base = spec.species.shrub; if (!preset.natural || !list?.length) return;
+export function shrubKinds(bySpecies, spec, preset, origin = [0, 0], surface = null) {
+  const list = bySpecies.shrub || [], base = spec.species.shrub, open = preset.natural && surface ? wildShrubs(surface, spec) : []; if (!preset.natural || !base || !list.length && !open.length) return;
   const season = preset.conditions?.season, snow = preset.conditions?.weather === 'snow', leaves = (...tones) => tones.map(t => snow ? mixHex(t, '#eef2f4', 0.45) : mixHex(t, base.leaves[0], 0.12)), of = chances(origin, 31);
   const kinds = { shrub: { ...base, leaves: season === 'autumn' ? leaves('#6b6a33', '#7d6231', '#55602f') : season === 'winter' ? leaves('#56603a', '#62633f', '#4a5333') : leaves('#5b7434', '#6b803c', '#4b642d') },
     'shrub clipped': { ...base, habit: 'clipped', leaves: leaves('#3f5a2b', '#4a6530', '#365026') },
     'shrub flowering': { ...base, habit: 'flowering', bloom: snow || season === 'winter' ? null : season === 'autumn' ? ['#9a5b4b', '#a8705a'] : ['#c77a9d', '#e6dfe2', '#b65b83'], leaves: season === 'autumn' ? leaves('#7b5430', '#6a5f30', '#84452c') : leaves('#4f6b32', '#5d7a3a', '#435c2b') } };
   const sorted = { shrub: [], 'shrub clipped': [], 'shrub flowering': [] };
   for (const t of list) { const roll = of(t.x, t.z)(); sorted[roll < 0.56 ? 'shrub' : roll < 0.8 ? 'shrub clipped' : 'shrub flowering'].push(t); }
+  for (const { tint, ...t } of open) { sorted.shrub.push({ ...t, color: new THREE.Color(...tint) }); (surface.treeList ||= []).push({ x: t.x, z: t.z, height: t.sy, crown: t.sx, kind: 'shrub', solid: 0.4 * t.sx }); }     // (those of open land, style/wild.js)
   if (!sorted.shrub.length) sorted.shrub.push((sorted['shrub clipped'].length ? sorted['shrub clipped'] : sorted['shrub flowering']).pop());     // (the land beyond the square asks for plain shrubs by name)
   for (const [name, items] of Object.entries(sorted)) { spec.species[name] = { ...kinds[name], shape: 'bush' }; if (items.length) bySpecies[name] = items; else delete bySpecies[name]; }
 }
