@@ -11,6 +11,7 @@ const { sin, cos, hypot, min, max, abs, PI, atan2, random } = Math, frac = v => 
 /** seen: metres to which each kind is drawn; most: how many a herd can hold. */
 const DRAWN = { shepherd: { seen: 120, most: 10 }, beagle: { seen: 90, most: 10 }, pigeon: { seen: 70, most: 56 }, sparrow: { seen: 38, most: 28 }, mallard: { seen: 90, most: 12 }, hen: { seen: 90, most: 12, of: 'mallard' }, goose: { seen: 120, most: 8 }, gull: { seen: 260, most: 8 } };
 const COATS = { shepherd: ['#ffffff', '#c9b9a8', '#8f8a86', '#fff0d8'], beagle: ['#ffffff', '#f3e6d6', '#d9cdbf', '#fff6ea'] }, FEATHERS = { pigeon: ['#ffffff', '#f2f4f8', '#c8ccd4', '#8d929c', '#e8d6c8', '#a4a8b0'], sparrow: ['#ffffff', '#e8dccb', '#d8cdbd'] };
+const ROADWAY = new Set([C.RAIL, C.ALLEY, C.LANE, C.STREET, C.ARTERIAL]);
 const FOOTING = new Set([C.SIDEWALK, C.PROMENADE, C.PLAZA, C.FOOTPATH, C.PLAY, C.SAND, C.ALLEY]);   // (not the lawns: the grass there is taller than a sparrow)
 
 export function createAnimals({ sim, lite = false, warm = null }) {
@@ -36,7 +37,7 @@ export function createAnimals({ sim, lite = false, warm = null }) {
   }
   function walkDog(d, p, dt, me) {
     // where it would like to be: beside its owner, a little ahead, on the other side when a wall or the kerb's furniture is in the way
-    const s = sin(p.heading), c = cos(p.heading), spot = side => [p.x + c * side * 0.58 + s * d.ahead, p.z - s * side * 0.58 + c * d.ahead]; let [tx, tz] = spot(d.side); if (!canStand(tx, tz, p.y)) { const [ox, oz] = spot(-d.side); if (canStand(ox, oz, p.y)) { d.side = -d.side; tx = ox; tz = oz; } else { tx = p.x - s * 0.7; tz = p.z - c * 0.7; } }
+    const s = sin(p.heading), c = cos(p.heading), spot = side => [p.x + c * side * 0.58 + s * d.ahead, p.z - s * side * 0.58 + c * d.ahead]; const firm = ROADWAY.has(world.surface.classAt(p.x, p.z)) ? canStand : (x, z, y) => canStand(x, z, y) && !ROADWAY.has(world.surface.classAt(x, z)); /* (a dog keeps to the pavement its owner is on: it does not walk, wait or sit in the road beside it) */ let [tx, tz] = spot(d.side); if (!firm(tx, tz, p.y)) { const [ox, oz] = spot(-d.side); if (firm(ox, oz, p.y)) { d.side = -d.side; tx = ox; tz = oz; } else { tx = p.x - s * 0.7; tz = p.z - c * 0.7; } }
     const dx = tx - d.x, dz = tz - d.z, off = hypot(dx, dz), going = p.v > 0.25; d.still = going ? 0 : d.still + dt; let want = 0, face = d.h;
     if (going) { const along = dx * s + dz * c; want = max(0, p.v + along * 1.3); face = atan2(dx + s * max(0.7, p.v * 1.1), dz + c * max(0.7, p.v * 1.1)); d.mood = 0; }
     else if (off > 0.55 && d.still < 6) { want = min(0.8, off); face = atan2(dx, dz); }
