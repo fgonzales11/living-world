@@ -5,7 +5,8 @@ import { cycleSites } from './cycle-sites.js';
 // so nothing lands inside a building, on water or in the middle of a carriageway. There are many, so they are drawn instanced.
 import * as THREE from 'three';
 import { benchPlaces, playPlace } from './park-things.js';
-import { walkPolyline, walkEven, chances, distanceField, rng, hash2, strokeLine, pointInPolygon, distToPolyline } from './geo.js';
+import { placeNumber, lattice, keepApart, walkShore, bothEnds, lights } from './same-place.js';
+import { walkPolyline, walkEven, nearby, chances, distanceField, rng, hash2, strokeLine, pointInPolygon, distToPolyline } from './geo.js';
 import { mergeColored, instanced, Batch, instancedByArea, FineBatch, contactShadows } from './mesh.js';
 import { treeLod } from './style/foliage.js';
 import { shrubKinds, shrubShape, leafCloud } from './style/shrubs.js';
@@ -171,7 +172,7 @@ function treeGeometry(spec, layered=false, preset2=null) {
 export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
   const spec = { ...preset.trees, species: { ...preset.trees.species } }, grid = surface.grid, half = scene.size / 2, origin = scene.origin, here = origin && chances(origin, 5);
   let random = rng(scene.buildings.length * 31 + 5);
-  const potKinds = ['potted'];
+  const potKinds = ['potted'], crownNumber = placeNumber(origin, hash2, 2), doorNumber = placeNumber(origin, (x, z) => hash2(Math.round(x * 7), Math.round(z * 7)), 2), potNumber = placeNumber(origin, (x, z) => hash2(Math.round(x * 7) + 11, Math.round(z * 7) - 5), 2);
   if (spec.species.potted) { const p0 = spec.species.potted, mk = (name, shape, trunk, flower, height) => { spec.species[name] = { ...p0, shape, trunk, flower, height }; potKinds.push(name); };   // (the kinds of pot: made here from the preset's one, so a preset need not list them)
     mk('potted glazed a', 'pot2', '#e4e0d4', '#d8483e', [0.9, 1.25]); mk('potted glazed b', 'pot2', '#5f7d8c', '#f0c53c', [0.9, 1.2]); mk('potted glazed c', 'pot2', '#b5654a', '#e67aa0', [0.8, 1.1]);
     mk('potted trough a', 'pot3', '#8a5a40', '#e85a7a', [0.95, 1.15]); mk('potted trough b', 'pot3', '#e6e2d6', '#8a6ad0', [0.95, 1.15]); mk('potted trough c', 'pot3', '#5a6b4a', '#f4f1e6', [0.95, 1.15]);
@@ -188,7 +189,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
     const h = (s.height[0] + random() * (s.height[1] - s.height[0])) * size, tone = 0.86 + random() * 0.24, wide = h * (0.9 + random() * 0.25);
     bySpecies[species].push({ x, y: (species.startsWith('potted') || species === 'shrub' ? surface.heightAt(x, z) : Math.min(surface.heightAt(x, z), ...[[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]].map(([ox, oz]) => surface.heightAt(x + ox, z + oz) + 0.1))) - 0.04, z, rot: random() * Math.PI * 2, sx: wide, sy: h, sz: wide, color: new THREE.Color(tone, tone, tone * (0.92 + random() * 0.12)) });
     if(preset.architecturalDetail && h>2.5){
-      const t=bySpecies[species].at(-1),code=hash2(x,z);
+      const t=bySpecies[species].at(-1),code=crownNumber(x,z);
       // The crown and wood use one transform, including during shadow passes.
       const spread=.87+(code&31)*.012,aspect=.72+((code>>>5)&31)/89;
       t.sx*=spread;t.sz*=spread*aspect;
@@ -242,7 +243,8 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
   // 3) rows along the river
   if (surface.wet.data.some(v => v)) {
     const toWater = distanceField(surface.wet, v => v === 1), gap = spec.riverside.spacing, [near, far] = spec.riverside.band;
-    yield 'buildTrees'; for (let z = -half + gap / 2; z < half; z += gap) { yield 'buildTrees'; for (let x = -half + gap / 2; x < half; x += gap) {
+    yield 'buildTrees'; const line = k => (origin ? lattice(origin, k, gap, half) : Array.from({ length: Math.ceil(2 * half / gap - 0.5) }, (_, i) => [-half + gap / 2 + i * gap]));
+    for (const [z, j] of line(1)) { yield 'buildTrees'; for (const [x, i] of line(0)) { if (origin) random = rng(hash2(i / 10, j / 10) + 3);
       for (let attempt = 0; attempt < 4; attempt++) {
         const px = x + (random() - 0.5) * gap, pz = z + (random() - 0.5) * gap, d = toWater[grid.index(px, pz)];
         if (d < near || d > far || !roomy(px, pz, 0.8) || surface.deck.at(px, pz) || byTheSea(px, pz, far + 3)) continue;   // a seashore is not lined with trees the way a river bank is
@@ -258,7 +260,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
   for (const [x, z, species, height] of scene.trees || []) { const s = spec.species[species]; add(s ? species : 'broadleaf', x, z, s && height ? Math.min(1.7, Math.max(0.5, height * 2 / (s.height[0] + s.height[1]))) : 1); }   // (a street tree of the Overture map comes with its kind and height)
   yield 'buildTrees'; for (const p of scene.extras?.props || []) if (p.type === 'tree') add(p.species || 'broadleaf', p.x, p.z, p.scale || 1);
   const potted = spec.species.potted ? 'potted' : 'shrub';
-  for (const [x, z, size = 1] of planters) { const v = grid.at(x, z); if (v >= C.ALLEY && v <= C.ARTERIAL) continue; if (potted !== 'potted') { add(potted, x, z, 0.55 * size); continue; } const hk = hash2(Math.round(x * 7) + 11, Math.round(z * 7) - 5) % 20, kind = hk < 5 ? 'potted' : hk < 14 ? potKinds[1 + (hk - 5) % 6] : hk < 17 ? potKinds[4 + hk % 3] : 'potted tree'; add(kind, x, z, (kind === 'potted' ? 0.62 + (hk % 3) * 0.1 : 1) * size); }   // (the terracotta tub was drawn nearly a metre across at every door; it is now one pot among several, and smaller)   // (size: the pots at a shop front are of all sizes)   // no pots on the carriageway
+  for (const [x, z, size = 1] of planters) { const v = grid.at(x, z); if (v >= C.ALLEY && v <= C.ARTERIAL) continue; if (potted !== 'potted') { add(potted, x, z, 0.55 * size); continue; } const hk = potNumber(x, z) % 20, kind = hk < 5 ? 'potted' : hk < 14 ? potKinds[1 + (hk - 5) % 6] : hk < 17 ? potKinds[4 + hk % 3] : 'potted tree'; add(kind, x, z, (kind === 'potted' ? 0.62 + (hk % 3) * 0.1 : 1) * size); }   // (the terracotta tub was drawn nearly a metre across at every door; it is now one pot among several, and smaller)   // (size: the pots at a shop front are of all sizes)   // no pots on the carriageway
 
   // Setback planting. Restrict roots to unpaved land, with clearance on
   // both sides of the approach. Reuse the normal tree clusters and LODs.
@@ -275,7 +277,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
       const f=lot.front,kind=lot.use||lot.kind;
       const home=kind==='house'||kind==='townhouse';
       if(!f||f.len<4.7||(!home&&kind!=='apartment'&&kind!=='office'))continue;
-      const seed=hash2(Math.round(f.x*7),Math.round(f.z*7))>>>0;
+      const seed=doorNumber(f.x,f.z);
       if(seed%100>=(home?61:27))continue;
       const offset=Math.min(f.len*.39, Math.max(2.1,f.len*.5-.72));
       const ax=lot.approach?.x??lot.entry[0],az=lot.approach?.z??lot.entry[1];
@@ -302,9 +304,10 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
     // carriageway, promenade, paved forecourt or path across the grass.
     let groves=0;
     const shadePlants=(surface.treeList||[]).filter(q=>q.height>3.4);
+    if(origin)shadePlants.sort((a,b)=>crownNumber(a.x,a.z)-crownNumber(b.x,b.z));   // (which of them have undergrowth, where there are more than the most allowed)
     yield 'buildTrees'; let turn=0; if(spec.species.shrub)for(const tree of shadePlants){ if(++turn%40===0) yield 'buildTrees';
       if(groves>=Math.min(180,Math.ceil(scene.size*.36)))break;
-      const {x,z}=tree, seed=hash2(x,z),kind=grid.at(x,z);
+      const {x,z}=tree, seed=crownNumber(x,z),kind=grid.at(x,z);
       if(kind!==C.WOOD && kind!==C.GRASS && kind!==C.LOT)continue;
       if((seed%100)>(kind===C.WOOD?55:kind===C.GRASS?35:19))continue;
       const angle=(seed>>>6)%360*Math.PI/180;
@@ -708,7 +711,7 @@ export function* buildLotEdges(scene, preset, surface, lots = []) {
   };
   yield 'buildLotEdges'; const junctions = findJunctions(scene), grid = surface.grid, half = scene.size / 2 - 2, batch = new Batch(), fine = new FineBatch(batch, { range: 80 });
   const styles = { block: { h: 1.15, t: 0.07, color: '#b7b4ab', cap: '#9c998f' }, hedge: { h: 1.0, t: 0.24, color: '#4f8a46' }, fence: { h: 0.85, t: 0.03, color: '#ebe9e2' }, wood: { h: 1.3, t: 0.03, color: '#6b5443' } };
-  const bump = (x, z) => ((hash2(Math.round(x * 2), Math.round(z * 2)) % 100) / 100 - 0.5) * 0.2;                       // a clipped hedge is never dead level
+  const origin = scene.origin, [ox, oz] = origin || [0, 0], bump = (x, z) => ((hash2(Math.round((x + ox) * 2), Math.round((z + oz) * 2)) % 100) / 100 - 0.5) * 0.2;                       // a clipped hedge is never dead level
   const names = spec.styles || ['block', 'hedge', 'fence'];
   const railLines = scene.roads.filter(r => r.kind === 'rail').map(r => r.points);   // no wall or hedge right beside a railway: that is where the level-crossing posts and the track fence stand (a hedge used to run through a crossing post)
   let count = 0;
@@ -732,7 +735,7 @@ export function* buildLotEdges(scene, preset, surface, lots = []) {
             if (garden) {
               wall('cast',st.t,-.18,st.h);
               wall('c|#858078',st.t+.008,st.h,st.h+.024);
-              const rand=rng(hash2(Math.round(ax*31),Math.round(az*31)));
+              const rand=rng(hash2(Math.round((ax+ox)*31),Math.round((az+oz)*31)));
               const nx=run[i][2],nz=run[i][3];
               // Keep the bed inside the setback on the house side of the pavement.
               for(let j=0;j<28;j++) {
@@ -807,7 +810,7 @@ export function* buildLotEdges(scene, preset, surface, lots = []) {
         }
         run = []; runLot = null;
       };
-      for (const [x, z, dx, dz] of walkPolyline(road.points, 1)) {
+      for (const [x, z, dx, dz] of walkEven(road.points, 1, origin)) {
         const nx = -dz * side, nz = dx * side, px = x + nx * offset, pz = z + nz * offset;
         let lot = null;
         if (Math.abs(px) < half && Math.abs(pz) < half && grid.at(px, pz) === C.LOT && grid.at(px + nx * 1.6, pz + nz * 1.6) === C.LOT && grid.at(px - nx * 0.4, pz - nz * 0.4) !== C.BUILDING
@@ -837,7 +840,7 @@ export function* buildLotEdges(scene, preset, surface, lots = []) {
     if (snowy) { const w = st.t * 0.95, L = (o, h) => [[ax - dz * o, ya + ha + h, az + dx * o], [bx - dz * o, yb + hb + h, bz + dx * o]];
       const rows = [L(-w, -0.1), L(-w * 0.7, 0.05), L(0, 0.09), L(w * 0.7, 0.05), L(w, -0.1)]; for (let q = 0; q < 4; q++) batch.quad('hedgesnow', rows[q][0], rows[q][1], rows[q + 1][1], rows[q + 1][0]); }
     // Sprays of leaves stand out all over it, as on the trees: without them the hedge was a smooth green loaf with a blurred picture on it.
-    if (cloud) cloud.hedge(ax, az, bx, bz, ya, yb, ha, hb, st.t, dx, dz, len); else { const n = Math.max(3, Math.round(len * 5)); for (let q = 0; q < n; q++) { const r1 = (hash2(Math.round(ax * 31) + q * 7, Math.round(az * 29) - q * 3) % 1000) / 1000, r2 = (hash2(Math.round(az * 37) - q * 5, Math.round(ax * 23) + q * 11) % 1000) / 1000, r3 = (hash2(q * 13 + Math.round(ax * 17), q * 19 + Math.round(az * 41)) % 1000) / 1000;
+    if (cloud) cloud.hedge(ax, az, bx, bz, ya, yb, ha, hb, st.t, dx, dz, len, origin); else { const n = Math.max(3, Math.round(len * 5)), cx = ax + (origin?.[0] || 0), cz = az + (origin?.[1] || 0); for (let q = 0; q < n; q++) { const r1 = (hash2(Math.round(cx * 31) + q * 7, Math.round(cz * 29) - q * 3) % 1000) / 1000, r2 = (hash2(Math.round(cz * 37) - q * 5, Math.round(cx * 23) + q * 11) % 1000) / 1000, r3 = (hash2(q * 13 + Math.round(cx * 17), q * 19 + Math.round(cz * 41)) % 1000) / 1000;
         const t = (q + r1) / n, cx0 = ax + (bx - ax) * t, cz0 = az + (bz - az) * t, gy = ya + (yb - ya) * t, hh = ha + (hb - ha) * t, s2 = r2 < 0.5 ? -1 : 1, top = r3 > 0.62;
         const hy = top ? hh - 0.04 : 0.18 + r3 * (hh - 0.2) / 0.62, out = top ? st.t * (r2 - 0.5) * 1.2 : st.t * (hy > hh * 0.75 ? 0.9 : 1.12) * s2, px = cx0 - dz * out, pz = cz0 + dx * out, py = gy + hy;
         const sz = 0.2 + r1 * 0.16, ox = top ? 0 : -dz * s2, oz = top ? 0 : dx * s2, lean = top ? 1 : 0.45, ang = r1 * 6.283, tx = top ? Math.cos(ang) : dx, tz = top ? Math.sin(ang) : dz;
@@ -856,7 +859,7 @@ export function* buildLotEdges(scene, preset, surface, lots = []) {
   for(const site of surface.sites?.hedges||[]){
     const height=Math.max(.55,Math.min(2.4,site.height||1.07));
     let previous=null;
-    for(const [x,z,dx,dz] of walkPolyline(site.points,.64,.32)){
+    for(const [x,z,dx,dz] of walkEven(site.points,.64,origin,.32)){
       if(Math.max(Math.abs(x),Math.abs(z))>scene.size/2-.5||surface.approachAt?.(x,z)||
          surface.parkAt?.(x,z)||surface.solids.hit(x,z,null,.25)||surface.deck.at(x,z)||
          ![C.LOT,C.GRASS,C.WOOD,C.CEMETERY].includes(surface.classAt(x,z)))continue;
@@ -891,16 +894,17 @@ export function* buildLotEdges(scene, preset, surface, lots = []) {
 // Water's edge: stones along the bank, with reeds here and there.
 export function buildShore(scene, preset, surface) {
   const group = new THREE.Group(); group.name = 'Shore';
-  const grid = surface.grid, half = scene.size / 2 - 2, rocks = [], reeds = [], random = rng(scene.water.length * 53 + 7);
+  const grid = surface.grid, half = scene.size / 2 - 2, rocks = [], reeds = [], origin = scene.origin, chance = origin && chances(origin, 53); let random = rng(scene.water.length * 53 + 7);
   const land = (x, z) => Math.abs(x) < half && Math.abs(z) < half && !surface.wet.at(x, z) && !isRoad(grid.at(x, z)) && grid.at(x, z) !== C.BUILDING && grid.at(x, z) !== C.WATER && !surface.deck.at(x, z);
-  const lines = [...scene.water.flatMap(w => w.rings.map(r => Object.assign([...r, r[0]], { sea: w.kind === 'ocean' }))), ...scene.streams.flatMap(s => [-1, 1].map(side => walkPolyline(s.points, 1.5).map(([x, z, dx, dz]) => [x - dz * side * s.width / 2, z + dx * side * s.width / 2])))];
+  const lines = [...scene.water.flatMap(w => w.rings.map(r => Object.assign([...r, r[0]], { sea: w.kind === 'ocean' }))), ...scene.streams.flatMap(s => [-1, 1].map(side => (origin ? bothEnds(s.points) : walkPolyline(s.points, 1.5)).map(([x, z, dx, dz]) => [x - dz * side * s.width / 2, z + dx * side * s.width / 2])))];
   // Where the bank stands above the water it becomes a stone revetment with a waterside terrace, and here and there stone steps down to the water
   const batch = new Batch(), wallKey = 'wall', capKey = 'cap', ledgeKey = 'ledge';
   let walls = 0, stairs = 0;
   // (the banks of a castle's moats are not revetted here: within 450 m of a castle the landmark builds them as the castle's own stone walls)
   const keeps = (scene.pois || []).filter(q => q.class === 'castle'), moat = (x, z) => scene.moatWalls && keeps.some(q => Math.hypot(x - q.x, z - q.z) <= 450);
   for (const line of lines) { let prev = null, terrace = [], stair = null, landing = null; const flush = () => { if (terrace.length > 1) surface.addPlatform(terrace, 1.5); terrace = []; };
-  for (const [x, z, dx, dz, dist] of walkPolyline(line, 1.7, random() * 1.7)) {
+  const reach = origin ? (x, z) => [Math.floor((x + origin[0]) / 34), Math.floor((z + origin[1]) / 34)].join() : (x, z, dist) => Math.floor(dist / 30);   // (a flight of steps down to the water where the shore passes from one of these to the next)
+  for (const [x, z, dx, dz, dist] of walkShore(line, 1.7, origin, random() * 1.7)) {
     const side = surface.wet.at(x + dz * 0.9, z - dx * 0.9) && land(x - dz * 0.9, z + dx * 0.9) ? 1 : surface.wet.at(x - dz * 0.9, z + dx * 0.9) && land(x + dz * 0.9, z - dx * 0.9) ? -1 : 0;   // (under a pier the map's shoreline is no shore)
     const wl = side ? surface.waterAt(x - (-dz * side) * 0.8, z - (dx * side) * 0.8) : NaN, inland = side ? grid.at(x + -dz * side * 2.8, z + dx * side * 2.8) : 0;
     if(preset.architecturalDetail && inland===C.SAND){
@@ -921,7 +925,7 @@ export function buildShore(scene, preset, surface) {
       // (at the head of the steps, and for two lengths of wall past it, the wall is not a thing in the way: there one steps across its top between the steps and the bank)
       let lastWall = null;
       if (landing && landing.left > 0) landing.left--; else if (wide && t1 - 0.3 - low > 0.25) lastWall = surface.solids.as('wall').segment(ax, az, bx, bz, 0.3, t1 - 0.3 - low, low);
-      if (wide && !stair && terrace.length && t1 - low > 0.5 && Math.floor(dist / 30) !== Math.floor(prev.dist / 30)) {                       // the steps start here
+      if (wide && !stair && terrace.length && t1 - low > 0.5 && reach(x, z, dist) !== reach(prev.x, prev.z, prev.dist)) {                       // the steps start here
         flush();
         stair = { pts: [[A[0], A[1], low]], y: low, rise: t1 - 0.05 - low, n: Math.max(1, Math.ceil((t1 - 0.05 - low) / 0.8)), k: 0 };
       }
@@ -945,6 +949,7 @@ export function buildShore(scene, preset, surface) {
     prev = here;
     if (!side || high) continue;
 
+    if (chance) random = chance(x, z);
     const pick = random(), nx = -dz * side, nz = dx * side;
     if (pick < 0.5) {
       const o = 0.25 + random() * 0.7, px = x + nx * o, pz = z + nz * o, size = 0.22 + random() * random() * 0.6, tone = 0.55 + random() * 0.3;
@@ -968,14 +973,14 @@ export function buildShore(scene, preset, surface) {
   // Tall weeds on vacant ground. An empty lot in a town is not a smooth sheet of sand: knee-high to waist-high grasses stand in clumps on it,
   // thickest along its edges and in its corners where nobody walks, with the middle left bare. (Placed by a fixed pattern, not by the random
   // stream, so nothing else in the town moves.)
-  if (!preset.natural) { const weeds = [], hsh = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); }, half2 = scene.size / 2, step = 2;
+  if (!preset.natural) { const weeds = [], hsh = (i, j, k) => { const v = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); }, half2 = scene.size / 2, step = 2, common = origin || [half2 - 1, half2 - 1], edge2 = half2 - 1;
     const lot = (x, z) => surface.classAt(x, z) === C.LOT && !surface.hardAt?.(x,z) && !surface.parkAt?.(x,z) && !surface.forecourtAt?.(x,z) && !surface.cycleAt?.(x,z) && !surface.wet.at(x, z) && !surface.deck.at(x, z) && !surface.underViaduct(x, z);
-    for (let j = 0, z = -half2 + 1; z < half2 - 1; z += step, j++) for (let i = 0, x = -half2 + 1; x < half2 - 1; x += step, i++) {
+    for (const [z, j] of lattice(common, 1, step, edge2)) for (const [x, i] of lattice(common, 0, step, edge2)) {
       const px = x + (hsh(i, j, 1) - 0.5) * step, pz = z + (hsh(i, j, 2) - 0.5) * step; if (!lot(px, pz)||surface.stationSquare?.maintained(px,pz)) continue;
       // how open the ground is here: free for 4.5 m all round means the middle of a lot; an edge has something within 2.2 m on one side
       const ring = r => [0, 1, 2, 3, 4, 5, 6, 7].filter(q => lot(px + Math.cos(q * 0.785) * r, pz + Math.sin(q * 0.785) * r)).length;
       const n1 = ring(1.1), n2 = ring(2.4), n4 = ring(4.5); if (n1 < 8 || n4 < 4) continue;                                    // not against a wall or kerb, and not in a slit between houses
-      const edge = n2 < 8 || n4 < 8, patch = hsh(Math.floor(px / 9), Math.floor(pz / 9), 7); if (hsh(i, j, 3) > (edge ? 0.5 : patch > 0.72 ? 0.3 : 0.03)) continue;
+      const edge = n2 < 8 || n4 < 8, patch = origin ? hsh(Math.floor((px + origin[0]) / 9), Math.floor((pz + origin[1]) / 9), 7) : hsh(Math.floor(px / 9), Math.floor(pz / 9), 7); if (hsh(i, j, 3) > (edge ? 0.5 : patch > 0.72 ? 0.3 : 0.03)) continue;
       if (surface.solids.hit(px, pz, null, 0.3)) continue;
       const k = 1 + (hsh(i, j, 4) < 0.35 ? 1 : 0), tone = 0.8 + hsh(i, j, 5) * 0.35, dry = hsh(i, j, 6) < 0.3;
       for (let q = 0; q < k; q++) { const wx = px + (hsh(i, j, 10 + q) - 0.5) * 0.9, wz = pz + (hsh(i, j, 20 + q) - 0.5) * 0.9, h = 0.35 + hsh(i, j, 30 + q) * (edge ? 0.75 : 0.45);
@@ -990,7 +995,7 @@ export function buildShore(scene, preset, surface) {
 
 export function* buildProps(scene, preset, surface, buildings = {}) {
   let { vending = [], torii = [], bikes = [] } = buildings;
-  const P = preset.props, grid = surface.grid, half = scene.size / 2, random = rng(scene.roads.length * 17 + 3);
+  const P = preset.props, grid = surface.grid, half = scene.size / 2, here = scene.origin && chances(scene.origin, 17), random = rng(scene.roads.length * 17 + 3), chanceAt = (x, z) => (here ? here(x, z)() : random());   // (chanceAt: the same in every square, same-place.js)
   const group = new THREE.Group(); group.name = 'Props';
   const flat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.1, side: THREE.DoubleSide });
@@ -1123,7 +1128,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
   }
 
   // utility poles and wires
-  const origin = scene.origin, across = points => { let best = 0, v = 0; for (let i = 1; i < points.length; i++) { const [ax, az] = points[i - 1], ex = points[i][0] - ax, ez = points[i][1] - az, len = Math.hypot(ex, ez); if (len > best) { best = len; v = Math.round(((ax + origin[0]) * ez - (az + origin[1]) * ex) / len / 5); } } return v; };   // which line of the plan a street lies on
+  const origin = scene.origin, across = points => { let best = 0, v = 0; for (let i = 1; i < points.length; i++) { const [ax, az] = points[i - 1], ex = points[i][0] - ax, ez = points[i][1] - az, len = Math.hypot(ex, ez); if (len > best) { best = len; const [ox, oz] = nearby(origin, ax + ex / 2, az + ez / 2); v = Math.round(((ax + ox) * ez - (az + oz) * ex) / len / 5); } } return v; };   // which line of the plan a street lies on
   const poles = [], wire = [];
   for (const road of scene.roads) {
     if (!P.utilityPole || !P.utilityPole.roads.includes(road.kind)) continue;
@@ -1146,7 +1151,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
       }
       // A service drop from the pole to the eaves of a nearby building
       { let best = null; for (const b of scene.buildings) { const [bx, bz] = b.rings[0][0]; if (Math.abs(bx - px) > 16 || Math.abs(bz - pz) > 16) continue; for (const [vx, vz] of b.rings[0]) { const d = Math.hypot(vx - px, vz - pz); if (d > 3 && d < 14 && (!best || d < best[0])) best = [d, vx, vz, b]; } }
-        if (best && random() < 0.8) { const by = ground(best[1], best[2]) + Math.min(Math.max(2.6, (best[3].height || 6) - 0.4), 5.6), hy = y + 7.5; let lx = px, ly = hy, lz = pz;
+        if (best && chanceAt(px, pz) < 0.8) { const by = ground(best[1], best[2]) + Math.min(Math.max(2.6, (best[3].height || 6) - 0.4), 5.6), hy = y + 7.5; let lx = px, ly = hy, lz = pz;
           for (let k = 1; k <= 6; k++) { const t = k / 6, nx = px + (best[1] - px) * t, nz = pz + (best[2] - pz) * t, ny = hy + (by - hy) * t - 0.35 * 4 * t * (1 - t); wire.push(lx, ly, lz, nx, ny, nz); lx = nx; ly = ny; lz = nz; } } }
       prev = [px, y, pz];
     }
@@ -1175,9 +1180,9 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
   // Lantern lines: on streets with buildings close on both sides, a rope across with paper lanterns hanging from it
   if (P.lanternLine) {
     const items = [], wires = [], colors = P.lanternLine.colors || ['#c8402d', '#efe6cf'];
-    scene.roads.forEach((road, ri) => {
+    scene.roads.forEach((road, index) => { const ri = origin ? Math.abs(across(road.points)) : index;
       if (!P.lanternLine.roads.includes(road.kind) || road.bridge) return;
-      for (const [x, z, dx, dz] of walkPolyline(road.points, P.lanternLine.spacing || 11, 4)) {
+      for (const [x, z, dx, dz] of walkEven(road.points, P.lanternLine.spacing || 11, origin, 4)) {
         const reach = side => { for (let d = road.width / 2; d < road.width / 2 + 3.5; d += 0.4) if (inside(x - dz * side * d, z + dx * side * d) && grid.at(x - dz * side * d, z + dx * side * d) === C.BUILDING) return d; return 0; };
         const a = reach(1), b = reach(-1);
         if (!a || !b || junctions.near(x, z, 2)) continue;
@@ -1235,11 +1240,11 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
       const spot = offRoad(node.x + dx * back - dz * side * hand(), node.z + dz * back + dx * side * hand());            // on the left as seen by a car approaching the junction (left-hand traffic)
       if (!spot) continue;
       const [px, pz] = spot;
-      if (signalled && end.kind !== 'alley') { const first = signals.find(q => q.node === node), group = first && Math.abs(first.dir[0] * dx + first.dir[1] * dz) < 0.7 ? 1 - first.group : first ? first.group : 0; signals.push({ x: px, y: ground(px, pz), z: pz, rot: Math.atan2(dx, dz), node, dir: [dx, dz], group }); }   // approaches along one road share a group: they are green together
+      if (signalled && end.kind !== 'alley') { const first = signals.find(q => q.node === node), group = first && Math.abs(first.dir[0] * dx + first.dir[1] * dz) < 0.7 ? 1 - first.group : first ? first.group : origin && Math.abs(dx) > Math.abs(dz) ? 1 : 0; signals.push({ x: px, y: ground(px, pz), z: pz, rot: Math.atan2(dx, dz), node, dir: [dx, dz], group }); }   // approaches along one road share a group: they are green together
       else if (P.stopSign && major && (end.kind === 'lane' || end.kind === 'alley')) stops.push({ x: px, y: ground(px, pz), z: pz, rot: Math.atan2(dx, dz) });
     }
-    if (P.curveMirror && !major && random() < P.curveMirror.chance && arms[0]) {
-      const [dx, dz] = arms[0].dir, o = node.width / 2 - 0.2, spot = offRoad(node.x - dx * o - dz * o, node.z - dz * o + dx * o);
+    if (P.curveMirror && !major && chanceAt(node.x, node.z) < P.curveMirror.chance && arms[0]) {
+      const [dx, dz] = (origin ? arms.reduce((a, b) => (Math.atan2(...b.dir) < Math.atan2(...a.dir) ? b : a)) : arms[0]).dir, o = node.width / 2 - 0.2, spot = offRoad(node.x - dx * o - dz * o, node.z - dz * o + dx * o);
       if (!spot) continue;
       const [px, pz] = spot;
       if (ok(px, pz)) mirrors.push({ x: px, y: ground(px, pz), z: pz, rot: Math.atan2(dx, dz) - Math.PI / 4 });
@@ -1361,7 +1366,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
   yield 'buildProps'; if (signals.length) {
     const T = { green: 20, yellow: 3, allRed: 2, walkBlink: 4, walkClear: 3, ...(P.signalTiming || {}) }, half = T.green + T.yellow + T.allRed, cycle = half * 2;
     const nodes = [...new Set(signals.map(q => q.node))]; signals.forEach(q => { q.junction = nodes.indexOf(q.node); });
-    const offsetOf = j => T.offsets?.[j] ?? (j * 11) % cycle;
+    const byPlace = placeNumber(origin, null, 1 / 3), offsetOf = j => T.offsets?.[j] ?? (origin && nodes[j] ? byPlace(nodes[j].x, nodes[j].z) : j * 11) % cycle;
     const stateAt = (q, time) => { const t = ((time + offsetOf(q.junction)) % cycle + cycle) % cycle, u = t - q.group * half, own = u >= 0 && u < half ? u : -1;
       const car = own < 0 ? 'red' : own < T.green ? 'green' : own < T.green + T.yellow ? 'yellow' : 'red', walkEnd = T.green - T.walkClear;
       const walk = own < 0 || own >= walkEnd ? 'red' : own < walkEnd - T.walkBlink ? 'green' : 'blink';
@@ -1382,15 +1387,15 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
       walkGreen: instanced(plate(2.6), glow('#22e39a', 2.2, 'go'), signals, 'Walk green'), walkRed: instanced(plate(2.9), glow('#ff2414', 2.2, 'stop'), signals, 'Walk red') };
     const shown = {}, hidden = new THREE.Matrix4().makeScale(0, 0, 0), keep = {};
     for (const [name, mesh] of Object.entries(lamps)) { mesh.frustumCulled = false; mesh.castShadow = false; keep[name] = signals.map((_, i) => { const m = new THREE.Matrix4(); mesh.getMatrixAt(i, m); return m; }); shown[name] = signals.map(() => null); group.add(mesh); }
-    let clock = 0;
+    let clock = origin ? lights.at : 0;
     const apply = () => { const touched = new Set();
       signals.forEach((q, i) => { const st = stateAt(q, clock), blinkOn = Math.floor(clock * 2.5) % 2 === 0;
         const want = { green: st.car === 'green', yellow: st.car === 'yellow', red: st.car === 'red', walkGreen: st.walk === 'green' || (st.walk === 'blink' && blinkOn), walkRed: st.walk === 'red' };
         for (const name in want) if (shown[name][i] !== want[name]) { shown[name][i] = want[name]; lamps[name].setMatrixAt(i, want[name] ? keep[name][i] : hidden); touched.add(name); } });
       for (const name of touched) lamps[name].instanceMatrix.needsUpdate = true; };
     apply();
-    group.userData.update = dt => { clock += dt; apply(); };
-    group.userData.setSignalClock = t => { clock = t; apply(); };
+    group.userData.update = dt => { if (origin) clock = Math.max(clock, lights.at); clock += dt; if (origin) lights.at = clock; apply(); };
+    group.userData.setSignalClock = t => { clock = t; if (origin) lights.at = t; apply(); };
     group.userData.signalTable = { T, nodes, items: signals, offsetOf };   // the rule itself, for the simulation export
     group.userData.signalStates = (time = clock) => nodes.map((node, id) => ({ id, x: node.x, z: node.z, cycle, approaches: signals.filter(q => q.junction === id).map(q => ({ x: q.x, z: q.z, from: q.dir, group: q.group, ...stateAt(q, time) })) }));
   }
@@ -1401,8 +1406,8 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
   const rails = [];
   if (P.guardrail) for (const road of scene.roads) {
     if (!P.guardrail.roads.includes(road.kind) || !road.sidewalk) continue;
-    for (const [x, z, dx, dz, s] of walkPolyline(road.points, 2, 1)) {
-      if (Math.floor(s / 2) % P.guardrail.every === P.guardrail.every - 1) continue;                   // gaps here and there
+    for (const [x, z, dx, dz, , n] of walkEven(road.points, 2, origin, 1)) {
+      if ((n % P.guardrail.every + P.guardrail.every) % P.guardrail.every === P.guardrail.every - 1) continue;                   // gaps here and there
       for (const side of [-1, 1]) {
         const o = (road.width / 2 + 0.22) * side, px = x - dz * o, pz = z + dx * o;
         if (!ok(px, pz) || grid.at(px, pz) !== C.SIDEWALK || junctions.near(px, pz, 5) || [-1, 0, 1].some(d => surface.deck.at(px + dx * d, pz + dz * d))) continue;   // (a bridge has its own railing)
@@ -1423,7 +1428,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
   // at each end, and every few metres a steel grating. They are laid as real slabs, two metres at a time, following the slope of the road.
   yield 'buildProps'; { const lids = [], kinds = new Set(dress().japanese ? ['lane', 'alley', 'street'] : []);
     for (const road of scene.roads) { if (!kinds.has(road.kind) || road.bridge || (road.kind === 'street' && road.sidewalk)) continue;
-      for (const [x, z, dx, dz] of walkPolyline(road.points, 2, 1)) for (const side of [-1, 1]) {
+      for (const [x, z, dx, dz] of walkEven(road.points, 2, origin, 1)) for (const side of [-1, 1]) {
         const o = (road.width / 2 - 0.03) * side, px = x - dz * o, pz = z + dx * o, v = grid.at(x - dz * (road.width / 2 - 0.45) * side, z + dx * (road.width / 2 - 0.45) * side);
         if (!ok(px, pz) || !(v >= C.ALLEY && v <= C.ARTERIAL) || grid.at(px, pz) === C.SIDEWALK || [-2.5, -1.2, 1.2, 2.5].some(d => surface.deck.at(px + dx * d, pz + dz * d)) || surface.solids.hit(px, pz, null, 0.25) || Math.abs(ground(px, pz) - (ground(px - dx, pz - dz) + ground(px + dx, pz + dz)) / 2) > 0.06 || surface.deck.at(px, pz) || surface.railAt(px, pz) || junctions.near(px, pz, road.width / 2 + 1.2)) continue;
         const outer = grid.at(x - dz * (road.width / 2 + 0.5) * side, z + dx * (road.width / 2 + 0.5) * side); if ((outer >= C.ALLEY && outer <= C.ARTERIAL) || [0.25, 0.5, 0.8].some(d => grid.at(x - dz * (road.width / 2 + d) * side, z + dx * (road.width / 2 + d) * side) === C.BUILDING)) continue;   // another road joins here, or a doorstep comes right down to the road
@@ -1479,7 +1484,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
     put('Cars sedan glass', sd.glass, plain(cars.sedan), carGlass); put('Cars kei glass', kv.glass, plain(cars.kei), carGlass); group.userData.parked = [...cars.sedan, ...cars.kei]; }   // (vehicles.js draws them finer once it can)
   // bicycles (in front of buildings)
   vending = vending.filter(v => !driven(v.x, v.z));
-  const bikeItems = bikes.filter(([x, z]) => ok(x, z) && !driven(x, z)).map(([x, z, rot]) => ({ x, y: ground(x, z), z, rot, color: ['#d7dadb', '#2f5d86', '#b5443c', '#3d7a5a', '#e2b93b', '#444749'][Math.floor(random() * 6)] }));
+  const bikeItems = bikes.filter(([x, z]) => ok(x, z) && !driven(x, z)).map(([x, z, rot]) => ({ x, y: ground(x, z), z, rot, color: ['#d7dadb', '#2f5d86', '#b5443c', '#3d7a5a', '#e2b93b', '#444749'][Math.floor(chanceAt(x, z) * 6)] }));
   if(preset.architecturalDetail){
     const entries=(buildings.lots||[]).map(l=>l.entry).filter(Boolean);
     const clear=(x,z)=>ok(x,z)&&!solids.hit(x,z,null,.23)&&
@@ -1643,7 +1648,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
   yield 'buildProps'; for (const p of scene.extras?.props || []) if (p.type === 'torii') torii.push({ x: p.x, y: ground(p.x, p.z), z: p.z, rot: (p.rot || 0) * Math.PI / 180 });
   for (const p of torii) for (const side of [-1, 1]) solids.as('torii').circle(p.x + cos(p.rot) * 1.6 * side, p.z - sin(p.rot) * 1.6 * side, 0.27);
   // --- More of the things a Japanese street has ---------------------------------------------------------
-  const busStops = [], speedSigns = [], crossSigns = [], rubbish = [], hydrants = [];
+  const busStops = [], speedSigns = [], crossSigns = []; let rubbish = [], hydrants = [];
   // A bus stop stands where the map marks one (a 'bus' point of interest), on the kerb of the nearest road. (Stops used to be put along any street
   // at a guess.) The bench and the shelter must stand wholly on the pavement, clear of trees, poles and railings: a few places along the kerb are tried,
   // and where none has room for a bench the stop is the pole alone, as at many real stops.
@@ -1661,19 +1666,21 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
     }
     return best;
   };
+  const signNumber = placeNumber(origin);
   scene.roads.forEach((road, ri) => {
     if (road.bridge || road.kind === 'rail') return;
     const edge = road.width / 2 + (road.sidewalk || 0);
-    for (const [x, z, dx, dz, dist] of walkPolyline(road.points, 46, 23)) {
-      const h = hash2(Math.round(x * 3) + ri * 131, Math.round(z * 3)), side = h % 2 ? 1 : -1, rot = Math.atan2(dx, dz) + (side > 0 ? Math.PI : 0);
+    for (const [x, z, dx, dz, dist] of walkEven(road.points, 46, origin, 23)) {
+      const h = origin ? signNumber(x, z) : hash2(Math.round(x * 3) + ri * 131, Math.round(z * 3)), side = h % 2 ? 1 : -1, rot = Math.atan2(dx, dz) + (side > 0 ? Math.PI : 0);
       const spot = (o, need) => { const px = x - dz * o * side, pz = z + dx * o * side; return ok(px, pz) && !junctions.near(px, pz, 6) && need(grid.at(px, pz)) && !solids.hit(px, pz, null, 0.5) ? { x: px, y: ground(px, pz), z: pz, rot } : null; };
       const kind = (h >>> 3) % 8;
       if (road.kind === 'lane' && kind < 2 && !road.busOnly && !surface.stationSquare?.beds.some(p=>Math.hypot(x-p.x,z-p.z)<17)) { const p = spot(edge + 0.45, c => c === C.LOT || c === C.GRASS); if (p) speedSigns.push(p); }
-      else if (road.kind === 'lane' && kind === 2 && dress().japanese) { const p = spot(edge - 0.9, c => c >= C.ALLEY && c <= C.ARTERIAL); const beyond = grid.at(x - dz * (edge + 0.4) * side, z + dx * (edge + 0.4) * side); if (p && !(beyond >= C.ALLEY && beyond <= C.ARTERIAL) && beyond !== C.WATER && !rubbish.some(q => Math.hypot(q.x - p.x, q.z - p.z) < 90)) rubbish.push(p); }
-      else if (kind === 3 && (dress().japanese || dress().mast)) { const p = spot(edge + (road.sidewalk ? -0.3 : 0.4), c => c === C.SIDEWALK || c === C.LOT); if (p && !hydrants.some(q => Math.hypot(q.x - p.x, q.z - p.z) < 120)) hydrants.push(p); }
+      else if (road.kind === 'lane' && kind === 2 && dress().japanese) { const p = spot(edge - 0.9, c => c >= C.ALLEY && c <= C.ARTERIAL); const beyond = grid.at(x - dz * (edge + 0.4) * side, z + dx * (edge + 0.4) * side); if (p && !(beyond >= C.ALLEY && beyond <= C.ARTERIAL) && beyond !== C.WATER && (origin || !rubbish.some(q => Math.hypot(q.x - p.x, q.z - p.z) < 90))) rubbish.push(p); }
+      else if (kind === 3 && (dress().japanese || dress().mast)) { const p = spot(edge + (road.sidewalk ? -0.3 : 0.4), c => c === C.SIDEWALK || c === C.LOT); if (p && (origin || !hydrants.some(q => Math.hypot(q.x - p.x, q.z - p.z) < 120))) hydrants.push(p); }
       else if ((road.kind === 'street' || road.kind === 'arterial') && road.sidewalk && kind === 4) { const p = spot(edge - 0.4, c => c === C.SIDEWALK); if (p) crossSigns.push(p); }
     }
   });
+  if (origin) { rubbish = keepApart(rubbish, 90, signNumber); hydrants = keepApart(hydrants, 120, signNumber); }
   const post = (h, r = 0.03, color = '#c9cccd') => [{ geometry: cyl(r, r, h, 8), color, matrix: M(0, h / 2, 0), smooth: true }, { geometry: cyl(r * 2.2, r * 2.2, 0.025, 8), color: '#9a9ea0', matrix: M(0, 0.012, 0) }, { geometry: cyl(r * 1.1, r * 1.1, 0.02, 8), color: '#9a9ea0', matrix: M(0, h, 0) }];
   const roundSign = (y, r, rim, face, z = 0.035) => [{ geometry: cyl(r, r, 0.012, 20), color: rim, matrix: M(0, y, z, 1, 1, 1, Math.PI / 2) }, { geometry: cyl(r * 0.8, r * 0.8, 0.014, 20), color: face, matrix: M(0, y, z + 0.001, 1, 1, 1, Math.PI / 2) }, { geometry: cyl(r, r, 0.004, 20), color: '#a9adaf', matrix: M(0, y, z - 0.009, 1, 1, 1, Math.PI / 2) }, { geometry: box(0.09, 0.035, 0.04), color: '#8d9294', matrix: M(0, y, 0.015) }];
   // the speed limit: a white disc with a red rim and blue figures
@@ -1754,7 +1761,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
         break search;
       }
     }
-    stop ||= placeBusStop(near.road, near.x, near.z, near.dx, near.dz, near.side, hash2(Math.round(poi.x), Math.round(poi.z)) % 2 === 0);
+    stop ||= placeBusStop(near.road, near.x, near.z, near.dx, near.dz, near.side, placeNumber(origin, (x, z) => hash2(Math.round(x), Math.round(z)))(poi.x, poi.z) % 2 === 0);
     if (stop && !busStops.some(q => Math.hypot(q.x - stop.x, q.z - stop.z) < (terminal?5:12))) busStops.push({...stop,platform:poi.platform,kerb:terminal?near:null,uncovered:poi.shelter===false});
   }
   if(square){
