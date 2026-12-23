@@ -17,6 +17,5 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
 - **Others about, and something to ride.** `src/traffic.js` (cars and people as arithmetic, on the lanes of `road-graph`), `src/street-life.js` (their drawing, instanced) and `src/mounts.js` (a car and a
   horse), all new; `src/ride.js` drives all three mounts, `src/play.js` lets one choose in any style (`game.ride`, `game.life`). `src/scatter.js` lends the shapes of its parked cars, `src/world.js` its road graph.
 - **Roads meet smoothly on hills.** `src/surface.js`: a road may be as steep as the land it lies on, and `easeJunctions` brings the paving round every meeting into one surface.
-- **Phones and tablets** (`HAKONIWA_START.lite`). `src/style/slim.js` (new) halves the larger pictures of a town; `src/app.js` asks for smaller ground pictures and shadows; `src/play.js`: `lite`,
-  and `setStick(x, y)` and `press(code, down)` for controls on the screen. Without `lite` nothing changes.
+- **Trains and streetcars glide.** `src/rails.js`: a car is placed between the track's one-metre points, not at the nearest one, and rides over short ledges in the street as on springs.
 - **three.js 0.187.** The paint shader's `vColor` is a `vec4`, and shadows use `PCFShadowMap`.
