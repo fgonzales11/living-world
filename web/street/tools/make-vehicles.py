@@ -144,7 +144,7 @@ class Surface:
     def __init__(self, me, h):
         self.h = h; bm = bmesh.new(); bm.from_mesh(me); self.bvh = BVHTree.FromBMesh(bm); bm.free()
     def hit(self, o, d):
-        loc, nrm, idx, dist = self.bvh.ray_cast(Vector(o), Vector(d).normalized()); return (np.array(loc), np.array(nrm)) if loc is not None else None
+        d = Vector(d).normalized(); loc, nrm, idx, dist = self.bvh.ray_cast(Vector(o), d); return (np.array(loc), np.array(nrm), np.array(d)) if loc is not None else None
     def view(self, v, a, b, skew=0.0):
         """A ray for the point (a, b) of a drawing seen from the front, the rear, a side or the top."""
         if v in ('front', 'rear'):
@@ -235,12 +235,235 @@ def wheel(R, tw, lod, steel=False):
                 for k in range(5): a = 2 * math.pi * (k + 0.5) / 5; out.append(box((0.01, rr * 0.5, rr * 0.36), (h * 0.66, rr * 0.55 * math.cos(a), rr * 0.55 * math.sin(a)), 'trim', DARK, (a - math.pi / 2, 0, 0)))
     return out
 
+# ------------------------------------------------------------------ the body, second manner: from profile curves
+def pchip(pts):
+    """A smooth line through (z, value) points that never overshoots them."""
+    pts = sorted(pts); pts = [p for k, p in enumerate(pts) if k == 0 or p[0] - pts[k - 1][0] > 1e-6]; x = np.array([p[0] for p in pts], float); y = np.array([p[1] for p in pts], float); h = np.diff(x); d = np.diff(y) / h; m = np.zeros(len(x)); m[0], m[-1] = d[0], d[-1]
+    for k in range(1, len(x) - 1):
+        if d[k - 1] * d[k] > 0: w1, w2 = 2 * h[k] + h[k - 1], h[k] + 2 * h[k - 1]; m[k] = (w1 + w2) / (w1 / d[k - 1] + w2 / d[k])
+    def f(z):
+        z = min(max(z, x[0]), x[-1]); k = int(min(len(x) - 2, max(0, np.searchsorted(x, z) - 1))); t = (z - x[k]) / h[k]
+        return (2 * t ** 3 - 3 * t ** 2 + 1) * y[k] + (t ** 3 - 2 * t ** 2 + t) * h[k] * m[k] + (-2 * t ** 3 + 3 * t ** 2) * y[k + 1] + (t ** 3 - t ** 2) * h[k] * m[k + 1]
+    return f
+
+def stations2(S):
+    """Where the sections stand, front to rear: [z, cabin?, what the stretch behind it is, crease]."""
+    h = S['L'] / 2; out = []
+    for dz in (0, 0.03, 0.085, 0.17, 0.3): out.append([h - dz, 0, 'body', 0.0])
+    out.append([S['cowl'], 0, 'ws', S.get('cowlcr', 0.8)]); out.append([S['header'], 1, 'cab', 0.5])
+    for pz in S.get('pillars', []): out += [[pz + 0.05, 1, 'pillar', 0], [pz - 0.05, 1, 'cab', 0]]
+    for a, b in S.get('solid', []): out += [[a, 1, 'solid', 0], [b, 1, 'cab', 0]]
+    out.append([S['rearz'], 1, S.get('rsseg', 'rs'), 0.5]); out.append([S['deck'], 0, 'body', 0.8])
+    for dz in (0.3, 0.17, 0.085, 0.03, 0): out.append([-h + dz, 0, 'body', 0.0])
+    out = sorted([o for o in out if not (o[2] == 'body' and o[3] == 0 and (S['cowl'] + 0.12 > o[0] > S['deck'] - 0.12))], key=lambda o: -o[0]); full = []
+    for a, b in zip(out[:-1], out[1:]):
+        full.append(a); gap = a[0] - b[0]
+        if a[2] not in ('ws', 'rs', 'rs2', 'pillar') and gap > 0.3:
+            n = int(gap / 0.24)
+            for i in range(1, n + 1): full.append([a[0] - gap * i / (n + 1), a[1], a[2], 0.0])
+    full.append(out[-1]); return full
+
+def ring2(S, z, cab):
+    w = S['wf'](z); bot = S['botf'](z); belt = S['beltf'](z); top = S['topf'](z); fl = S['flare'] * sum(math.exp(-((z - a) / 0.4) ** 2) for a in S['axles']); k = w / S['w']
+    low = [(0, bot + 0.02), (w * 0.7, bot + 0.02), (w * 0.9, bot), (w * 0.955 + fl * 0.3, bot + 0.09), (w * 0.992 + fl, bot + (belt - bot) * 0.38), (w + fl, bot + (belt - bot) * 0.72), (w * 0.985 + fl * 0.6, belt - 0.035), (w * 0.935, belt)]
+    if cab: r = S['rail'] * k; up = [(r, top - S.get('d8', 0.085)), (r - 0.055, top - 0.03), (r * 0.5, top - 0.006), (0, top)]
+    else: up = [(w * 0.86, belt + 0.002), (w * 0.76, belt + (top - belt) * 0.45), (w * 0.42, belt + (top - belt) * 0.9), (0, top)]
+    return low + up
+
+def cage2(S, level):
+    """The body before anything is cut out of it, as a mesh under a subdivision surface."""
+    st = stations2(S); n = 22; verts = []; faces = []; fmat = []; band = lambda p: p if p < 11 else 21 - p; h = S['L'] / 2
+    for z, cab, seg, cr in st:
+        r = ring2(S, z, cab); verts += [(x, y, z) for x, y in [r[0]] + r[1:11] + [r[11]] + [(-x, y) for x, y in reversed(r[1:11])]]
+    for k in range(len(st) - 1):
+        seg = st[k][2]
+        for p in range(n):
+            b = band(p); a0, a1 = k * n + p, k * n + (p + 1) % n; faces.append((a0, a1, a1 + n, a0 + n)); m = 2 if b <= 1 or (b == 2 and S.get('clad')) else 0
+            if seg in ('ws', 'rs') and b in (7, 9, 10): m = 1
+            if seg == 'rs2' and b in (9, 10): m = 1
+            if seg == 'cab' and b == 7: m = 1
+            if seg == 'pillar' and b == 7 and S.get('gloss', True): m = 5
+            if seg == 'cab' and b in (9, 10) and S.get('glassroof') and S['glassroof'][0] > st[k][0] > S['glassroof'][1]: m = 5
+            fmat.append(m)
+    faces.append(tuple(range(n))); fmat.append(0); faces.append(tuple(range((len(st) - 1) * n, len(st) * n))); fmat.append(0)
+    me = pydata(verts, faces); me.polygons.foreach_set('material_index', fmat); bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); cl = bm.edges.layers.float.new('crease_edge'); bm.verts.ensure_lookup_table()
+    for e in bm.edges:
+        i, j = sorted((e.verts[0].index, e.verts[1].index)); ki, pi, kj, pj = i // n, i % n, j // n, j % n
+        if ki == kj:
+            if st[ki][3] and min(band(pi), band(pj)) >= 7: e[cl] = st[ki][3]
+        elif pi == pj:
+            r = pi if pi <= 11 else 22 - pi; zm = (st[ki][0] + st[kj][0]) / 2; fade = max(0.0, 1 - (abs(zm) / (h * 0.86)) ** 4)
+            if r == 6: e[cl] = S.get('shoulder', 0.55) * fade
+            if r == 7: e[cl] = 0.45 * fade
+            if r == 2: e[cl] = 0.6 * fade
+            if r == 4: e[cl] = S.get('lowline', 0.25) * fade
+            if r in (8, 9) and st[ki][1] and st[kj][1]: e[cl] = 0.35
+    bm.to_mesh(me); bm.free()
+    for _ in range(9): me.materials.append(bpy.data.materials.new('m'))
+    ob = bpy.data.objects.new('body', me); bpy.context.scene.collection.objects.link(ob)
+    if level: ob.modifiers.new('s', 'SUBSURF').levels = level
+    out = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(ob); bpy.data.meshes.remove(me)
+    for _ in range(9): out.materials.append(bpy.data.materials.new('m'))
+    return out
+
+class Cutter:
+    """Pieces to take out of the body: each a slab that follows the surface, from a little before it to a depth behind it. What is left of its walls keeps the slab's material."""
+    def __init__(self, surf): self.surf = surf; self.V = []; self.F = []; self.M = []
+    def slab(self, v, pts, depth, mat, skew=0.0, front=0.04):
+        """pts: a grid [u][v] of points of the drawing."""
+        nu, nv = len(pts), len(pts[0]); P = []; base = len(self.V)
+        for row in pts:
+            for a, b in row:
+                h = self.surf.view(v, a, b, skew)
+                if h is None: return False
+                P.append((h[0], h[2]))
+        self.V += [tuple(p - d * front) for p, d in P] + [tuple(p + d * depth) for p, d in P]; q = lambda i, j, back: base + (nu * nv if back else 0) + i * nv + j
+        for i in range(nu - 1):
+            for j in range(nv - 1): self.F += [(q(i, j, 0), q(i + 1, j, 0), q(i + 1, j + 1, 0), q(i, j + 1, 0)), (q(i, j, 1), q(i, j + 1, 1), q(i + 1, j + 1, 1), q(i + 1, j, 1))]
+        for i in range(nu - 1): self.F += [(q(i, 0, 0), q(i, 0, 1), q(i + 1, 0, 1), q(i + 1, 0, 0)), (q(i, nv - 1, 0), q(i + 1, nv - 1, 0), q(i + 1, nv - 1, 1), q(i, nv - 1, 1))]
+        for j in range(nv - 1): self.F += [(q(0, j, 0), q(0, j + 1, 0), q(0, j + 1, 1), q(0, j, 1)), (q(nu - 1, j, 0), q(nu - 1, j, 1), q(nu - 1, j + 1, 1), q(nu - 1, j + 1, 0))]
+        self.M += [mat] * (len(self.F) - len(self.M)); return True
+    def quad(self, v, corners, depth, mat, nu=6, nv=3, skew=0.0):
+        c = np.array(corners, float); return self.slab(v, [[tuple((c[0] * (1 - i / nu) + c[1] * i / nu) * (1 - j / nv) + (c[3] * (1 - i / nu) + c[2] * i / nu) * j / nv) for j in range(nv + 1)] for i in range(nu + 1)], depth, mat, skew)
+    def groove(self, v, line, width=0.006, depth=0.012, mat=7, step=0.07):
+        pts = np.array(line, float); fine = []
+        for a, b in zip(pts[:-1], pts[1:]):
+            k = max(1, int(np.linalg.norm(b - a) / step)); fine += [a + (b - a) * i / k for i in range(k)]
+        fine.append(pts[-1]); fine = np.array(fine); t = np.gradient(fine, axis=0); t /= np.maximum(1e-9, np.linalg.norm(t, axis=1, keepdims=True)); nrm = np.stack([-t[:, 1], t[:, 0]], axis=1)
+        return self.slab(v, [[tuple(p - q * width / 2), tuple(p + q * width / 2)] for p, q in zip(fine, nrm)], depth, mat, 0.0, 0.02)
+    def apply(self, me, S, level):
+        ob = bpy.data.objects.new('body', me); bpy.context.scene.collection.objects.link(ob); extra = []
+        def arches(bm):
+            for z in S['axles']:
+                for s in (1, -1): bmesh.ops.create_cone(bm, cap_ends=True, segments=40 if level > 1 else 20, radius1=S['R'] + S['gap'], radius2=S['R'] + S['gap'], depth=0.9, matrix=TRS((s * (S['track'] - S['tw'] / 2 - 0.06 + 0.45), S['R'] + 0.01, z), (0, math.pi / 2, 0)))
+            for f in bm.faces: f.material_index = 3
+        jobs = [bm_mesh(arches)]
+        if self.F:
+            cm = pydata(self.V, self.F); cm.polygons.foreach_set('material_index', self.M); bm = bmesh.new(); bm.from_mesh(cm); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(cm); bm.free(); jobs.append(cm)
+        for cm in jobs:
+            for _ in range(9): cm.materials.append(bpy.data.materials.new('m'))
+            co = bpy.data.objects.new('cut', cm); bpy.context.scene.collection.objects.link(co); extra.append(co); b = ob.modifiers.new('b', 'BOOLEAN'); b.operation = 'DIFFERENCE'; b.object = co; b.solver = 'EXACT'; b.use_self = True
+        out = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(ob)
+        for co in extra: bpy.data.objects.remove(co)
+        return out
+
+def decimated(me, ratio):
+    ob = bpy.data.objects.new('d', me); bpy.context.scene.collection.objects.link(ob); ob.modifiers.new('d', 'DECIMATE').ratio = ratio
+    out = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(ob); return out
+
+def bowl(c, n, r, mat, col, seg=12):
+    """A reflector: half a sphere that opens towards n."""
+    n = np.array(n, float); n /= np.linalg.norm(n); u = np.cross(n, (0, 1, 0)); u /= np.linalg.norm(u); v = np.cross(n, u); pts = [[tuple(np.array(c) + r * (math.cos(f) * (math.cos(t) * u + math.sin(t) * v) - math.sin(f) * n * 0.7)) for f in np.linspace(0, math.pi / 2, 5)] for t in np.linspace(0, 2 * math.pi, seg, endpoint=False)]
+    p = grid(pts, mat, col, wrap_u=True, angle=80)
+    if np.mean(p['N'] @ n) < 0: p['N'] = -p['N']; p['T'] = p['T'][:, ::-1]
+    return p
+
+def flat(c, n, w, h, mat, col, uv=False):
+    """An upright rectangle facing n."""
+    n = np.array(n, float); n[1] *= 0.5; n /= np.linalg.norm(n); r = np.cross((0, 1, 0), n); r /= np.linalg.norm(r); u = np.cross(n, r); c = np.array(c); P = np.array([c - r * w / 2 - u * h / 2, c + r * w / 2 - u * h / 2, c + r * w / 2 + u * h / 2, c - r * w / 2 + u * h / 2], np.float32)
+    p = dict(P=P, N=np.tile(n.astype(np.float32), (4, 1)), T=np.array([(0, 1, 2), (0, 2, 3)]), mat=mat, col=col)
+    if uv: p['UV'] = np.array([(0, 1), (1, 1), (1, 0), (0, 0)], np.float32)
+    return p
+
+def details2(S, lod, surf, cut, out):
+    """Everything on and in the body of the second manner. With `cut`, what is to be taken out of it is drawn; otherwise what is put in and on."""
+    add = lambda p: out.append(p) if p is not None else None; w = S['w']; h = S['L'] / 2; f = S['front']; r = S['rear']; off = (0.0015, 0.012, 0.035)[lod]; fine = lod == 0
+    Lf = lambda s: [(s * f['lamp'][0][0], f['lamp'][0][1]), (s * f['lamp'][1][0], f['lamp'][1][1]), (s * f['lamp'][2][0], f['lamp'][2][1]), (s * f['lamp'][3][0], f['lamp'][3][1])]
+    Lr = lambda s: [(s * r['lamp'][0][0], r['lamp'][0][1]), (s * r['lamp'][1][0], r['lamp'][1][1]), (s * r['lamp'][2][0], r['lamp'][2][1]), (s * r['lamp'][3][0], r['lamp'][3][1])]
+    sub = lambda c, u0, u1, v0, v1: [tuple((np.array(c[0]) * (1 - u) + np.array(c[1]) * u) * (1 - t) + (np.array(c[3]) * (1 - u) + np.array(c[2]) * u) * t) for u, t in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+    fs, rs = f.get('skew', 0.35), r.get('skew', 0.35)
+    if cut is not None:
+        for s in (1, -1): cut.quad('front', Lf(s), 0.05, 6, 8, 3, fs); cut.quad('rear', Lr(s), 0.04, 8, 8, 3, rs)
+        for x0, x1, y0, y1 in f.get('grilles', []): cut.quad('front', [(-x0, y0), (x0, y0), (x1, y1), (-x1, y1)], 0.035, 2, 12, 3)
+        for v, o in (('front', f), ('rear', r)): cut.quad(v, [(-0.27, o['plate'] - 0.07), (0.27, o['plate'] - 0.07), (0.27, o['plate'] + 0.07), (-0.27, o['plate'] + 0.07)], 0.014, 0, 4, 2)
+        for v in ('left', 'right'):
+            for line in S.get('shut', []): cut.groove(v, line)
+        for line in S.get('toplines', []): cut.groove('top', line)
+        for line in r.get('lines', []): cut.groove('rear', line)
+        return
+    lamp = lambda v, c, mat, col, a=1.0, o=off, n=(8, 3), sk=0.35: (lambda p: (p.update(a=a) or p) if p is not None else None)(surf.patch(v, c, mat, col, n[0] if fine else 2, n[1] if fine else 1, o, sk))
+    for s in (1, -1):
+        if fine:
+            add(lamp('front', Lf(s), 'glass', (0.9, 0.95, 1.0), 0.16, 0.0005, sk=fs)); add(lamp('front', sub(Lf(s), 0.03, 0.97, 0.78, 0.93), 'lampF', (1, 1, 1), 1, -0.014, (8, 1), fs))                       # the lens, a strip of light under its upper edge
+            add(lamp('front', sub(Lf(s), 0.8, 0.97, 0.1, 0.4), 'trim', AMBER, 1, -0.02, (2, 1), fs))
+            for u in f.get('eyes', (0.3, 0.6)):
+                c = np.mean(sub(Lf(s), u - 0.01, u + 0.01, 0.36, 0.4), axis=0); hgt = abs(Lf(s)[3][1] - Lf(s)[0][1]); hit = surf.view('front', c[0], c[1], fs)
+                if hit is not None: add(bowl(hit[0] - hit[2] * 0.012, -hit[2], hgt * 0.36, 'chrome', (0.75, 0.77, 0.8))); add(ball(hgt * 0.17, tuple(hit[0] - hit[2] * (0.012 + hgt * 0.16)), 'lampF', (1, 1, 1), (1, 1, 1), 8))
+            add(lamp('rear', Lr(s), 'glass', (0.75, 0.03, 0.03), 0.62, 0.0005, sk=rs))
+            for v0, v1 in ((0.62, 0.86), (0.16, 0.36)): add(lamp('rear', sub(Lr(s), 0.05, 0.95 if v0 > 0.5 else 0.6, v0, v1), 'lampB', (1, 1, 1), 1, -0.016, (6, 1), rs))
+            add(lamp('rear', sub(Lr(s), 0.66, 0.95, 0.14, 0.4), 'trim', AMBER, 1, -0.02, (2, 1), rs)); add(lamp('rear', sub(Lr(s), 0.05, 0.3, 0.14, 0.4), 'trim', (0.9, 0.9, 0.88), 1, -0.03, (2, 1), rs))
+        else:
+            add(lamp('front', Lf(s), 'lampF', (1, 1, 1), sk=fs)); add(lamp('rear', Lr(s), 'lampB', (1, 1, 1), sk=rs))
+    for x0, x1, y0, y1 in f.get('grilles', []):
+        if not fine:
+            if lod == 1: add(surf.patch('front', [(-x0, y0), (x0, y0), (x1, y1), (-x1, y1)], 'trim', (0.03, 0.03, 0.033), 2, 1, off))
+            continue
+        n = max(2, int(round((y1 - y0) / 0.028)))
+        for k in range(n): t = (k + 0.5) / n; xx = x0 + (x1 - x0) * t; add(surf.line('front', [(-xx + 0.015, y0 + (y1 - y0) * t), (xx - 0.015, y0 + (y1 - y0) * t)], 0.011, 'glass' if f.get('gloss') else 'trim', (0.02, 0.02, 0.022) if f.get('gloss') else (0.1, 0.1, 0.105), -0.014, 0.06))
+        if f.get('bright'): add(surf.line('front', [(-x0, y0), (x0, y0), (x1, y1), (-x1, y1), (-x0, y0)], 0.012, 'chrome', SILVER, 0.002, 0.05))
+    for fx, fy in f.get('fog', []):
+        for s in (1, -1):
+            if fine: add(surf.patch('front', [(s * fx, fy), (s * (fx + 0.13), fy + 0.004), (s * (fx + 0.13), fy + 0.024), (s * fx, fy + 0.02)], 'lampF', (1, 1, 1), 2, 1, 0.003, 0.2))
+    for v, o in (('front', f), ('rear', r)):
+        if 'dark' in o and lod < 2:
+            x0, y0, y1 = o['dark']; add(surf.patch(v, [(-x0, y0), (x0, y0), (x0 * 0.94, y1), (-x0 * 0.94, y1)], 'trim', (0.04, 0.04, 0.045), 10 if fine else 2, 2 if fine else 1, 0.004 if fine else off))
+        hit = surf.view(v, 0, o['plate'])
+        if hit is not None and lod < 2: add(flat(hit[0] + hit[1] * (-0.008 if fine else off), hit[1], 0.48, 0.105, 'plate', (1, 1, 1), True))
+    for s, v in ((1, 'left'), (-1, 'right')):
+        if fine:
+            for hz, hy in S.get('handles', []):
+                hit = surf.view(v, hz, hy)
+                if hit is not None: add(box((0.02, 0.026, 0.19), tuple(hit[0] + hit[1] * 0.012), 'chrome' if S.get('bright') else 'paint', SILVER if S.get('bright') else WHITE, (0, 0, 0), 0.009, 2)); add(surf.patch(v, [(hz - 0.11, hy - 0.03), (hz + 0.11, hy - 0.03), (hz + 0.11, hy + 0.03), (hz - 0.11, hy + 0.03)], 'trim', (0.025, 0.025, 0.028), 2, 1, 0.0015))
+            if S.get('bright'): add(surf.line(v, S['beltline'], 0.016, 'chrome', SILVER, 0.004, 0.1))
+            # the lip round each wheel arch: a rolled edge standing a little proud of the body
+            for z in S['axles']:
+                Ra = S['R'] + S['gap']; rows = []
+                for a in np.linspace(-0.25, math.pi + 0.25, 30):
+                    hit = surf.view(v, z + (Ra + 0.03) * math.cos(a), S['R'] + 0.01 + (Ra + 0.03) * math.sin(a))
+                    if hit is None or abs(hit[0][0]) < w * 0.6: continue
+                    x = hit[0][0]; lipw = S.get('lip', 0.03); rows.append([(x + s * dx, S['R'] + 0.01 + (Ra + dr) * math.sin(a), z + (Ra + dr) * math.cos(a)) for dr, dx in ((lipw + 0.012, -0.004), (lipw, 0.009), (0.008, 0.011), (-0.002, 0.004), (-0.004, -0.03))])
+                if len(rows) > 3:
+                    p = grid(rows, 'trim' if S.get('clad') else 'paint', (0.05, 0.05, 0.055) if S.get('clad') else WHITE, angle=50)
+                    if np.mean(p['N'][:, 0]) * s < 0: p['N'] = -p['N']; p['T'] = p['T'][:, ::-1]
+                    add(p)
+        if lod < 2 and 'mirror' in S:
+            mz, my = S['mirror']; hit = surf.view(v, mz, my)
+            if hit is not None:
+                c = hit[0] + np.array((s * 0.15, 0.045, -0.03)); big = S.get('bigmirror')
+                def shell(bm, c=c, s=s, big=big):
+                    bmesh.ops.create_cube(bm, size=1, matrix=Matrix.Diagonal((0.2, 0.125 if not big else 0.27, 0.085, 1)))
+                    for vv in bm.verts:
+                        if vv.co.z > 0: vv.co.x *= 0.7; vv.co.y *= 0.62
+                    bmesh.ops.bevel(bm, geom=bm.edges[:], offset=0.022, segments=3 if fine else 1, profile=0.6, affect='EDGES'); bmesh.ops.transform(bm, matrix=TRS(tuple(c), (0, s * 0.18, 0)), verts=bm.verts[:])
+                add(part(bm_mesh(shell), 'paint', WHITE, 50)); add(box((0.09, 0.025, 0.05), tuple((hit[0] + c) / 2 + np.array((0, -0.03, 0))), 'trim', BLACK, (0, 0, s * 0.25), 0.008 if fine else 0, 1))
+                if fine: add(box((0.165, 0.095 if not big else 0.23, 0.004), tuple(c + np.array((0, 0, -0.044))), 'chrome', (0.55, 0.6, 0.65), (0, s * 0.18, 0)))
+    if fine:
+        for a, b2 in S.get('wipers', []):
+            ha, hb = surf.view('top', *a), surf.view('top', *b2)
+            if ha is not None and hb is not None: add(rod(tuple(ha[0] + ha[1] * 0.014), tuple(hb[0] + hb[1] * 0.014), 0.006, 'trim', BLACK, 5)); add(box((0.03, 0.025, 0.03), tuple(ha[0] + ha[1] * 0.01), 'trim', BLACK))
+        for ex in S.get('exhaust', []): add(cyl(0.034, 0.14, (ex, S['botf'](-h + 0.2) + 0.03, -h + 0.1), 'chrome', SILVER, 'z', 12)); add(cyl(0.028, 0.142, (ex, S['botf'](-h + 0.2) + 0.03, -h + 0.098), 'trim', BLACK, 'z', 10))
+        if 'fin' in S:
+            hit = surf.view('top', 0, S['fin'])
+            if hit is not None: add(box((0.035, 0.05, 0.15), tuple(hit[0] + np.array((0, 0.016, 0))), 'trim', BLACK, (0.3, 0, 0), 0.014, 2))
+    for p in S.get('extra', lambda S, lod, surf: [])(S, lod, surf): add(p)
+
 # ------------------------------------------------------------------ a whole vehicle
 def build(S, lod):
-    me = body(S, (2, 1, 1)[lod], (None, None, S.get('far', 0.3))[lod]); surf = S.setdefault('surface', Surface(me, S['L'] / 2)) if lod == 0 else S['surface']
-    P, N, T, tm = arrays(me, 42 if lod < 2 else 60); bpy.data.meshes.remove(me); out = []
-    for m, mat, col in ((0, 'paint', WHITE), (1, 'glass' if lod < 2 else 'trim', GLASS), (2, 'trim', BLACK), (3, 'trim', (0.02, 0.02, 0.022))):
-        if (tm == m).any(): out.append(dict(P=P, N=N, T=T[tm == m], mat=mat, col=col))
+    v2 = S.get('v2'); out = []
+    if v2:
+        level = (2, 1, 1)[lod]; cage = cage2(S, level); surf = S['surface'] = Surface(cage, S['L'] / 2); cut = Cutter(surf)
+        if lod == 0: details2(S, lod, surf, cut, None)
+        me = cut.apply(cage, S, level); bpy.data.meshes.remove(cage)
+        if lod == 2: far = decimated(me, S.get('far', 0.3)); bpy.data.meshes.remove(me); me = far
+        P, N, T, tm = arrays(me, 40 if lod < 2 else 60); bpy.data.meshes.remove(me)
+        for m, mat, col, al in ((0, 'paint', WHITE, 1), (1, 'glass' if lod < 2 else 'trim', (0.5, 0.56, 0.6) if lod < 2 else GLASS, 0.5 if lod < 2 else 1), (2, 'trim', BLACK, 1), (3, 'trim', (0.02, 0.02, 0.022), 1), (5, 'glass' if lod < 2 else 'trim', (0.02, 0.02, 0.025), 1),
+                                 (6, 'chrome', (0.32, 0.33, 0.35), 1), (7, 'trim', (0.012, 0.012, 0.013), 1), (8, 'trim', (0.22, 0.02, 0.02), 1)):
+            if (tm == m).any(): out.append(dict(P=P, N=N, T=T[tm == m], mat=mat, col=col, a=al))
+    else:
+        me = body(S, (2, 1, 1)[lod], (None, None, S.get('far', 0.3))[lod]); surf = S.setdefault('surface', Surface(me, S['L'] / 2)) if lod == 0 else S['surface']
+        P, N, T, tm = arrays(me, 42 if lod < 2 else 60); bpy.data.meshes.remove(me)
+        for m, mat, col in ((0, 'paint', WHITE), (1, 'glass' if lod < 2 else 'trim', (0.5, 0.56, 0.6) if lod < 2 else GLASS), (2, 'trim', BLACK), (3, 'trim', (0.02, 0.02, 0.022))):
+            if (tm == m).any(): out.append(dict(P=P, N=N, T=T[tm == m], mat=mat, col=col, a=0.5 if mat == 'glass' else 1))
     add = lambda p: out.append(p) if p is not None else None; off = (0.004, 0.012, 0.035)[lod]; w = S['w']; belt = S['belt']; zc0, zc1 = S['cabin']; yf = S['floor']
     if lod == 0:
         add(seals(P, N, T, tm))
@@ -267,61 +490,60 @@ def build(S, lod):
                 for q in steering(S): add(moved(q, TRS((sx, wy, wz), (0.42, 0, 0))))
             add(box((0.3, 0.1, 0.16), (sx, belt + 0.0, dz + 0.02), 'trim', (0.05, 0.05, 0.055), (0.2, 0, 0), 0.02))                                      # the hood over the dials
             if not S.get('open'): add(box((0.2, 0.06, 0.02), (0, S['H'] - 0.2, zc0 - S.get('rake', 0.65) + 0.08), 'trim', BLACK))                       # the mirror at the top of the screen
-    # ---- lamps, grille, plates
-    f = S['front']; r = S['rear']; n4 = (6, 4) if lod == 0 else (3, 2) if lod == 1 else (1, 1)
-    for s in (1, -1):
-        x0, x1, y0, y1 = f['lamp']; add(surf.patch('front', [(s * x0, y0), (s * x1, y0 + f.get('rise', 0.02)), (s * x1, y1 + f.get('rise', 0.02)), (s * x0, y1)], 'lampF', (1, 1, 1), *n4, off, f.get('skew', 0.3)))
-        x0, x1, y0, y1 = r['lamp']; add(surf.patch('rear', [(s * x0, y0), (s * x1, y0), (s * x1, y1), (s * x0, y1)], 'lampB', (1, 1, 1), *n4, off, r.get('skew', 0.3)))
-        if lod == 0:
-            x0, x1, y0, y1 = f['lamp']; rise = f.get('rise', 0.02)
-            add(surf.line('front', [(s * x0, y0), (s * x1, y0 + rise), (s * x1, y1 + rise), (s * x0, y1), (s * x0, y0)], 0.012, 'trim', BLACK, off + 0.002, 0.04, f.get('skew', 0.3)))
-            add(surf.patch('front', [(s * (x1 - 0.1), y0 + rise), (s * x1, y0 + rise), (s * x1, y0 + rise + (y1 - y0) * 0.32), (s * (x1 - 0.1), y0 + rise + (y1 - y0) * 0.32)], 'trim', AMBER, 3, 2, off + 0.003, f.get('skew', 0.3)))
-            for k in range(f.get('eyes', 2)):                                                                              # the projectors behind the lens
-                h = surf.view('front', s * (x0 + (x1 - x0) * (0.25 + 0.4 * k)), (y0 + y1) / 2 + rise * 0.5, f.get('skew', 0.3))
-                if h is not None:
-                    q = Vector((0, 0, 1)).rotation_difference(Vector(h[1])); e = q.to_euler('XYZ'); rr = min(0.045, (y1 - y0) * 0.36)
-                    add(torus(rr, 0.006, tuple(h[0] + h[1] * (off + 0.004)), 'chrome', SILVER, tuple(e), 14, 5)); add(ball(rr * 0.8, tuple(h[0] + h[1] * (off - 0.004)), 'lampF', (1, 1, 1), (1, 1, 0.45), 10, tuple(e)))
-            x0, x1, y0, y1 = r['lamp']
-            add(surf.line('rear', [(s * x0, y0), (s * x1, y0), (s * x1, y1), (s * x0, y1), (s * x0, y0)], 0.01, 'trim', BLACK, off + 0.002, 0.04, r.get('skew', 0.3)))
-            add(surf.patch('rear', [(s * x0, y0), (s * (x0 + (x1 - x0) * 0.3), y0), (s * (x0 + (x1 - x0) * 0.3), y0 + (y1 - y0) * 0.4), (s * x0, y0 + (y1 - y0) * 0.4)], 'trim', (0.9, 0.9, 0.88), 2, 2, off + 0.003, r.get('skew', 0.3)))
-            add(surf.patch('rear', [(s * (x1 - (x1 - x0) * 0.25), y0), (s * x1, y0), (s * x1, y0 + (y1 - y0) * 0.4), (s * (x1 - (x1 - x0) * 0.25), y0 + (y1 - y0) * 0.4)], 'trim', AMBER, 2, 2, off + 0.003, r.get('skew', 0.3)))
-            for fx, fy in f.get('fog', []): add(surf.patch('front', [(s * fx, fy), (s * (fx + 0.12), fy), (s * (fx + 0.12), fy + 0.035), (s * fx, fy + 0.035)], 'lampF', (1, 1, 1), 2, 1, off + 0.003))
-    if lod < 2:
-        for x0, x1, y0, y1, slats in f.get('grilles', []):
-            add(surf.patch('front', [(-x0, y0), (x0, y0), (x1, y1), (-x1, y1)], 'trim', (0.03, 0.03, 0.033), 8 if lod == 0 else 2, 3 if lod == 0 else 1, off))
+    if v2: details2(S, lod, surf, None, out)
+    if not v2:
+        # ---- lamps, grille, plates
+        f = S['front']; r = S['rear']; n4 = (6, 4) if lod == 0 else (3, 2) if lod == 1 else (1, 1)
+        for s in (1, -1):
+            x0, x1, y0, y1 = f['lamp']; add(surf.patch('front', [(s * x0, y0), (s * x1, y0 + f.get('rise', 0.02)), (s * x1, y1 + f.get('rise', 0.02)), (s * x0, y1)], 'lampF', (1, 1, 1), *n4, off, f.get('skew', 0.3)))
+            x0, x1, y0, y1 = r['lamp']; add(surf.patch('rear', [(s * x0, y0), (s * x1, y0), (s * x1, y1), (s * x0, y1)], 'lampB', (1, 1, 1), *n4, off, r.get('skew', 0.3)))
             if lod == 0:
-                for k in range(slats): t = (k + 0.5) / slats; xx = x0 + (x1 - x0) * t; add(surf.line('front', [(-xx + 0.02, y0 + (y1 - y0) * t), (xx - 0.02, y0 + (y1 - y0) * t)], 0.012, 'chrome' if f.get('bright') else 'trim', SILVER if f.get('bright') else (0.12, 0.12, 0.125), off + 0.004))
-                if f.get('bright'): add(surf.line('front', [(-x0, y0), (x0, y0), (x1, y1), (-x1, y1), (-x0, y0)], 0.014, 'chrome', SILVER, off + 0.005))
-        for v, o in (('front', f), ('rear', r)):
-            if 'dark' in o:
-                x0, y0, y1 = o['dark']; add(surf.patch(v, [(-x0, y0), (x0, y0), (x0, y1), (-x0, y1)], 'trim', (0.045, 0.045, 0.05), 8 if lod == 0 else 2, 2 if lod == 0 else 1, off))
-            py = o['plate']; h = surf.view(v, 0, py)
-            if h is not None:
-                zz = h[0][2] + (0.012 if v == 'front' else -0.012); add(box((0.5, 0.115, 0.012), (0, py, zz), 'trim', (0.93, 0.93, 0.9)))
+                x0, x1, y0, y1 = f['lamp']; rise = f.get('rise', 0.02)
+                add(surf.line('front', [(s * x0, y0), (s * x1, y0 + rise), (s * x1, y1 + rise), (s * x0, y1), (s * x0, y0)], 0.012, 'trim', BLACK, off + 0.002, 0.04, f.get('skew', 0.3)))
+                add(surf.patch('front', [(s * (x1 - 0.1), y0 + rise), (s * x1, y0 + rise), (s * x1, y0 + rise + (y1 - y0) * 0.32), (s * (x1 - 0.1), y0 + rise + (y1 - y0) * 0.32)], 'trim', AMBER, 3, 2, off + 0.003, f.get('skew', 0.3)))
+                for k in range(f.get('eyes', 2)):                                                                              # the projectors behind the lens
+                    h = surf.view('front', s * (x0 + (x1 - x0) * (0.25 + 0.4 * k)), (y0 + y1) / 2 + rise * 0.5, f.get('skew', 0.3))
+                    if h is not None:
+                        q = Vector((0, 0, 1)).rotation_difference(Vector(h[1])); e = q.to_euler('XYZ'); rr = min(0.045, (y1 - y0) * 0.36)
+                        add(torus(rr, 0.006, tuple(h[0] + h[1] * (off + 0.004)), 'chrome', SILVER, tuple(e), 14, 5)); add(ball(rr * 0.8, tuple(h[0] + h[1] * (off - 0.004)), 'lampF', (1, 1, 1), (1, 1, 0.45), 10, tuple(e)))
+                x0, x1, y0, y1 = r['lamp']
+                add(surf.line('rear', [(s * x0, y0), (s * x1, y0), (s * x1, y1), (s * x0, y1), (s * x0, y0)], 0.01, 'trim', BLACK, off + 0.002, 0.04, r.get('skew', 0.3)))
+                add(surf.patch('rear', [(s * x0, y0), (s * (x0 + (x1 - x0) * 0.3), y0), (s * (x0 + (x1 - x0) * 0.3), y0 + (y1 - y0) * 0.4), (s * x0, y0 + (y1 - y0) * 0.4)], 'trim', (0.9, 0.9, 0.88), 2, 2, off + 0.003, r.get('skew', 0.3)))
+                add(surf.patch('rear', [(s * (x1 - (x1 - x0) * 0.25), y0), (s * x1, y0), (s * x1, y0 + (y1 - y0) * 0.4), (s * (x1 - (x1 - x0) * 0.25), y0 + (y1 - y0) * 0.4)], 'trim', AMBER, 2, 2, off + 0.003, r.get('skew', 0.3)))
+                for fx, fy in f.get('fog', []): add(surf.patch('front', [(s * fx, fy), (s * (fx + 0.12), fy), (s * (fx + 0.12), fy + 0.035), (s * fx, fy + 0.035)], 'lampF', (1, 1, 1), 2, 1, off + 0.003))
+        if lod < 2:
+            for x0, x1, y0, y1, slats in f.get('grilles', []):
+                add(surf.patch('front', [(-x0, y0), (x0, y0), (x1, y1), (-x1, y1)], 'trim', (0.03, 0.03, 0.033), 8 if lod == 0 else 2, 3 if lod == 0 else 1, off))
                 if lod == 0:
-                    add(box((0.52, 0.135, 0.008), (0, py, zz - (0.004 if v == 'front' else -0.004)), 'trim', BLACK))
-                    for i, cx in enumerate((-0.19, -0.13, -0.07, 0.01, 0.07, 0.13, 0.19)): add(box((0.038, 0.06 if i % 3 else 0.045, 0.004), (cx, py - (0 if i % 3 else 0.007), zz + (0.007 if v == 'front' else -0.007)), 'trim', (0.08, 0.08, 0.09)))
-    # ---- along the sides
-    for s, v in ((1, 'left'), (-1, 'right')):
+                    for k in range(slats): t = (k + 0.5) / slats; xx = x0 + (x1 - x0) * t; add(surf.line('front', [(-xx + 0.02, y0 + (y1 - y0) * t), (xx - 0.02, y0 + (y1 - y0) * t)], 0.012, 'chrome' if f.get('bright') else 'trim', SILVER if f.get('bright') else (0.12, 0.12, 0.125), off + 0.004))
+                    if f.get('bright'): add(surf.line('front', [(-x0, y0), (x0, y0), (x1, y1), (-x1, y1), (-x0, y0)], 0.014, 'chrome', SILVER, off + 0.005))
+            for v, o in (('front', f), ('rear', r)):
+                if 'dark' in o:
+                    x0, y0, y1 = o['dark']; add(surf.patch(v, [(-x0, y0), (x0, y0), (x0, y1), (-x0, y1)], 'trim', (0.045, 0.045, 0.05), 8 if lod == 0 else 2, 2 if lod == 0 else 1, off))
+                py = o['plate']; h = surf.view(v, 0, py)
+                if h is not None:
+                    zz = h[0][2] + (0.012 if v == 'front' else -0.012); add(box((0.5, 0.125, 0.012), (0, py, zz), 'trim', BLACK)); add(flat((0, py, zz + (0.008 if v == 'front' else -0.008)), (0, 0, 1 if v == 'front' else -1), 0.48, 0.105, 'plate', (1, 1, 1), True))
+        # ---- along the sides
+        for s, v in ((1, 'left'), (-1, 'right')):
+            if lod == 0:
+                for line in S.get('shut', []): add(surf.line(v, line, 0.007, 'trim', (0.02, 0.02, 0.022), 0.002, 0.04))
+                for hz, hy in S.get('handles', []):
+                    h = surf.view(v, hz, hy)
+                    if h is not None: add(box((0.022, 0.028, 0.17), tuple(h[0] + h[1] * 0.008), 'chrome' if S.get('bright') else 'paint', SILVER if S.get('bright') else WHITE, (0, 0, 0), 0.008, 1)); add(box((0.006, 0.05, 0.2), tuple(h[0] + h[1] * 0.002), 'trim', (0.03, 0.03, 0.033)))
+                for line in S.get('strips', []): add(surf.line(v, line, 0.05, 'trim', (0.05, 0.05, 0.055), 0.004, 0.08))
+            if lod < 2 and 'mirror' in S:
+                mz, my = S['mirror']; h = surf.view(v, mz, my)
+                if h is not None:
+                    c = h[0] + np.array((s * 0.13, 0.05, -0.02)); add(ball(0.1, tuple(c), 'paint', WHITE, (1.0, 0.66, 0.5) if not S.get('bigmirror') else (0.7, 1.5, 0.5), 10 if lod == 0 else 6)); add(rod(tuple(h[0]), tuple(c), 0.016, 'trim', BLACK, 6))
+                    if lod == 0: add(box((0.15 if not S.get('bigmirror') else 0.11, 0.09 if not S.get('bigmirror') else 0.24, 0.004), tuple(c + np.array((0, 0, -0.047))), 'chrome', (0.5, 0.55, 0.6)))
         if lod == 0:
-            for line in S.get('shut', []): add(surf.line(v, line, 0.007, 'trim', (0.02, 0.02, 0.022), 0.002, 0.04))
-            for hz, hy in S.get('handles', []):
-                h = surf.view(v, hz, hy)
-                if h is not None: add(box((0.022, 0.028, 0.17), tuple(h[0] + h[1] * 0.008), 'chrome' if S.get('bright') else 'paint', SILVER if S.get('bright') else WHITE, (0, 0, 0), 0.008, 1)); add(box((0.006, 0.05, 0.2), tuple(h[0] + h[1] * 0.002), 'trim', (0.03, 0.03, 0.033)))
-            for line in S.get('strips', []): add(surf.line(v, line, 0.05, 'trim', (0.05, 0.05, 0.055), 0.004, 0.08))
-        if lod < 2 and 'mirror' in S:
-            mz, my = S['mirror']; h = surf.view(v, mz, my)
-            if h is not None:
-                c = h[0] + np.array((s * 0.13, 0.05, -0.02)); add(ball(0.1, tuple(c), 'paint', WHITE, (1.0, 0.66, 0.5) if not S.get('bigmirror') else (0.7, 1.5, 0.5), 10 if lod == 0 else 6)); add(rod(tuple(h[0]), tuple(c), 0.016, 'trim', BLACK, 6))
-                if lod == 0: add(box((0.15 if not S.get('bigmirror') else 0.11, 0.09 if not S.get('bigmirror') else 0.24, 0.004), tuple(c + np.array((0, 0, -0.047))), 'chrome', (0.5, 0.55, 0.6)))
-    if lod == 0:
-        for line in S.get('toplines', []): add(surf.line('top', line, 0.007, 'trim', (0.02, 0.02, 0.022), 0.002, 0.05))
-        for a, b2 in S.get('wipers', []):
-            ha, hb = surf.view('front', *a, 0), surf.view('front', *b2, 0)
-            if ha is not None and hb is not None: add(rod(tuple(ha[0] + ha[1] * 0.012), tuple(hb[0] + hb[1] * 0.012), 0.007, 'trim', BLACK, 5)); add(box((0.03, 0.03, 0.03), tuple(ha[0] + ha[1] * 0.01), 'trim', BLACK))
-        for ex in S.get('exhaust', []): add(cyl(0.032, 0.14, (ex, S['clear'] + 0.05, -S['L'] / 2 + 0.06), 'chrome', SILVER, 'z', 10)); add(cyl(0.026, 0.142, (ex, S['clear'] + 0.05, -S['L'] / 2 + 0.058), 'trim', BLACK, 'z', 8))
-        if 'fin' in S: h = surf.view('top', 0, S['fin']); add(box((0.035, 0.05, 0.14), tuple(h[0] + np.array((0, 0.018, 0))), 'trim', BLACK, (0.25, 0, 0), 0.012, 1))
-    for p in S.get('extra', lambda S, lod, surf: [])(S, lod, surf): add(p)
+            for line in S.get('toplines', []): add(surf.line('top', line, 0.007, 'trim', (0.02, 0.02, 0.022), 0.002, 0.05))
+            for a, b2 in S.get('wipers', []):
+                ha, hb = surf.view('front', *a, 0), surf.view('front', *b2, 0)
+                if ha is not None and hb is not None: add(rod(tuple(ha[0] + ha[1] * 0.012), tuple(hb[0] + hb[1] * 0.012), 0.007, 'trim', BLACK, 5)); add(box((0.03, 0.03, 0.03), tuple(ha[0] + ha[1] * 0.01), 'trim', BLACK))
+            for ex in S.get('exhaust', []): add(cyl(0.032, 0.14, (ex, S['clear'] + 0.05, -S['L'] / 2 + 0.06), 'chrome', SILVER, 'z', 10)); add(cyl(0.026, 0.142, (ex, S['clear'] + 0.05, -S['L'] / 2 + 0.058), 'trim', BLACK, 'z', 8))
+            if 'fin' in S: h = surf.view('top', 0, S['fin']); add(box((0.035, 0.05, 0.14), tuple(h[0] + np.array((0, 0.018, 0))), 'trim', BLACK, (0.25, 0, 0), 0.012, 1))
+        for p in S.get('extra', lambda S, lod, surf: [])(S, lod, surf): add(p)
     wheels = [] if lod == 2 else wheel(S['R'], S['tw'], lod, S.get('steel', False))
     if lod == 2:                                                            # far away the wheels are part of the body
         base = wheel(S['R'], S['tw'], 2, S.get('steel', False))
@@ -345,7 +567,7 @@ def driver(S):
     return out
 
 # ------------------------------------------------------------------ writing
-def write_glb(path, groups, extras):
+def write_glb(path, groups, extras, image=None):
     """groups: name -> parts. One mesh a group and material, corners welded, normals and colours as bytes."""
     buf = bytearray(); views = []; accs = []; meshes = []; nodes = []; mats = {}
     def view(data, target):
@@ -356,26 +578,40 @@ def write_glb(path, groups, extras):
         by = {}
         for p in parts: by.setdefault(p['mat'], []).append(p)
         for mat, ps in by.items():
-            Ps = []; Ns = []; Cs = []; Ts = []; base = 0
+            Ps = []; Ns = []; Cs = []; Ts = []; Us = []; base = 0
             for p in ps:
-                used = np.unique(p['T']); re = np.full(len(p['P']), -1); re[used] = np.arange(len(used)); Ps.append(p['P'][used]); Ns.append(p['N'][used]); Cs.append(np.tile(np.array(p['col'], np.float32), (len(used), 1))); Ts.append(re[p['T']] + base); base += len(used)
-            P = np.concatenate(Ps).astype(np.float32); N = np.concatenate(Ns); C = np.concatenate(Cs); T = np.concatenate(Ts)
+                used = np.unique(p['T']); re = np.full(len(p['P']), -1); re[used] = np.arange(len(used)); Ps.append(p['P'][used]); Ns.append(p['N'][used]); Cs.append(np.tile(np.array((*p['col'], p.get('a', 1)), np.float32), (len(used), 1))); Us.append(p['UV'][used] if 'UV' in p else np.zeros((len(used), 2), np.float32)); Ts.append(re[p['T']] + base); base += len(used)
+            P = np.concatenate(Ps).astype(np.float32); N = np.concatenate(Ns); C = np.concatenate(Cs); T = np.concatenate(Ts); U = np.concatenate(Us); A = C[:, 3:]; C = C[:, :3]
             if not len(T): continue
             Nb = np.round(np.clip(N, -1, 1) * 127).astype(np.int8); Cb = np.maximum(np.round(np.clip(C, 0, 1) ** 2.2 * 255), (C.max(axis=1, keepdims=True) > 0) * 1).astype(np.uint8)   # colours are given as seen and stored linear, as glTF wants them
-            key = np.concatenate([np.round(P * 5000).astype(np.int64), Nb.astype(np.int64) // 6, Cb.astype(np.int64)], axis=1); _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
-            P, Nb, Cb, T = P[first], Nb[first], Cb[first], inv.reshape(-1)[T]; T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]; total += len(T)
-            n4 = np.zeros((len(P), 4), np.int8); n4[:, :3] = Nb; c4 = np.full((len(P), 4), 255, np.uint8); c4[:, :3] = Cb; big = len(P) > 65535; idx = T.astype(np.uint32 if big else np.uint16)
+            Ab = np.round(np.clip(A, 0, 1) * 255).astype(np.uint8); key = np.concatenate([np.round(P * 5000).astype(np.int64), Nb.astype(np.int64) // 6, Cb.astype(np.int64), Ab.astype(np.int64), np.round(U * 512).astype(np.int64)], axis=1); _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+            P, Nb, Cb, Ab, U, T = P[first], Nb[first], Cb[first], Ab[first], U[first], inv.reshape(-1)[T]; T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])]; total += len(T)
+            n4 = np.zeros((len(P), 4), np.int8); n4[:, :3] = Nb; c4 = np.full((len(P), 4), 255, np.uint8); c4[:, :3] = Cb; c4[:, 3:] = Ab; big = len(P) > 65535; idx = T.astype(np.uint32 if big else np.uint16)
             a = len(accs); accs.append(dict(bufferView=view(P.tobytes(), 34962), componentType=5126, count=len(P), type='VEC3', min=P.min(axis=0).tolist(), max=P.max(axis=0).tolist()))
             views[-1]['byteStride'] = 12; accs.append(dict(bufferView=view(n4.tobytes(), 34962), componentType=5120, normalized=True, count=len(P), type='VEC3')); views[-1]['byteStride'] = 4
             accs.append(dict(bufferView=view(c4.tobytes(), 34962), componentType=5121, normalized=True, count=len(P), type='VEC4')); views[-1]['byteStride'] = 4
             accs.append(dict(bufferView=view(idx.tobytes(), 34963), componentType=5125 if big else 5123, count=idx.size, type='SCALAR'))
-            mats.setdefault(mat, len(mats)); meshes.append(dict(name=f'{name}_{mat}', primitives=[dict(attributes=dict(POSITION=a, NORMAL=a + 1, COLOR_0=a + 2), indices=a + 3, material=mats[mat])])); nodes.append(dict(name=f'{name}_{mat}', mesh=len(meshes) - 1))
+            att = dict(POSITION=a, NORMAL=a + 1, COLOR_0=a + 2)
+            if mat == 'plate': accs.append(dict(bufferView=view(U.astype(np.float32).tobytes(), 34962), componentType=5126, count=len(P), type='VEC2')); att['TEXCOORD_0'] = len(accs) - 1
+            mats.setdefault(mat, len(mats)); meshes.append(dict(name=f'{name}_{mat}', primitives=[dict(attributes=att, indices=a + 3, material=mats[mat])])); nodes.append(dict(name=f'{name}_{mat}', mesh=len(meshes) - 1))
+    more = {}
+    if image is not None and 'plate' in mats:
+        while len(buf) % 4: buf.append(0)
+        views.append(dict(buffer=0, byteOffset=len(buf), byteLength=len(image))); buf.extend(image); more = dict(images=[dict(bufferView=len(views) - 1, mimeType='image/png')], samplers=[dict(magFilter=9729, minFilter=9987)], textures=[dict(source=0, sampler=0)])
     while len(buf) % 4: buf.append(0)
-    gltf = dict(asset=dict(version='2.0', generator='living-world make-vehicles.py'), extensionsUsed=['KHR_mesh_quantization'], extensionsRequired=['KHR_mesh_quantization'], scene=0, scenes=[dict(nodes=list(range(len(nodes))), extras=extras)], nodes=nodes, meshes=meshes,
-                materials=[dict(name=m) for m in mats], accessors=accs, bufferViews=views, buffers=[dict(byteLength=len(buf))])
+    gltf = dict(**more, asset=dict(version='2.0', generator='living-world make-vehicles.py'), extensionsUsed=['KHR_mesh_quantization'], extensionsRequired=['KHR_mesh_quantization'], scene=0, scenes=[dict(nodes=list(range(len(nodes))), extras=extras)], nodes=nodes, meshes=meshes,
+                materials=[dict(name=m, pbrMetallicRoughness=dict(baseColorTexture=dict(index=0))) if m == 'plate' and more else dict(name=m) for m in mats], accessors=accs, bufferViews=views, buffers=[dict(byteLength=len(buf))])
     js = json.dumps(gltf, separators=(',', ':')).encode(); js += b' ' * (-len(js) % 4)
     with open(path, 'wb') as fh: fh.write(struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(buf))); fh.write(struct.pack('<II', len(js), 0x4E4F534A)); fh.write(js); fh.write(struct.pack('<II', len(buf), 0x004E4942)); fh.write(buf)
     return total
+
+def plate_image(text):
+    """A number plate with plain letters: no country, no emblem."""
+    from PIL import Image, ImageDraw, ImageFont
+    import io
+    im = Image.new('RGB', (256, 56), (236, 236, 230)); d = ImageDraw.Draw(im); d.rounded_rectangle((2, 2, 253, 53), 6, outline=(20, 20, 22), width=3)
+    font = next((ImageFont.truetype(p, 38) for p in ('/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf') if os.path.exists(p)), None) or ImageFont.load_default()
+    box_ = d.textbbox((0, 0), text, font=font); d.text(((256 - box_[2] + box_[0]) / 2 - box_[0], (56 - box_[3] + box_[1]) / 2 - box_[1]), text, fill=(18, 18, 22), font=font); out = io.BytesIO(); im.save(out, 'PNG', optimize=True); return out.getvalue()
 
 def make(name, S):
     groups = {}; count = []
@@ -386,7 +622,7 @@ def make(name, S):
     for k, fn in S.get('options', {}).items(): groups[k] = fn(S)
     if 'swheel' in S: groups['steer'] = steering(S)
     extras = dict(steer=[S['seat'][0], S['swheel'][1], S['swheel'][0], 0.42] if 'swheel' in S else None, axles=S['axles'], track=round(S['track'] - S['tw'] / 2, 3), R=S['R'], long=S['L'] / 2, half=S['w'], seat=S['seat'], triangles=count)
-    os.makedirs(OUT, exist_ok=True); path = os.path.join(OUT, name + '.glb'); write_glb(path, groups, extras); print(name, 'triangles', count, 'bytes', os.path.getsize(path)); S.pop('surface', None)
+    os.makedirs(OUT, exist_ok=True); path = os.path.join(OUT, name + '.glb'); write_glb(path, groups, extras, plate_image(S.get('plate', 'LW 2041'))); print(name, 'triangles', count, 'bytes', os.path.getsize(path)); S.pop('surface', None)
 
 # ------------------------------------------------------------------ the designs
 def st(z, w, yb, belt, top, cab=0, **o): return (z, w, yb, belt, top, cab, o)
@@ -412,6 +648,39 @@ def car(L, W, H, wb, R, tw, clear, nose, cowl, header, rear, tail, deck=None, ho
     S['front'] = dict(lamp=(w * 0.5, w * 0.96, nose - 0.15, nose - 0.04), grilles=[(w * 0.42, w * 0.46, nose - 0.21, nose - 0.05, 4), (w * 0.7, w * 0.76, clear + 0.07, clear + 0.17, 2)], plate=nose - 0.33, fog=[(w * 0.74, clear + 0.2)])
     S['rear'] = dict(lamp=(w * 0.46, w * 0.97, tail - 0.21, tail - 0.07), plate=tail - 0.36, dark=(w * 0.74, clear + 0.08, clear + 0.19))
     S.update(more); return S
+
+def car2(L, W, H, wb, R, tw, fo, ny, hc, cowl, header, rear, deck, ty, cl=0.17, peak=None, hatch=False, **more):
+    """A car of the second manner from its main measures. ny: height of the bonnet's leading edge; hc: of its rear edge, at the foot of the screen (cowl); header, rear: z of the
+    head of the windscreen and of the rear screen; deck: z of the rear screen's foot; ty: height of the tail's upper edge; cl: ground clearance."""
+    w = W / 2; h = L / 2; fa = h - fo; ra = fa - wb; S = dict(v2=True, L=L, W=W, H=H, w=w, R=R, tw=tw, axles=[round(fa, 3), round(ra, 3)], cowl=cowl, header=header, rearz=rear, deck=deck, gap=0.055, flare=0.022, clear=cl)
+    S.update(more); end = (0, 0.03, 0.085, 0.17, 0.3); ft = (-0.075, -0.036, -0.012, 0, 0.022); fb = (0.015, 0.02, 0.025, 0.03, 0.035); bb = (0.11, 0.075, 0.048, 0.028, 0.012); dk = more.get('deckh', ty + 0.07)
+    top = [(h - d, ny + t) for d, t in zip(end, ft)] + ([(fa, ny + (hc - ny) * 0.8)] if fa < h - 0.45 and fa > cowl + 0.3 else []) + [(cowl, hc), (header, H - 0.045), (peak if peak is not None else (header + rear) / 2 - 0.1, H), (rear, H - 0.055), (deck, dk)] + [(-h + d, ty + t * 0.9) for d, t in zip(end[::-1], ft[::-1])]
+    bcab = more.get('beltc', hc - 0.02); brear = more.get('beltr', bcab + 0.045)
+    belt = [(h - d, ny + t - b) for d, t, b in zip(end, ft, fb)] + ([(fa, ny + (hc - ny) * 0.8 - 0.035)] if fa < h - 0.45 and fa > cowl + 0.3 else []) + [(cowl, bcab), (rear, brear), (deck, min(brear + 0.01, dk - 0.02))] + [(-h + d, ty + t * 0.9 - b) for d, t, b in zip(end[::-1], ft[::-1], fb[::-1])]
+    bot = [(h - d, cl + b) for d, b in zip(end, bb)] + [(fa - R - 0.2, cl), (ra + R + 0.2, cl)] + [(-h + d, cl + b + 0.02) for d, b in zip(end[::-1], bb[::-1])]
+    S['topf'] = pchip(top); S['beltf'] = pchip(belt); S['botf'] = pchip(bot); tipf, tipr, rc, barrel = more.get('tipf', 0.76), more.get('tipr', 0.8), more.get('rc', 0.55), more.get('barrel', 0.04)
+    def wf(z):
+        base = w * (1 - barrel * ((z - 0.1) / h) ** 2); t = (abs(z) - (h - rc)) / rc
+        return base * ((tipf if z > 0 else tipr) + (1 - (tipf if z > 0 else tipr)) * math.sqrt(max(0.0, 1 - t * t))) if t > 0 else base
+    S['wf'] = wf; S['track'] = wf(fa) + S['flare'] * 0.8 - 0.012; S['belt'] = S['beltf'](0.0); S['rail'] = w * 0.935 - more.get('tumble', 0.42) * (H - S['belt']); S['floor'] = cl + 0.1
+    S['cabin'] = (cowl - 0.1, more.get('cabend', rear + 0.1)); S['rake'] = cowl - header; S['seat'] = [0.37 if w > 0.8 else 0.33, more.get('seaty', cl + 0.33), (cowl + header) / 2 - 0.82]; S['rows'] = [S['seat'][2] - 0.85] if more.get('back', True) else []
+    by = lambda z: S['beltf'](z) - 0.012; yl = cl + 0.115; Ra = R + S['gap']; d0 = min(cowl - 0.14, fa - Ra - 0.12) if cowl < fa else cowl - 0.14; d1 = S['pillars'][0] if S.get('pillars') else S['seat'][2] - 0.4; d2 = more.get('doorend', rear + 0.32); da = ra + Ra + 0.08
+    S['shut'] = [[(d0, yl), (d0, by(d0))], [(d1, yl), (d1, by(d1))], [(d0, yl), (min(d2, da) if more.get('doors', 4) == 4 else d1, yl)]]
+    if more.get('doors', 4) == 4: S['shut'] += [[(d2, by(d2)), (d2 - 0.015, by(d2) - 0.22), (max(d2 - 0.03, da) if d2 > da else da, yl + 0.36), (da, yl + 0.16), (da, yl)]] if d2 < da + 0.4 else [[(d2, by(d2)), (d2, yl)]]
+    fz, fy = ra + 0.1, S['beltf'](ra) - 0.2; S['shut'].append([(fz - 0.07, fy - 0.06), (fz + 0.07, fy - 0.06), (fz + 0.07, fy + 0.06), (fz - 0.07, fy + 0.06), (fz - 0.07, fy - 0.06)])       # the filler flap
+    S['handles'] = [(d1 + 0.17, by(d1) - 0.09)] + ([(d2 + 0.19, by(d2) - 0.09)] if more.get('doors', 4) == 4 else [])
+    hx = lambda z: wf(z) * 0.845; zn = h - 0.2
+    S['toplines'] = [[(-hx(cowl), cowl + 0.035), (-hx(fa), (cowl + zn) / 2), (-hx(zn) * 0.93, zn), (0, zn + 0.02), (hx(zn) * 0.93, zn), (hx(fa), (cowl + zn) / 2), (hx(cowl), cowl + 0.035)]] if cowl < h - 0.7 else []
+    S['beltline'] = [(z, S['beltf'](z) + 0.003) for z in np.linspace(cowl - 0.32, rear + 0.02, 9)]
+    S['mirror'] = (cowl - 0.3, S['beltf'](cowl - 0.3) + 0.02); S['wipers'] = [((0.3, cowl - 0.03), (-0.22, cowl - 0.34)), ((-0.36, cowl - 0.03), (-wf(cowl) * 0.6, cowl - 0.3))]; S['fin'] = rear + 0.22; S['exhaust'] = [-w * 0.55]
+    fy0 = ny - 0.105; nb = cl + 0.135
+    S['front'] = dict(lamp=[(w * 0.4, fy0), (w * 0.9, fy0 + 0.03), (w * 0.93, fy0 + 0.1), (w * 0.4, fy0 + 0.055)], grilles=[(w * 0.24, w * 0.34, ny - 0.215, fy0 + 0.04), (w * 0.6, w * 0.64, nb + 0.02, nb + 0.085)], plate=(ny - 0.215 + nb + 0.085) / 2, fog=[(w * 0.66, nb + 0.06)], bright=more.get('bright'))
+    ry = more.get('lampy', ty - 0.02)
+    S['rear'] = dict(lamp=[(w * 0.42, ry - 0.15), (w * 0.93, ry - 0.14), (w * 0.95, ry - 0.045), (w * 0.42, ry - 0.07)], plate=ry - 0.3, dark=(w * 0.72, cl + 0.215, cl + 0.3))
+    xt = w * 0.8
+    if not hatch: S['toplines'].append([(-xt, deck - 0.05), (-xt * 0.98, -h + 0.17)]); S['toplines'].append([(xt, deck - 0.05), (xt * 0.98, -h + 0.17)]); S['toplines'].append([(-xt + 0.05, deck - 0.035), (xt - 0.05, deck - 0.035)]); S['rear']['lines'] = [[(-xt * 0.96, ry - 0.03), (-xt * 0.9, ry - 0.42), (xt * 0.9, ry - 0.42), (xt * 0.96, ry - 0.03)]]
+    else: S['rear']['lines'] = [[(-w * 0.7, S['beltf'](deck) + 0.05), (-w * 0.74, ry - 0.2), (-w * 0.66, ry - 0.5), (w * 0.66, ry - 0.5), (w * 0.74, ry - 0.2), (w * 0.7, S['beltf'](deck) + 0.05)]]
+    return S
 
 def taxi_sign(S):
     y = S['H'] - 0.005; z = S['seat'][2] + 0.1
@@ -449,15 +718,11 @@ def bus_extra(S, lod, surf):
 
 def designs():
     D = {}
-    D['sedan'] = car(4.72, 1.83, 1.45, 2.78, 0.335, 0.225, 0.17, 0.75, 0.92, 0.12, -1.02, 0.93, deck=-1.72, pillars=[-0.33], bright=True, options=dict(sign=taxi_sign))
-    D['hatch'] = car(4.05, 1.76, 1.47, 2.56, 0.315, 0.205, 0.16, 0.78, 0.98, 0.3, -1.42, 0.98, pillars=[-0.18], hood=0.93, slope=0.2, fo=0.8)
-    D['suv'] = car(4.6, 1.87, 1.68, 2.7, 0.37, 0.235, 0.21, 0.84, 0.98, 0.3, -1.72, 1.12, pillars=[-0.2, -1.15], belt=1.08, hood=1.04, slope=0.16, seaty=0.6, gap=0.07, fo=0.86,
-                   strips=[[(-2.25, 0.3), (2.25, 0.3)]])
-    v = car(5.2, 1.98, 2.02, 3.2, 0.35, 0.225, 0.19, 0.9, 1.95, 1.45, -2.38, 1.3, belt=1.12, hood=1.06, slope=0.07, fo=0.95, seaty=0.72, back=False, doors=2, cabend=0.55, ro=0.9, ri=0.84, d6=0.14, d7=0.05, steel=True, bigmirror=True, cowlcr=0.6, rsseg='rs2')
-    v['stations'] = [s if not (s[5] and s[0] < 0.6 and s[6].get('seg') == 'cab') else (*s[:6], {**s[6], 'seg': 'pillar'}) for s in v['stations']]   # no windows along the load space
-    i = next(k for k, s in enumerate(v['stations']) if s[6].get('seg') == 'cab'); h0 = v['stations'][i]; v['stations'][i + 1:i + 1] = [st(0.62, h0[1], h0[2], h0[3] + 0.005, 2.02, 1, seg='pillar')]
-    v['shut'] += [[(0.5, 0.3), (0.5, 1.9)], [(-0.75, 0.3), (-0.75, 1.9)], [(0.5, 1.9), (-0.75, 1.9)]]; v['handles'] = [(v['handles'][0][0], 1.0), (0.38, 1.0)]; v['fin'] = 0; v.pop('fin'); v['mirror'] = (1.75, 1.2)
-    v['rear']['lamp'] = (0.78, 0.96, 0.66, 1.08); v['rear']['plate'] = 0.75; v['toplines'] = []; v['wipers'] = [((0.35, 1.2), (-0.2, 1.5)), ((-0.35, 1.2), (-0.8, 1.45))]; D['van'] = v
+    D['sedan'] = car2(4.72, 1.83, 1.45, 2.78, 0.335, 0.225, 0.92, 0.8, 0.985, 0.98, 0.22, -0.98, -1.66, 1.01, pillars=[-0.32], bright=True, plate='LW 2041', options=dict(sign=taxi_sign))
+    D['hatch'] = car2(4.08, 1.77, 1.48, 2.58, 0.32, 0.205, 0.82, 0.81, 1.0, 1.02, 0.32, -1.36, -1.74, 1.02, cl=0.16, pillars=[-0.2], hatch=True, deckh=1.06, plate='KT 705', tipr=0.84, doorend=-1.0)
+    D['suv'] = car2(4.62, 1.88, 1.68, 2.72, 0.375, 0.24, 0.88, 0.93, 1.13, 1.0, 0.3, -1.62, -2.0, 1.2, cl=0.21, pillars=[-0.22, -1.16], hatch=True, deckh=1.2, seaty=0.62, gap=0.07, flare=0.03, clad=True, lip=0.05, plate='RN 3186', tipr=0.86, tumble=0.36, doorend=-1.02)
+    D['van'] = car2(5.2, 1.98, 2.0, 3.2, 0.35, 0.225, 0.98, 0.98, 1.16, 1.98, 1.3, -2.26, -2.4, 1.2, cl=0.19, pillars=[0.42], solid=[(0.3, -2.2)], hatch=True, deckh=1.22, lampy=1.2, beltc=1.16, beltr=1.18, seaty=0.74, back=False, doors=2, cabend=0.5, steel=True, tumble=0.14, d8=0.12,
+                    plate='DL 5520', tipf=0.86, tipr=0.92, rc=0.4, barrel=0.01, gloss=False, peak=-0.5, cowlcr=0.7)
     p = car(5.3, 1.92, 1.8, 3.25, 0.39, 0.25, 0.24, 0.92, 1.25, 0.6, -0.72, 1.12, deck=-0.98, belt=1.14, hood=1.1, seaty=0.66, gap=0.08, fo=0.92, back=False, doors=2, cabend=-0.62, extra=bed, strips=[[(-2.6, 0.34), (2.6, 0.34)]])
     k = next(i for i, s in enumerate(p['stations']) if s[0] == -0.98); p['stations'][k] = st(-0.98, 0.96, 0.24, 1.15, 1.16, 0, crall=0.8, seg='open'); p['stations'][k + 1:] = [st(-2.5, 0.96, 0.26, 1.15, 1.16, 0, crall=0.8), st(-2.62, 0.93, 0.3, 1.12, 1.13, 0, crall=0.5), st(-2.65, 0.8, 0.42, 0.9, 0.92, crall=0.3)]
     p['bed'] = (-1.05, -2.45); p['rear'] = dict(lamp=(0.72, 0.92, 0.72, 1.08), plate=0.62, dark=(0.9, 0.34, 0.5)); p['fin'] = 0.0; p['toplines'] = p['toplines'][:1]; p['shut'] += [[(-1.0, 0.36), (-1.0, 1.12)]]; D['pickup'] = p

@@ -77,7 +77,7 @@ export function createStreetLife({ lite = false, code = false } = {}) {
     for (const [name, m] of Object.entries(parts)) { m.count = pairs.has(name) ? n * 2 : n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   }
   function drawCars(me, dt, camera) {
-    for (const k of Object.values(kinds)) k.n = 0; let n = 0; const fine = fleet.ready; fleet.begin(camera); if (fine && plainCars.length) { for (const m of plainCars) m.count = 0; plainCars = []; }
+    for (const k of Object.values(kinds)) k.n = 0; let n = 0; const fine = fleet.ready; fleet.begin(camera); if (fine && plainCars.length) { for (const m of plainCars) if (m.isInstancedMesh) m.count = 0; else m.visible = false; plainCars = []; }
     for (const c of sim.cars) { root.compose(p.set(c.x, c.y + 0.02, c.z), q.setFromEuler(e.set(c.pitch, c.heading, 0)), one); if (night) beams.setMatrixAt(n++, root);
       if (fine) { drawCar(fleet, c, dt, { night: lamps, code, side }); continue; }
       const k = kinds[c.kind] || (KINDS[c.kind]?.long > 2.4 ? kinds.van : kinds.sedan), i = k.n++; for (const m of [k.body, k.glass, k.front, k.back]) m.setMatrixAt(i, root); k.body.setColorAt(i, color.set(at(code ? NIGHT_PAINTS : PAINTS, c.tint)));
@@ -91,7 +91,7 @@ export function createStreetLife({ lite = false, code = false } = {}) {
     /** Beforehand, for the next town: its routes (see ready in play.js). */
     prepare(world) { world.life = this.describe(world); world.lifeRoutes = plan(world.life); },
     enter(world, shift = null) { if (!world.life) this.prepare(world); sim.enter(town = world.life, shift, world.lifeRoutes); town.fresh = !shift; lightPeople(world); folk?.enter(town, sim.walks, shift);
-      side = town.side; plainCars = []; let parked = []; world.city?.traverse(o => { if (o.userData.parked) parked = o.userData.parked; if (o.isInstancedMesh && o.name.startsWith('Cars ')) plainCars.push(o); }); fleet.park(parked); fleet.load();
+      side = town.side; plainCars = []; let parked = [], buses = []; world.city?.traverse(o => { if (o.userData.parked) parked = o.userData.parked; if (o.userData.buses) buses = o.userData.buses; if (o.isMesh && /^(Cars |Terminal bus|Bus running lights)/.test(o.name)) plainCars.push(o); }); fleet.park([...parked, ...buses]); fleet.load();
       night = world.look === 'night' ? 1 : world.look === 'rain' || world.look === 'snow' ? 0.35 : 0; lamps = night; front.emissiveIntensity = 5 * night; back.emissiveIntensity = 2.6; pool.opacity = 0.16; if (night < 1) night = 0; },
     /** me: see step in traffic.js; lamps: whether one rides something that lights the road, pitch: how it tilts. */
     update(dt, me, camera) { if (!town) return; camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), undefined, camera.reversedDepth); eye.x = camera.position.x; eye.z = camera.position.z; const first = town.fresh; town.fresh = false; if (folk) limits.people = folk.most(figures); if (first) sim.step(1 / 60, me, eye, true); else sim.step(dt, me, eye); drawCars(me, dt, camera); folk?.update(dt, sim.people, camera, frustum, me); drawPeople(dt); },

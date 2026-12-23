@@ -17,7 +17,7 @@ const loading = new Map();
 export function loadVehicle(file) {
   if (!loading.has(file)) loading.set(file, new GLTFLoader().loadAsync(FILES[file].href).then(gltf => {
     const m = { lods: [[], [], []], wheels: [[], []], driver: [], sign: [], steer: [], x: gltf.scene.userData };
-    gltf.scene.traverse(o => { if (!o.isMesh) return; const [, group, lod, mat] = o.name.match(/^([a-z]+)(\d?)_(\w+)$/) || []; const part = { geometry: o.geometry, mat };
+    gltf.scene.traverse(o => { if (!o.isMesh) return; const [, group, lod, mat] = o.name.match(/^([a-z]+)(\d?)_(\w+)$/) || []; const part = { geometry: o.geometry, mat }; if (mat === 'plate') part.map = o.material.map;
       if (group === 'body') m.lods[+lod].push(part); else if (group === 'wheel') m.wheels[+lod].push(part); else if (m[group]) m[group].push(part); });
     m.mid = (m.x.axles[0] + m.x.axles[1]) / 2; m.mirrored = m.driver.map(d => ({ ...d, mat: 'trimD' })); return m; }));
   return loading.get(file);
@@ -27,7 +27,14 @@ const GLOW = shader => {                                                    // a
   shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vGlow;').replace('#include <color_vertex>', 'vColor = color; vGlow = 1.0;\n#ifdef USE_INSTANCING_COLOR\n  vGlow = instanceColor.r;\n#endif');
   shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vColor.rgb * vGlow;');
 };
-const COAT = shader => {                                                    // lacquer: flakes under the clear coat, the faint waviness of the coat itself, and the road's dirt along the sills
+const LAMPLIGHT = { value: 0 };                                               // 0 by day, to 1 at night: how much the street's lamps, which are no lights of the scene, give the bodies from above
+const LIT = shader => {
+  shader.uniforms.lamplight = LAMPLIGHT;
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float lamplight;')
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  { float up = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)); totalEmissiveRadiance += (diffuseColor.rgb * (0.2 + 0.8 * max(up, 0.0)) + vec3(0.5, 0.42, 0.3) * pow(max(up, 0.0), 24.0) * 0.6) * vec3(1.0, 0.86, 0.66) * 0.11 * lamplight; }');
+};
+const COAT = shader => {
+  LIT(shader);                                                    // lacquer: flakes under the clear coat, the faint waviness of the coat itself, and the road's dirt along the sills
   shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vObj = position;');
   shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
     varying vec3 vObj; float carDirt = 0.0;
@@ -45,11 +52,13 @@ const COAT = shader => {                                                    // l
 export function vehicleMaterials(skin = m => m) {
   const lamp = (color, emissive, k, more = {}) => { const m = new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: k, vertexColors: true, roughness: 0.2, ...more }); m.onBeforeCompile = GLOW; m.customProgramCacheKey = () => 'vehicle-lamp'; return m; };
   const fine = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.1 }); fine.onBeforeCompile = COAT; fine.customProgramCacheKey = () => 'vehicle-coat';
-  const M = { fine, plain: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.3 }),
-    glass: new THREE.MeshStandardMaterial({ color: '#7b8a94', vertexColors: false, roughness: 0.03, metalness: 0.92, transparent: true, opacity: 0.56, depthWrite: false, envMapIntensity: 1.25 }),
+  const plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.3 }); plain.onBeforeCompile = LIT; plain.customProgramCacheKey = () => 'vehicle-lit';
+  const M = { fine, plain,
+    glass: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.03, metalness: 0.92, transparent: true, depthWrite: false, envMapIntensity: 1.25 }),   // each pane and lens has its own tint and clearness, in its corners' colours
     chrome: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.27, metalness: 1 }), trimD: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0 }),
     lampF: lamp('#f2f5f7', '#fff0cf', 5, { metalness: 0.55, roughness: 0.12 }), lampB: lamp('#9c1512', '#ff2a18', 2.6) };
-  for (const k of ['trim', 'chrome', 'lampF', 'lampB']) Object.assign(M[k], { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });   // seals, shut lines and lenses lie a few millimetres over the paint: far off that is less than the depth buffer tells apart
+  M.plate = new THREE.MeshStandardMaterial({ roughness: 0.5 });
+  for (const k of ['trim', 'chrome', 'lampF', 'lampB', 'plate']) Object.assign(M[k], { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });   // seals, shut lines and lenses lie a few millimetres over the paint: far off that is less than the depth buffer tells apart
   for (const k of Object.keys(M)) M[k] = skin(M[k]); return M;
 }
 
@@ -57,9 +66,10 @@ export function vehicleMaterials(skin = m => m) {
 export function createFleet({ lite = false, skin = m => m } = {}) {
   const group = new THREE.Group(); group.name = 'Vehicles'; const M = vehicleMaterials(skin), models = {}, batches = new Map(); let ready = false, started = false, eye = null, parked = [];
   const frustum = new THREE.Frustum(), clip = new THREE.Matrix4(), ball = new THREE.Sphere(), B = new THREE.Matrix4(), W = new THREE.Matrix4(), t = new THREE.Matrix4(), e = new THREE.Euler(0, 0, 0, 'YXZ'), color = new THREE.Color(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tilt = new THREE.Quaternion(), v = new THREE.Vector3();
+  const plates = new Map(), plateOf = part => { if (!plates.has(part.map)) { const m = M.plate.clone(); m.map = part.map; plates.set(part.map, m); } return plates.get(part.map); };   // a number plate's letters are a picture of the file's own
   function batch(key, part, tinted) {
     let b = batches.get(key); if (b && b.n < b.cap) return b;
-    const cap = b ? b.cap * 2 : 8, fine = part.mat === 'paint', mesh = new THREE.InstancedMesh(part.geometry, fine ? M.fine : M[part.mat], cap); mesh.name = 'Vehicle ' + key; mesh.frustumCulled = false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const cap = b ? b.cap * 2 : 8, fine = part.mat === 'paint', mesh = new THREE.InstancedMesh(part.geometry, fine ? M.fine : part.map ? plateOf(part) : M[part.mat], cap); mesh.name = 'Vehicle ' + key; mesh.frustumCulled = false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.castShadow = !lite && (part.mat === 'paint' || part.mat === 'trim'); mesh.receiveShadow = part.mat !== 'glass'; if (part.mat === 'glass') mesh.renderOrder = 3; if (tinted) mesh.setColorAt(0, color.set('#ffffff'));
     if (b) { mesh.instanceMatrix.array.set(b.mesh.instanceMatrix.array); if (tinted) mesh.instanceColor.array.set(b.mesh.instanceColor.array); group.remove(b.mesh); b.mesh.dispose(); }
     group.add(mesh); b = { mesh, n: b ? b.n : 0, cap, fine }; batches.set(key, b); return b;
@@ -86,12 +96,12 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
     load() { if (started) return; started = true; const files = [...new Set(Object.values(KINDS).filter(k => k.share || k.parks).map(k => k.file))];
       return Promise.all(files.map(f => loadVehicle(f).then(m => { models[f] = m; }))).then(() => { ready = true; }).catch(error => console.warn('The vehicles stay plain:', error?.message || error)); },
     /** The cars that stand in a town (the list scatter.js made), each given a kind that fits its bay and a paint. */
-    park(items = []) { parked = items.map(c => { const h = Math.abs(Math.sin(c.x * 12.9898 + c.z * 78.233) * 43758.5453) % 1, kind = kindFor(h, c.bay || 'sedan'), at = new THREE.Matrix4();
+    park(items = []) { parked = items.map(c => { const h = Math.abs(Math.sin(c.x * 12.9898 + c.z * 78.233) * 43758.5453) % 1, kind = c.kind || kindFor(h, c.bay || 'sedan'), at = new THREE.Matrix4();
       q.setFromAxisAngle(up, c.rot || 0); if (c.up) q.premultiply(tilt.setFromUnitVectors(up, v.set(c.up[0], c.up[1], c.up[2]))); at.compose(p.set(c.x, c.y - 0.015, c.z), q, s.set(1, 1, 1));
       return { kind, at, paint: new THREE.Color(paintFor(kind, (h * 97) % 1)), o: { lod: null, steer: ((h * 31) % 1 - 0.5) * 0.5 * ((h * 7) % 1 < 0.3 ? 1 : 0), head: 0, brake: 0.05 } }; }); },
     begin(camera) { eye = camera.position; frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), undefined, camera.reversedDepth); for (const b of batches.values()) b.n = 0; },
     /** night: 0 to 1, for the tail lamps of the parked. */
-    end(night = 0) { if (ready) for (const c of parked) { c.o.brake = night ? 0.0 : 0.05; add(c.kind, c.at, c.paint, c.o); }
+    end(night = 0) { LAMPLIGHT.value = Math.min(1, night); if (ready) for (const c of parked) { c.o.brake = night ? 0.0 : 0.05; add(c.kind, c.at, c.paint, c.o); }
       const paint = quality.level === 'ultra' || quality.level === 'high' ? M.fine : M.plain;
       for (const b of batches.values()) { const m = b.mesh; m.count = b.n; m.visible = b.n > 0; if (!b.n) continue; if (b.fine && m.material !== paint) m.material = paint; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; } },
   };
@@ -119,7 +129,7 @@ export function makeConcept(plain, { dark = false, skin = m => m, seats = null }
   new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL('../models/vehicles/concept.glb', import.meta.url).href).then(gltf => {
     const x = gltf.scene.userData, W = x.wheels, mid = (W.WheelFrontL.at[2] + W.WheelRearL.at[2]) / 2, car = new THREE.Group(), named = name => gltf.scene.children.find(o => o.name === name), seen = new Set(); car.position.z = -mid;
     gltf.scene.traverse(o => { if (!o.isMesh) return; const m = o.material, glass = m.name === 'Glass'; o.castShadow = !glass; o.receiveShadow = !glass; if (glass) o.renderOrder = 3; if (seen.has(m)) return; seen.add(m);
-      if (glass) Object.assign(m, { transparent: true, opacity: 0.5, depthWrite: false, metalness: 0.9, roughness: 0.04, envMapIntensity: 1.3 }), m.color.set('#6f7d86');
+      if (glass) Object.assign(m, { transparent: true, opacity: 0.3, depthWrite: false, metalness: 0.6, roughness: 0.04, envMapIntensity: 1.3 }), m.color.set('#8d9aa2');
       if (m.name === 'Headlight') m.emissiveIntensity = 5; if (m.name === 'Brakelight') m.emissiveIntensity = 2.6; if (m.name === 'Signallight') m.emissiveIntensity = 0.25;
       if (dark && /^Paint 1/.test(m.name)) m.color.set('#0b0c0e'); if (dark && /^Interior 3/.test(m.name)) m.color.set('#8b9299'); skin(m); });
     car.add(named('body'), ...['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'].map(name => { const steer = new THREE.Group(), w = named(name), fixed = named(name + '_fixed'); steer.position.fromArray(W[name].at); w.position.set(0, 0, 0); steer.add(w); if (fixed) { fixed.position.set(0, 0, 0); steer.add(fixed); }
