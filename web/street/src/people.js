@@ -301,10 +301,10 @@ export function createPeople({ lite = false, warm = null } = {}) {
   /** Who stands about now: the nearest places, as many as there may be; someone new comes only out of sight or far off, and stays until left well behind. */
   function gather(me, frustum) {
     const most = off || !loaded.length ? 0 : Math.round(quality.people * (lite ? 0.25 : STAND));
-    for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i], d = Math.hypot(o.x - me.x, o.z - me.z); if (d > 100 || (standing.length > most && (d > 60 || !frustum.intersectsSphere(ball.set(va.set(o.x, o.y + 1, o.z), 1.6))))) { o.place.taken = false; standing.splice(i, 1); } }
+    for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i], d = Math.hypot(o.x - me.x, o.z - me.z); if (d > 115 || (standing.length > most && (d > 60 || !frustum.intersectsSphere(ball.set(va.set(o.x, o.y + 1, o.z), 1.6))))) { o.place.taken = false; standing.splice(i, 1); } }
     if (standing.length >= most) return; let tries = 0;
-    for (const p of places) { if (p.taken) continue; const d = Math.hypot(p.x - me.x, p.z - me.z); if (d > 80 || d < 5) continue; const y = town.ground(p.x, p.z, me.y); if (!Number.isFinite(y) || Math.abs(y - me.y) > 12) continue;
-      if (d < 55 && frustum.intersectsSphere(ball.set(va.set(p.x, y + 1, p.z), 1.6))) continue; if (standing.some(o => Math.hypot(o.x - p.x, o.z - p.z) < 0.6)) continue;
+    for (const p of places) { if (p.taken) continue; const d = Math.hypot(p.x - me.x, p.z - me.z); if (d > 100 || d < 5) continue; const y = town.ground(p.x, p.z, me.y); if (!Number.isFinite(y) || Math.abs(y - me.y) > 12) continue;
+      if (d < 78 && frustum.intersectsSphere(ball.set(va.set(p.x, y + 1, p.z), 1.6))) continue; if (standing.some(o => Math.hypot(o.x - p.x, o.z - p.z) < 0.6)) continue;
       p.taken = true; standing.push({ id: 'at' + (++names), x: p.x, y, z: p.z, heading: p.heading, look: p.look, kind: p.kind, up: p.up || 0, v: 0, place: p }); if (standing.length >= most || ++tries > 6) break; }
   }
   return { group, get bodies() { return loaded.length; }, get states() { return states; }, get standing() { return standing; }, get places() { return places; },
