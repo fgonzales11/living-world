@@ -335,7 +335,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
   const cardMaterial = addSway(new THREE.MeshStandardMaterial({ vertexColors: true, map: preset.architecturalDetail ? sprigAtlas() : leafCardTexture(), alphaTest: preset.architecturalDetail ? .36 : .45, side: THREE.DoubleSide, roughness: 1 }), { strength: 0.034, flutter: 0.022 });
   let count = 0;
   { const under = []; for (const [species, items] of Object.entries(bySpecies)) { const sp = spec.species[species], small = sp.shape.startsWith('pot') || sp.shape === 'bush';
-      for (const t of items) { const r = small ? 0.62 * t.sx : Math.min(1.3, 0.55 + 0.07 * t.sx);   /* (about the foot of the trunk: the crown's own shade is the sun's) */ const hx = (surface.heightAt(t.x + r, t.z) - surface.heightAt(t.x - r, t.z)) / (2 * r), hz = (surface.heightAt(t.x, t.z + r) - surface.heightAt(t.x, t.z - r)) / (2 * r), n = Math.hypot(hx, hz, 1);
+      for (const t of items) { const r = small ? 0.62 * t.sx : Math.min(0.7, 0.4 + 0.04 * t.sx);   /* (about the foot of the trunk: the crown's own shade is the sun's) */ const hx = (surface.heightAt(t.x + r, t.z) - surface.heightAt(t.x - r, t.z)) / (2 * r), hz = (surface.heightAt(t.x, t.z + r) - surface.heightAt(t.x, t.z - r)) / (2 * r), n = Math.hypot(hx, hz, 1);
         under.push({ x: t.x, y: surface.heightAt(t.x, t.z), z: t.z, rx: r, up: [-hx / n, 1 / n, -hz / n] }); } }   // the soft shadow lies on the slope (level, it stood out of a hillside as a black ellipse)
     if (under.length) group.add(contactShadows(under, 'Contact shadows (plants)')); }                    // (they end where the plants end: buildTrees' lod, below)
   if(preset.architecturalDetail) {
