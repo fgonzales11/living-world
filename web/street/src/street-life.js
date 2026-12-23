@@ -62,7 +62,7 @@ export function createStreetLife({ lite = false, code = false, warm = null } = {
   const turn = (into, parent, x, y, z, rx, rz = 0) => into.multiplyMatrices(parent, joint.compose(p.set(x, y, z), q.setFromEuler(e.set(rx, 0, rz)), one)), eye = { x: 0, z: 0, sees(x, z, y) { ball.center.set(x, (y ?? 0) + 1, z); return frustum.intersectsSphere(ball); } };
 
   // as people (people.js) once their bodies are there; the simple figures until then, and in the 'code' style
-  const folk = code ? null : createPeople({ lite }), figures = limits.people; if (folk) group.add(folk.group);
+  const folk = code ? null : createPeople({ lite, warm }), figures = limits.people; if (folk) group.add(folk.group);
   function drawPeople(dt) {
     let n = 0; for (const o of sim.people) { if (folk?.has(o)) continue;
       const look = o.look, tone = k => frac(look * k), swing = Math.min(1, o.v / 1.2) * 0.5; o.phase = (o.phase ?? look * 6) + dt * o.v / (0.67 * o.tall);

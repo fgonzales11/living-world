@@ -368,8 +368,8 @@ export function createPostPipeline(renderer, { code = false } = {}) {
      * made the picture hitch while walking about). Must be done against the same target the scene is drawn into, or the
      * programs made would be the wrong variants.
      */
-    precompile(scene, camera) {
-      try { renderer.setRenderTarget(settings.post && sceneTarget ? sceneTarget : null); const done = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); return done.catch(() => {}); }
+    precompile(scene, camera, within = null) {                                // within: the scene whose lights and fog a part of it is drawn in
+      try { renderer.setRenderTarget(settings.post && sceneTarget ? sceneTarget : null); const done = within ? renderer.compileAsync(scene, camera, within) : renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); return done.catch(() => {}); }
       catch { renderer.setRenderTarget(null); return Promise.resolve(); }
     },
     render(scene, camera, now = performance.now()) {
