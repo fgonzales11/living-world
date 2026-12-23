@@ -1101,9 +1101,9 @@ export function* buildBridges(scene, preset, surface) {
       along += len;
       if (lead) continue;                                                // the extended part is deck surface only
       if (road.sidewalk) for (const side of [-1, 1]) {
-        const s0 = side * (w - road.sidewalk), s1 = side * w, kerb = 0.14;
-        batch.quad('sidewalk', P(ax, az, ay, s0, kerb), P(bx, bz, by, s0, kerb), P(bx, bz, by, s1, kerb), P(ax, az, ay, s1, kerb), uv(tiles.sidewalk, s0, s1));
-        batch.quad('kerb', P(ax, az, ay, s0, top), P(bx, bz, by, s0, top), P(bx, bz, by, s0, kerb), P(ax, az, ay, s0, kerb));
+        const s0 = side * (w - road.sidewalk), s1 = side * w, ka = surface.deckKerb(bridge, i - 1 - (leads[0] ? 1 : 0)), kb = surface.deckKerb(bridge, i - (leads[0] ? 1 : 0));
+        batch.quad('sidewalk', P(ax, az, ay, s0, ka), P(bx, bz, by, s0, kb), P(bx, bz, by, s1, kb), P(ax, az, ay, s1, ka), uv(tiles.sidewalk, s0, s1));
+        batch.quad('kerb', P(ax, az, ay, s0, top), P(bx, bz, by, s0, top), P(bx, bz, by, s0, kb), P(ax, az, ay, s0, ka));
       }
       const big = bridge.width > 6, lipLow = big ? -0.2 : -0.14, flange = big ? 0.14 : 0.08;
       for (const side of [-1, 1]) {
@@ -1148,7 +1148,7 @@ export function* buildBridges(scene, preset, surface) {
       }
       batch.quad('girder', P(ax, az, ay, -w - 0.12, -thick), P(bx, bz, by, -w - 0.12, -thick), P(bx, bz, by, w + 0.12, -thick), P(ax, az, ay, w + 0.12, -thick));
       // a steep stretch of a deck is a flight of steps: treads on the slope, with a dark nosing line on each
-      if (bridge.deck && Math.abs(by - ay) / len > 0.22) for (let d = 0.16; d < len; d += 0.32) { const t = d / len, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = ay + (by - ay) * t + Math.abs(by - ay) / len * 0.16;
+      if (bridge.deck && Math.abs(by - ay) / len > 0.15) for (let d = 0.16; d < len; d += 0.32) { const t = d / len, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = ay + (by - ay) * t + Math.abs(by - ay) / len * 0.16;
         batch.box('slab', x, y + top - 0.07, z, dx, dz, 0.16, 0.085, w - 0.1); fine.box('c|#55524c', x - dx * Math.sign(by - ay) * 0.15, y + top + 0.016, z - dz * Math.sign(by - ay) * 0.15, dx, dz, 0.02, 0.004, w - 0.12); }
     }
     if (bridge.deck) {                                                   // a deck stands on slim columns, set where they do not land on a track, a carriageway or a building

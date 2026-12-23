@@ -8,6 +8,7 @@ import { shopName } from './shop-signs.js';
 import { mappedTrade } from './trades.js';
 import { listLandmarks, placeOf } from './landmarks.js';
 import { polygonArea, centroid, orientedBox, pointInPolygon, distToPolyline, distToSegment, hash2, walkPolyline, polylineLength, Grid, fillPolygon } from './geo.js';
+import { climbOut } from './climb.js';
 
 export const SCENE_FORMAT = 'hakoniwa-scene-v2';
 
@@ -64,7 +65,7 @@ function inStreet(roads) {
 
 // Tidies the railways. Map railways come in short pieces (cut at tile edges and elsewhere), so pieces that meet end to end are joined into one line (a train can run the whole way).
 // Long stretches marked as bridges are split off as viaducts. Nothing is painted under a viaduct and roads pass below. Short bridges stay river bridges as before.
-function arrangeRails(all) {
+function arrangeRails(all, size) {
   const rails = all.filter(r => r.kind === 'rail').map(r => ({ ...r, points: r.points.slice() })), rest = all.filter(r => r.kind !== 'rail');
   const heading = (p, q) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; };
   for (let again = true; again;) {
@@ -83,6 +84,11 @@ function arrangeRails(all) {
     if (r.bridge && polylineLength(r.points) >= 80) viaducts.push({ points: r.points, width: r.width });
     else ground.push(r);
   }
+  // A short piece that carries on from a viaduct is part of it (at the height of a mere bridge it hung below the line's end), and a scrap of a bridge with no line at
+  // either end is not a railway at all: the rest of it runs in a tunnel or through a station building.
+  const meet = (r, list) => list.some(o => o !== r && [r.points[0], r.points.at(-1)].some(p => [o.points[0], o.points.at(-1)].some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 2)));
+  for (let again = true; again;) { again = false; for (let i = ground.length - 1; i >= 0; i--) if (ground[i].bridge && !ground[i].tram && meet(ground[i], viaducts)) { viaducts.push({ points: ground[i].points, width: ground[i].width }); ground.splice(i, 1); again = true; } }
+  const edge = size / 2 - 6; for (let i = ground.length - 1; i >= 0; i--) { const r = ground[i]; if (r.bridge && polylineLength(r.points) < 60 && rest.some(o => walkPolyline(r.points, 2).some(q => distToPolyline(q[0], q[1], o.points) < 1.2)) && !meet(r, ground) && ![r.points[0], r.points.at(-1)].some(p => Math.max(Math.abs(p[0]), Math.abs(p[1])) > edge)) ground.splice(i, 1); }
   return { roads: [...rest, ...ground], viaducts };
 }
 
@@ -429,7 +435,7 @@ function tidyRoads(all) {
 export const buildScene = (...map) => finish(sceneSteps(...map));
 export function* sceneSteps(raw, preset, options={}) {
   if (raw.regional || options.commercial) raw=prepareRegion(raw,{plateau:true,aerial:true,points:true,...options});
-  const { roads, viaducts } = arrangeRails(tidyRoads(buildRoads(raw, preset)));
+  const { roads, viaducts } = arrangeRails(tidyRoads(buildRoads(raw, preset)), raw.size);
   yield 'scene roads';
   // where railway lines go underground: the ends of the tunnelled stretches (a track that stops at one of these has not reached the end of the line)
   const railPortals = (raw.rails || []).filter(r => (r.brunnel === 'tunnel' || r.layer < 0) && r.points.length >= 2).flatMap(r => [r.points[0], r.points[r.points.length - 1]]);
@@ -452,7 +458,7 @@ export function* sceneSteps(raw, preset, options={}) {
     const hw = (m.width || 12) / 2 + 3.2; areas.push({ kind: 'plaza', rings: rect(-hw, hw, -D - 3.2, D + 3.2) });
     if (m.kind === 'temple-hall') areas.push({ kind: 'plaza', rings: rect(-3.6, 3.6, D + 3, D + apron[2] + 40) }); else if (m.kind === 'temple-gate') areas.push({ kind: 'plaza', rings: rect(-2.8, 2.8, -D - apron[1], D + apron[2]) }); }
   yield 'scene areas'; const trackHalls = [], buildings = clearTracks(buildBuildings(raw, preset, roads, zones), roads, viaducts, trackHalls);
-  yield 'scene buildings'; fitRoads(roads, buildings, raw.size); yield 'scene fit';
+  yield 'scene buildings'; fitRoads(roads, buildings, raw.size); yield 'scene fit'; yield* climbOut(roads, raw.terrain, raw.size);
   return { passages, ...(raw.origin ? { origin: raw.origin } : {}), osm: raw.osm || null, ...(raw.region ? { region: raw.region } : {}),
     format: SCENE_FORMAT,
     name: raw.name, center: raw.center, size: raw.size, credits: raw.credits, preset: preset.name,

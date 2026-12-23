@@ -1,0 +1,19 @@
+// Draws the flights of steps on the ground (flights.js finds them): treads, risers, the low walls beside them and a rail.
+import * as THREE from 'three';
+const TREAD = 0.3;
+
+export function* buildFlights(surface, preset) {
+  const list = surface.flights || []; if (!list.length) return null; const pos = [], nor = [], col = [], c = new THREE.Color(), tone = key => { c.set(key); return [c.r, c.g, c.b]; };
+  const top = tone(preset.ground?.paving || '#b9b3a6'), front = tone('#8f897d'), wall = tone('#a49e92'), steel = tone('#5b6165'), up = [0, 1, 0];
+  const quad = (a, b, d, e, n, k) => { for (const p of [a, b, d, a, d, e]) { pos.push(...p); nor.push(...n); col.push(...k); } };
+  let made = 0; for (const { points, width } of list) { const low = points[0][2] < points.at(-1)[2] ? points : [...points].reverse(), w = width / 2 - 0.02, ss = [0]; for (let k = 1; k < low.length; k++) ss.push(ss[k - 1] + Math.hypot(low[k][0] - low[k - 1][0], low[k][1] - low[k - 1][1]));
+    const total = ss.at(-1), rise = low.at(-1)[2] - low[0][2], count = Math.max(2, Math.round(Math.max(rise / 0.19, Math.min(total / TREAD, rise / 0.13)))); let k = 0;
+    const at = s => { while (k < ss.length - 2 && ss[k + 1] < s) k++; while (k > 0 && ss[k] > s) k--; const t = (s - ss[k]) / ((ss[k + 1] - ss[k]) || 1), a = low[k], b = low[k + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, y: a[2] + (b[2] - a[2]) * t, dx: (b[0] - a[0]) / L, dz: (b[1] - a[1]) / L }; };
+    let below = low[0][2]; for (let i = 0; i < count; i++) { if (++made % 80 === 0) yield 'steps'; const a = at(total * i / count), b = at(total * (i + 1) / count), y = Math.max(a.y, (a.y + b.y) / 2) + 0.03, P = (q, o, h) => [q.x - q.dz * o, h, q.z + q.dx * o];
+      quad(P(a, -w, y), P(a, w, y), P(b, w, y), P(b, -w, y), up, top); quad(P(a, -w, Math.min(below, a.y) - 0.05), P(a, w, Math.min(below, a.y) - 0.05), P(a, w, y), P(a, -w, y), [-a.dx, 0, -a.dz], front); below = y;
+      for (const s of [-1, 1]) { const o = s * (w + 0.14), i0 = s * w, ha = a.y + 0.16, hb = b.y + 0.16, n = [-a.dz * s, 0, a.dx * s], m = [a.dz * s, 0, -a.dx * s]; quad(P(a, i0, ha), P(a, o, ha), P(b, o, hb), P(b, i0, hb), up, wall); quad(P(a, o, a.y - 0.3), P(b, o, b.y - 0.3), P(b, o, hb), P(a, o, ha), n, wall); quad(P(a, i0, a.y - 0.1), P(b, i0, b.y - 0.1), P(b, i0, hb), P(a, i0, ha), m, wall); } }
+    if (rise > 1.2) for (const s of width > 2.5 ? [-1, 1] : [1]) { const o = s * (w + 0.07), posts = Math.max(1, Math.round(total / 1.8)), bar = (a, b, h, t) => { const P = (q, d, y) => [q.x - q.dz * (o + d), q.y + y, q.z + q.dx * (o + d)]; quad(P(a, -t, h), P(a, t, h), P(b, t, h), P(b, -t, h), up, steel); for (const e of [-1, 1]) quad(P(a, e * t, h - 2 * t), P(b, e * t, h - 2 * t), P(b, e * t, h), P(a, e * t, h), [-a.dz * e, 0, a.dx * e], steel); };
+      for (let i = 0; i <= posts; i++) { const a = at(total * i / posts); if (i) bar(at(total * (i - 1) / posts), a, 0.95, 0.025); const P = (d, e, y) => [a.x - a.dz * (o + d) + a.dx * e, a.y + y, a.z + a.dx * (o + d) + a.dz * e]; for (const [d, e, n] of [[0.02, 0, [-a.dz, 0, a.dx]], [-0.02, 0, [a.dz, 0, -a.dx]]]) quad(P(d, -0.02, 0.1), P(d, 0.02, 0.1), P(d, 0.02, 0.93), P(d, -0.02, 0.93), n, steel); for (const e of [-0.02, 0.02]) quad(P(-0.02, e, 0.1), P(0.02, e, 0.1), P(0.02, e, 0.93), P(-0.02, e, 0.93), [a.dx * Math.sign(e), 0, a.dz * Math.sign(e)], steel); } } }
+  yield 'steps made'; const g = new THREE.BufferGeometry(); for (const [name, l] of [['position', pos], ['normal', nor], ['color', col]]) g.setAttribute(name, new THREE.Float32BufferAttribute(l, 3));
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, side: THREE.DoubleSide })); mesh.name = 'Steps'; mesh.receiveShadow = true; mesh.castShadow = true; return mesh;
+}

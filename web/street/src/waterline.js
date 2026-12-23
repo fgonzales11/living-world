@@ -24,12 +24,13 @@ export function refine(coarse, count, n) {
  */
 export function* stillWater(scene, { n, step, half, wetV, din, level, survey, orig }) {
   if (!wetV.some(Boolean)) return; const zero = scene.terrain?.minElevation ?? 0, salt = new Grid(scene.size, step); for (const w of scene.water) if (w.kind === 'ocean') fillPolygon(salt, w.rings, 1);
-  const seen = new Uint8Array(n * n), mid = (list, p) => list[Math.min(list.length - 1, Math.floor(list.length * p))], sorted = l => l.sort((a, b) => a - b); yield 'water bodies';
+  const seen = new Uint8Array(n * n), mid = (list, p) => list[Math.min(list.length - 1, Math.floor(list.length * p))], sorted = l => l.sort((a, b) => a - b); yield 'water bodies'; const pockets = []; let tide = NaN, widest = 0;
   for (let i0 = 0; i0 < n * n; i0++) { if (!wetV[i0] || seen[i0]) continue; const body = [i0], shore = []; seen[i0] = 1; let sea = 0;
     for (let q = 0; q < body.length; q++) { if (q % 4000 === 3999) yield 'water bodies'; const i = body[q], c = i % n, r = (i - c) / n; if (salt.at(c * step - half, r * step - half)) sea++; for (const [ok, j] of [[c > 0, i - 1], [c < n - 1, i + 1], [r > 0, i - n], [r < n - 1, i + n]]) { if (!ok) continue; if (!wetV[j]) shore.push(orig[j]); else if (!seen[j]) { seen[j] = 1; body.push(j); } } }
-    if (sea < 12) sea = 0; yield 'water bodies'; const every = Math.ceil(body.length / 4000), open = survey ? body.filter((i, k) => k % every === 0 && din[i] >= 4 && !Number.isNaN(survey[i])).map(i => survey[i]) : []; sorted(open); sorted(shore);
+    if (sea && sea < 12) { if (sea * 2 > body.length) pockets.push(body); sea = 0; } yield 'water bodies'; const every = Math.ceil(body.length / 4000), open = survey ? body.filter((i, k) => k % every === 0 && din[i] >= 4 && !Number.isNaN(survey[i])).map(i => survey[i]) : []; sorted(open); sorted(shore);
     if (!open.length && !sea) continue; if (!sea && mid(open, 0.92) - mid(open, 0.08) > 0.7) continue;                                       // a river that falls within the square follows its bed, as before
-    let h = open.length ? mid(open, 0.5) : -zero; if (sea) h = Math.max(-0.5 - zero, Math.min(1.5 - zero, h)); else if (shore.length) h = Math.min(h, Math.max(mid(shore, 0.12), h - 2)); for (const i of body) level[i] = h; }
+    let h = open.length ? mid(open, 0.5) : -zero; if (sea) h = Math.max(-0.5 - zero, Math.min(1.5 - zero, h)); else if (shore.length) h = Math.min(h, Math.max(mid(shore, 0.12), h - 2)); for (const i of body) level[i] = h; if (sea) { pockets.push(body); if (sea > widest) { widest = sea; tide = h; } } }
+  if (widest) for (const body of pockets) if (body.length < widest / 10) for (const i of body) level[i] = tide;                                                              // (a corner of the harbour that a quay cuts off is still the harbour)
 }
 
 /** What stands in the water on piles. Clears the water under every pier and gives each its height: that of the shore it starts from, and a floating stage half a metre. Returns the piers' cells (1, or 2 where they float). */
