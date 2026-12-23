@@ -24,6 +24,25 @@ export function unsent(...roots) {
   for (const root of roots) root.traverse(o => { const g = o.geometry; if (o.isMesh && g?.userData.light && [...Object.values(g.attributes), g.index].some(a => a?.array && !a.sent && a.array.byteLength >= MIN)) list.push(o); });
   return list;
 }
+// Pictures made of numbers (a wall's picture is 1 MB, a square of midtown has well over a hundred) are let go the same way once the card has them. One
+// that is taken off the card again has nothing left to be sent from: `gone` is called, for whoever keeps it to forget it and paint it anew when next wanted.
+let card = null;
+/** The renderer whose card the pictures are on. Without one (a test, a page with no picture) nothing is let go. */
+export const setCard = renderer => { card = renderer; };
+export function shed(texture, gone) {
+  texture.userData.shed = true;
+  texture.onUpdate = () => { const image = texture.source.data; if (card && image?.data && !card.getContext().isContextLost()) texture.source.data = { data: null, width: image.width, height: image.height }; };
+  texture.addEventListener('dispose', () => { if (!texture.source.data?.data) gone(); });
+  return texture;
+}
+function readBack(gl, texture) {
+  const image = texture.source.data, t = card?.properties.get(texture).__webglTexture; if (!t) return null;
+  const was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), pack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING), fb = gl.createFramebuffer(), out = new Uint8Array(image.width * image.height * 4);
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  const ok = gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; if (ok) gl.readPixels(0, 0, image.width, image.height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack); gl.deleteFramebuffer(fb);
+  return ok ? out : null;
+}
 /** Brings the arrays back for as long as `during` runs (an export), then lets them go again. */
 export async function restored(renderer, root, during) {
   const gl = renderer.getContext(), back = [], list = [];
@@ -33,5 +52,9 @@ export async function restored(renderer, root, during) {
     for (const a of list) { const array = new a.sent.make(a.sent.length); gl.bindBuffer(a.sent.target, a.sent.buffer); gl.getBufferSubData(a.sent.target, 0, array); a.array = array; back.push(a); }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements); gl.bindBuffer(gl.ARRAY_BUFFER, arrays); gl.bindVertexArray(vao);
   }
-  try { return await during(); } finally { for (const a of back) a.array = null; }
+  const pictures = [];                                                    // and the pictures of numbers, read back from the card the same way
+  root.traverse(o => { for (const m of [o.material].flat()) if (m) for (const v of Object.values(m)) if (v?.isTexture && v.userData.shed && v.source.data && !v.source.data.data && !pictures.includes(v)) pictures.push(v); });
+  const empty = pictures.map(v => v.source.data);
+  for (const v of pictures) { const data = readBack(gl, v); if (data) v.source.data = { data, width: v.source.data.width, height: v.source.data.height }; }
+  try { return await during(); } finally { for (const a of back) a.array = null; pictures.forEach((v, i) => { v.source.data = empty[i]; }); }
 }

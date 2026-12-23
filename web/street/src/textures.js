@@ -4,6 +4,7 @@ import { lettering, running } from './shop-signs.js';
 import { words, squareScript, postColour } from './dress.js';
 import * as THREE from 'three';
 import { rng } from './geo.js';
+import { shed } from './style/lighten.js';
 
 export function shade(hex, factor) {
   const c = new THREE.Color(hex);
@@ -346,7 +347,7 @@ export function facadeTexture(style, wallColour, part, seed, finish = '') {
   const litTexture = toTexture(lit); litTexture.repeat.set(1 / N, 1 / N);
   texture.userData.lit = litTexture;
   }
-  FACADE_SHARED.set(sk, texture);
+  FACADE_SHARED.set(sk, shed(texture, () => { if (FACADE_SHARED.get(sk) === texture) FACADE_SHARED.delete(sk); }));   // (style/lighten.js)
   return texture;
 }
 

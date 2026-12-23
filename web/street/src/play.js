@@ -19,7 +19,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { C } from './surface.js';
 import { t } from './i18n.js';
 import { createWarm } from './style/warm.js';
-import { lighten, restored, unsent } from './style/lighten.js';
+import { lighten, restored, unsent, setCard } from './style/lighten.js';
 import { createPostPipeline, stabiliseSunShadow } from './style/post-pipeline.js';
 import { turnDepth } from './style/depth.js';
 import { whoMoves } from './style/over-time.js';
@@ -48,6 +48,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   // 'high-performance': on a laptop with two graphics chips (most Windows laptops with a GeForce or Radeon) the browser otherwise gives a page the
   // weak one built into the processor. This was written and tuned on one fast Mac; nothing in it is Mac-only, but it never asked for the fast chip.
   const renderer = new THREE.WebGLRenderer({ antialias: !lite, preserveDrawingBuffer: true, powerPreference: 'high-performance', reversedDepthBuffer: true });   // (depth: style/depth.js)
+  setCard(renderer);
   const sharpness = () => Math.min(window.devicePixelRatio, lite ? 1.5 : quality.pixels);   // (a phone's own screen has three pixels to one; it starts at the lowest level for its memory's sake, not its speed)
   setLevel(lite ? 'low' : 'ultra', { lite });
   let reflections = true, lightOn = lite, qualityLock = false;                              // lightOn: the lowest level (style/quality.js); qualityLock: the highest, and it stays (setAuto)

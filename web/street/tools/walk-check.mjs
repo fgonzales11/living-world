@@ -26,12 +26,19 @@ await pg.addInitScript(() => {
   for (const n of ['bufferData', 'bufferSubData']) wrap(n, a => `${Math.round((a[1]?.byteLength ?? a[1] ?? 0) / 1024)}k`);
 });
 const allocTo = flag('alloc', ''), heapCdp = allocTo ? await pg.context().newCDPSession(pg) : null;                  // --alloc: which functions made what is still in the heap at the end (sampled)
-if (heapCdp) { await heapCdp.send('HeapProfiler.enable'); await heapCdp.send('HeapProfiler.startSampling', { samplingInterval: 32768 }); }
+if (heapCdp) { await heapCdp.send('HeapProfiler.enable'); await heapCdp.send('HeapProfiler.startSampling', { samplingInterval: 32768, ...(flag('churn', false) ? { includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true } : {}) }); }   // --churn with --alloc: everything made, also what was collected since
 const t0 = Date.now(); await pg.goto(`http://localhost:${srv.address().port}/street.html?${query}`);
 await pg.waitForFunction(() => globalThis.hakoniwa?.state?.world && document.getElementById('veil')?.classList.contains('out'), null, { timeout: 300000, polling: 500 }); console.log('built', ((Date.now() - t0) / 1000).toFixed(1) + 's');
-await pg.evaluate(async ({ draw, level }) => { window.__hold = true; const g = hakoniwa.game; g.setQuality(level); g.setAuto(false); if (!draw) g.pipeline.render = (scene, eye) => { scene.onBeforeRender(g.renderer, scene, eye); scene.onAfterRender(g.renderer, scene, eye); };   // (what the game does round each picture still happens)
+await pg.evaluate(async ({ draw, level, shot }) => { window.__hold = true; const g = hakoniwa.game; g.setQuality(level); g.setAuto(false);
+  { const info = g.renderer.info; info.autoReset = false; g.stepFrame(33); info.reset(); g.stepFrame(33); console.log('walk: one picture drawn with ' + info.render.calls + ' draw calls, ' + info.render.triangles + ' triangles'); info.autoReset = true;   // (counted over every pass of one picture)
+    const seen = new Set(), list = []; hakoniwa.state.world.city.parent.traverse(o => { const g = o.geometry; if (!g || seen.has(g)) return; seen.add(g); let bytes = 0; for (const a of [...Object.values(g.attributes), g.index]) if (a && !a.isInterleavedBufferAttribute) bytes += a.count * a.itemSize * (a.array?.BYTES_PER_ELEMENT ?? a.sent?.make.BYTES_PER_ELEMENT ?? 4); list.push([bytes, g.attributes.position?.count ?? 0, o.name || o.type]); });
+    console.log('walk: the ten largest shapes [MB, vertices, name]: ' + list.sort((a, b) => b[0] - a[0]).slice(0, 10).map(e => (e[0] / 1048576).toFixed(1) + ' ' + e[1] + ' ' + e[2].slice(0, 30)).join(' | ')); }
+  if (shot) window.__shot = g.renderer.domElement.toDataURL('image/png');
+  window.__render = g.pipeline.render;
+  if (!draw) g.pipeline.render = (scene, eye) => { scene.onBeforeRender(g.renderer, scene, eye); scene.onAfterRender(g.renderer, scene, eye); };   // (what the game does round each picture still happens)
   const trace = globalThis.hakoniwaTrace = []; let idle = 0;                // (and the jobs the first town leaves behind are let run out: they send shapes to the graphics card)
-  for (let i = 0; i < 40 || (idle < 40 && i < 4000); i++) { const n = trace.length; g.stepFrame(33); idle = trace.length === n ? idle + 1 : 0; await new Promise(r => setTimeout(r, 5)); } globalThis.hakoniwaTrace = null; }, { draw, level });
+  for (let i = 0; i < 40 || (idle < 40 && i < 4000); i++) { const n = trace.length; g.stepFrame(33); idle = trace.length === n ? idle + 1 : 0; await new Promise(r => setTimeout(r, 5)); } globalThis.hakoniwaTrace = null; }, { draw, level, shot: Boolean(flag('shot', '')) });
+if (flag('shot', '')) fs.writeFileSync(flag('shot', ''), Buffer.from((await pg.evaluate(() => window.__shot)).split(',')[1], 'base64'));   // --shot=file.png: the picture as first drawn, to lay beside another build's
 const cdp = await pg.context().newCDPSession(pg);
 // --census: everything alive of the kinds that hold the bulk (array buffers, canvases, bitmaps), whether or not the scene still names it
 async function census(label) { if (!flag('census', false)) return; await pg.evaluate(() => { gc(); gc(); });
@@ -76,6 +83,7 @@ const out = await pg.evaluate(async ({ squares, h, speed, slowMs }) => {
     steps: Object.entries(by).sort((a, b) => b[1][2] - a[1][2]).map(([n, e]) => [n, e[0], Math.round(e[1]), Math.round(e[2] * 10) / 10]), took: Math.round((performance.now() - T0) / 1000) };
 }, { squares: +squares, h: +heading, speed, slowMs });
 await census('at the end');
+if (flag('shot', '') && +squares) fs.writeFileSync(flag('shot', '').replace(/\.png$/, '') + '.end.png', Buffer.from((await pg.evaluate(() => { const g = hakoniwa.game; g.pipeline.render = window.__render; g.stepFrame(33); g.stepFrame(33); return g.renderer.domElement.toDataURL('image/png'); })).split(',')[1], 'base64'));   // and the picture after the walk, really drawn
 if (flag('snapshot', '')) { const file = fs.openSync(flag('snapshot'), 'w'); cdp.on('HeapProfiler.addHeapSnapshotChunk', m => fs.writeSync(file, m.chunk)); await cdp.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false }); fs.closeSync(file); }   // (who holds it: tools/held-by.py)
 if (heapCdp) { const { profile } = await heapCdp.send('HeapProfiler.getSamplingProfile'), self = new Map(), tot = new Map();
   const walk = (n, path) => { const f = n.callFrame, name = `${f.functionName || '(anon)'} ${f.url.split('/').pop()}:${f.lineNumber + 1}`, here = [...path, name]; if (n.selfSize) { self.set(name, (self.get(name) || 0) + n.selfSize); for (const m of new Set(here)) tot.set(m, (tot.get(m) || 0) + n.selfSize); } for (const c of n.children || []) walk(c, here); };
