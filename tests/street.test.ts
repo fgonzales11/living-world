@@ -24,6 +24,7 @@ describe('a windy day and a line brought down', () => {
     expect(s.incident).toEqual({ kind: 'downed-line', at: { lat: 38.5788, lon: -122.5797 }, line: [{ lat: 38.5788, lon: -122.58 }, { lat: 38.5788, lon: -122.579 }] }); expect(s.wind).toBe(WIND.windy);
     expect(readStart('?at=38.5788,-122.5797&incident=downed-line&wind=gale').wind).toBe(WIND.gale); expect(readStart('?at=38.5788,-122.5797&incident=downed-line').incident!.line).toBeNull();
     expect(readStart('?at=38.5788,-122.5797&incident=downed-line&line=x;y').incident!.line).toBeNull();
+    expect(readStart('?at=38.5798,-122.5797&incident=downed-line&there=38.5788,-122.5797').incident!.at).toEqual({ lat: 38.5788, lon: -122.5797 });      // entered elsewhere
     for (const q of ['?incident=downed-line', '?at=1,2&incident=flood', '?at=1,2&incident=downed-line&basemap=matrix']) expect(readStart(q).incident).toBeNull();
   });
   it('puts it in the metres of the square it lies in, and in no other', () => {

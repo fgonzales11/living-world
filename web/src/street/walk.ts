@@ -16,7 +16,7 @@ export function readStart(query: string, side = SIDE): Start {
   const size = Number(q.get('size') || side), hour = Number(q.get('hour') ?? NaN), pick = (v: string | null, of: Set<string>) => (v && of.has(v) ? v : null);
   const matrix = q.get('basemap') === 'matrix';
   // a line is down only on an ordinary street, and only where the address says where one stands; it comes with a wind unless the address names another
-  const line = (q.get('line') ?? '').split(';').map(point), incident: Incident | null = ok && !matrix && q.get('incident') === 'downed-line' ? { kind: 'downed-line', at: { lat: at[0], lon: at[1] }, line: line.length >= 2 && line[0] && line[1] ? [line[0], line[1]] : null } : null;
+  const there = point(q.get('there') ?? ''), line = (q.get('line') ?? '').split(';').map(point), incident: Incident | null = ok && !matrix && q.get('incident') === 'downed-line' ? { kind: 'downed-line', at: there ?? { lat: at[0], lon: at[1] }, line: line.length >= 2 && line[0] && line[1] ? [line[0], line[1]] : null } : null;
   return {
     wind: matrix ? null : windOf(q.get('wind')) ?? (incident ? WIND.windy : null), incident,
     matrix, at: ok ? { lat: at[0], lon: at[1] } : null, name: (q.get('name') ?? '').trim().slice(0, 60), size: Number.isFinite(size) ? Math.min(1000, Math.max(100, Math.round(size / 50) * 50)) : side,
