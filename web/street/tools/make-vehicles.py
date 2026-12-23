@@ -104,6 +104,7 @@ def body(S, level, ratio=None):
             m = 2 if b <= 1 else 0
             if seg in ('ws', 'rs') and b in (5, 7, 8): m = 1
             if seg == 'cab' and b == 5: m = 1
+            if seg == 'rs2' and b in (7, 8): m = 1
             if seg == 'open' and b >= 6: m = 4
             if seg == 'open5' and b >= 5: m = 4
             fmat.append(m)
@@ -243,7 +244,7 @@ def build(S, lod):
     add = lambda p: out.append(p) if p is not None else None; off = (0.004, 0.012, 0.035)[lod]; w = S['w']; belt = S['belt']; zc0, zc1 = S['cabin']; yf = S['floor']
     if lod == 0:
         add(seals(P, N, T, tm))
-        cabin = (tm == 0) & (P[T].mean(axis=1)[:, 1] > belt - 0.02) & (P[T].mean(axis=1)[:, 2] < zc0 + 0.3) & (P[T].mean(axis=1)[:, 2] > zc1 - 0.5)   # the lining of roof and pillars
+        cabin = (tm == 0) & (P[T].min(axis=1)[:, 1] > belt - 0.09) & (P[T].mean(axis=1)[:, 2] < zc0 + 0.3) & (P[T].mean(axis=1)[:, 2] > zc1 - 0.5)   # the lining of roof and pillars
         if not S.get('open'): out.append(dict(P=P - N * 0.012, N=-N, T=T[cabin][:, ::-1], mat='trim', col=(0.2, 0.2, 0.21)))
     # ---- the cabin
     if lod < 2 and not S.get('nocabin'):
@@ -400,7 +401,7 @@ def car(L, W, H, wb, R, tw, clear, nose, cowl, header, rear, tail, deck=None, ho
     if deck is not None:                                                    # a boot behind the rear screen
         s += [st(rear, w, clear, belt + 0.015, H - 0.03, 1, cr=0.4, seg='rs'), st(deck, w, clear, belt + 0.01, tail + 0.07, cr=0.7), st(-h + 0.3, w * 0.985, clear + 0.02, tail + 0.03, tail + 0.06), st(-h + 0.05, w * 0.93, clear + 0.06, tail - 0.03, tail - 0.01, cr=0.3, crfrom=3), st(-h, w * 0.82, clear + 0.15, tail - 0.1, tail - 0.09, crall=0.55)]
     else:                                                                   # the rear screen runs down into the tail
-        s += [st(rear, w, clear, belt + 0.015, H - 0.035, 1, cr=0.5, seg='rs'), st(-h + more.get('slope', 0.22), w * 0.975, clear + 0.02, belt - 0.02, tail + 0.05, cr=0.6), st(-h + 0.05, w * 0.94, clear + 0.06, tail - 0.1, tail - 0.07, cr=0.3, crfrom=3), st(-h, w * 0.84, clear + 0.15, tail - 0.22, tail - 0.2, crall=0.55)]
+        s += [st(rear, w, clear, belt + 0.015, H - 0.035, 1, cr=0.5, seg=more.get('rsseg', 'rs')), st(-h + more.get('slope', 0.22), w * 0.975, clear + 0.02, belt - 0.02, tail + 0.05, cr=0.6), st(-h + 0.05, w * 0.94, clear + 0.06, tail - 0.1, tail - 0.07, cr=0.3, crfrom=3), st(-h, w * 0.84, clear + 0.15, tail - 0.22, tail - 0.2, crall=0.55)]
     S['stations'] = s; S['cabin'] = (cowl - 0.08, more.get('cabend', rear + 0.1)); S['rake'] = cowl - header
     sy = more.get('seaty', clear + 0.33); S['seat'] = [0.37 if w > 0.8 else 0.33, sy, (cowl + header) / 2 - 0.82]; S['rows'] = [S['seat'][2] - 0.85] if more.get('back', True) else []
     d0 = cowl - 0.1; d1 = S['seat'][2] - 0.38; d2 = min(ra + R + 0.12, d1 - 0.75); yl = clear + 0.09; S['handles'] = [(d1 + 0.14, belt - 0.11)] + ([(d2 + 0.16, belt - 0.11)] if more.get('doors', 4) == 4 else [])
@@ -452,11 +453,11 @@ def designs():
     D['hatch'] = car(4.05, 1.76, 1.47, 2.56, 0.315, 0.205, 0.16, 0.78, 0.98, 0.3, -1.42, 0.98, pillars=[-0.18], hood=0.93, slope=0.2, fo=0.8)
     D['suv'] = car(4.6, 1.87, 1.68, 2.7, 0.37, 0.235, 0.21, 0.84, 0.98, 0.3, -1.72, 1.12, pillars=[-0.2, -1.15], belt=1.08, hood=1.04, slope=0.16, seaty=0.6, gap=0.07, fo=0.86,
                    strips=[[(-2.25, 0.3), (2.25, 0.3)]])
-    v = car(5.2, 1.98, 2.02, 3.2, 0.35, 0.225, 0.19, 0.9, 1.95, 1.45, -2.38, 1.3, belt=1.12, hood=1.06, slope=0.07, fo=0.95, seaty=0.72, back=False, doors=2, cabend=0.55, ro=0.9, ri=0.84, d6=0.14, d7=0.05, steel=True, bigmirror=True, cowlcr=0.6)
+    v = car(5.2, 1.98, 2.02, 3.2, 0.35, 0.225, 0.19, 0.9, 1.95, 1.45, -2.38, 1.3, belt=1.12, hood=1.06, slope=0.07, fo=0.95, seaty=0.72, back=False, doors=2, cabend=0.55, ro=0.9, ri=0.84, d6=0.14, d7=0.05, steel=True, bigmirror=True, cowlcr=0.6, rsseg='rs2')
     v['stations'] = [s if not (s[5] and s[0] < 0.6 and s[6].get('seg') == 'cab') else (*s[:6], {**s[6], 'seg': 'pillar'}) for s in v['stations']]   # no windows along the load space
     i = next(k for k, s in enumerate(v['stations']) if s[6].get('seg') == 'cab'); h0 = v['stations'][i]; v['stations'][i + 1:i + 1] = [st(0.62, h0[1], h0[2], h0[3] + 0.005, 2.02, 1, seg='pillar')]
     v['shut'] += [[(0.5, 0.3), (0.5, 1.9)], [(-0.75, 0.3), (-0.75, 1.9)], [(0.5, 1.9), (-0.75, 1.9)]]; v['handles'] = [(v['handles'][0][0], 1.0), (0.38, 1.0)]; v['fin'] = 0; v.pop('fin'); v['mirror'] = (1.75, 1.2)
-    v['rear']['lamp'] = (0.74, 0.93, 0.95, 1.5); v['rear']['plate'] = 0.75; v['toplines'] = []; v['wipers'] = [((0.35, 1.2), (-0.2, 1.5)), ((-0.35, 1.2), (-0.8, 1.45))]; D['van'] = v
+    v['rear']['lamp'] = (0.78, 0.96, 0.66, 1.08); v['rear']['plate'] = 0.75; v['toplines'] = []; v['wipers'] = [((0.35, 1.2), (-0.2, 1.5)), ((-0.35, 1.2), (-0.8, 1.45))]; D['van'] = v
     p = car(5.3, 1.92, 1.8, 3.25, 0.39, 0.25, 0.24, 0.92, 1.25, 0.6, -0.72, 1.12, deck=-0.98, belt=1.14, hood=1.1, seaty=0.66, gap=0.08, fo=0.92, back=False, doors=2, cabend=-0.62, extra=bed, strips=[[(-2.6, 0.34), (2.6, 0.34)]])
     k = next(i for i, s in enumerate(p['stations']) if s[0] == -0.98); p['stations'][k] = st(-0.98, 0.96, 0.24, 1.15, 1.16, 0, crall=0.8, seg='open'); p['stations'][k + 1:] = [st(-2.5, 0.96, 0.26, 1.15, 1.16, 0, crall=0.8), st(-2.62, 0.93, 0.3, 1.12, 1.13, 0, crall=0.5), st(-2.65, 0.8, 0.42, 0.9, 0.92, crall=0.3)]
     p['bed'] = (-1.05, -2.45); p['rear'] = dict(lamp=(0.72, 0.92, 0.72, 1.08), plate=0.62, dark=(0.9, 0.34, 0.5)); p['fin'] = 0.0; p['toplines'] = p['toplines'][:1]; p['shut'] += [[(-1.0, 0.36), (-1.0, 1.12)]]; D['pickup'] = p

@@ -49,6 +49,7 @@ export function vehicleMaterials(skin = m => m) {
     glass: new THREE.MeshStandardMaterial({ color: '#7b8a94', vertexColors: false, roughness: 0.03, metalness: 0.92, transparent: true, opacity: 0.56, depthWrite: false, envMapIntensity: 1.25 }),
     chrome: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.27, metalness: 1 }), trimD: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0 }),
     lampF: lamp('#f2f5f7', '#fff0cf', 5, { metalness: 0.55, roughness: 0.12 }), lampB: lamp('#9c1512', '#ff2a18', 2.6) };
+  for (const k of ['trim', 'chrome', 'lampF', 'lampB']) Object.assign(M[k], { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });   // seals, shut lines and lenses lie a few millimetres over the paint: far off that is less than the depth buffer tells apart
   for (const k of Object.keys(M)) M[k] = skin(M[k]); return M;
 }
 

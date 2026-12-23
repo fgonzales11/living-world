@@ -7,7 +7,7 @@ export const KINDS = {
   van: { file: 'van', long: 2.6, half: 0.99, axle: 1.6, share: 9, parks: 6, fits: 'sedan' },
   pickup: { file: 'pickup', long: 2.65, half: 0.96, axle: 1.62, share: 6, parks: 10, fits: 'sedan' },
   taxi: { file: 'sedan', long: 2.36, half: 0.92, axle: 1.39, share: 8, parks: 0, sign: true, paint: '#e2b21c' },
-  bus: { file: 'bus', long: 5.3, half: 1.26, axle: 2.5, share: 5, parks: 0, paints: ['#c8372d', '#2f6db3', '#e9ecee', '#2e8a57'] },
+  bus: { file: 'bus', long: 5.3, half: 1.26, axle: 2.5, share: 4, parks: 0, paints: ['#c8372d', '#2f6db3', '#e9ecee', '#2e8a57'] },
   kei: { file: 'hatch', long: 1.72, half: 0.75, axle: 1.09, share: 0, parks: 100, fits: 'kei', scale: 0.85 },
   roadster: { file: 'roadster', long: 2.05, half: 0.89, axle: 1.25, share: 0, parks: 0 },
 };
