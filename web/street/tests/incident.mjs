@@ -72,4 +72,18 @@ assert.ok(placed >= 4, 'the tree is put on open ground where there is any');
   u.update(1 / 30, { x: 9000, y: 2, z: 0 }); assert.equal(u.light.intensity, 0, 'from far away nothing burns');
   console.log(`built: ${group.children.length} parts, the light on in ${lit} of 600 frames, sparks up to ${top.toFixed(1)} m`);
 }
+// the whole town with it (src/world.js): the line stands in the town that is built, and the frames of a windy day run. (This is also the only test here that
+// builds a town with what is in the air, so a name world.js uses without importing it fails here.)
+{ const { stubCanvas } = await import('../tools/shared-ground.mjs'); stubCanvas();
+  const { townSteps } = await import('../src/world.js'), { finish } = await import('../src/steps.js'), { wind } = await import('../src/life.js');
+  const look = { ...preset, conditions: { ...preset.conditions, wind: 2.2 } }, scene = buildScene({ ...raw, incident: { kind: 'downed-line', at: [0, 0], along: null } }, look);
+  const world = finish(townSteps(scene, look, { life: false }));
+  assert.ok(world.incident && world.incident.poles.length >= 2, 'the town that is built knows where the line came down');
+  assert.ok(world.environment.getObjectByName('Downed wire') && world.environment.getObjectByName('Arc light'), 'and the line is in it');
+  assert.ok((scene.quiet || []).some(q => Math.hypot(q.x - world.incident.at[0], q.z - world.incident.at[1]) < 1e-6 && q.r >= 60), "the street's own poles and wires give way to it");
+  const eye = { x: world.incident.stand[0], y: 2, z: world.incident.stand[1] }, middle = { x: 0, y: 2, z: 0 }; for (let f = 0; f < 30; f++) world.update(1 / 30, middle, eye);   // (the ground is not painted again: no canvas here)
+  assert.equal(wind.value, 2.2, 'the wind that was asked for blows');
+  assert.equal(finish(townSteps(buildScene(raw, preset), preset, { life: false })).incident, null, 'a town with no incident has none');
+  console.log('built into a town: ' + world.incident.poles.length + ' poles, 30 frames run');
+}
 console.log('incident ok');
