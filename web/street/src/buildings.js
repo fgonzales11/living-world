@@ -361,7 +361,7 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
           }
         }
         if (!tall) { face('c|#7f8589', 0, L, top - 0.6, top + 0.12); continue; }                                   // the edge of a platform roof
-        face(wall, 0, L, deck - 0.5, top + 0.9); face('c|#8d9296', 0, L, deck - 0.5, deck);                                   // the wall of the storeys above, and the edge of the deck
+        face(wall, 0, L, deck, top + 0.9); face('c|#8d9296', 0, L, deck - 0.5, deck);                                   // the wall of the storeys above, and the edge of the deck
         const bays = Math.floor(L / 3.4), floors = Math.floor((top - deck - 1) / 3.8);
         for (let f = 0; f < floors; f++) for (let k = 0; k < bays; k++) { const t0 = (L - bays * 3.4) / 2 + k * 3.4 + 0.45, y0 = deck + 1.1 + f * 3.8; glaze(Q(t0, y0), Q(t0 + 2.5, y0), Q(t0 + 2.5, y0 + 2.1), Q(t0, y0 + 2.1), n, { sort: 'office', seed: hall.seed + f * 7 + k }); } }
       // columns, on a grid, kept clear of the tracks
