@@ -10,8 +10,8 @@ import { C } from './surface.js';
 const { sin, cos, hypot, min, max, abs, PI, atan2, random } = Math, frac = v => v - Math.floor(v), away = (a, b) => { const d = b - a; return atan2(sin(d), cos(d)); }, pick = list => list[Math.floor(random() * list.length)], tint = c => new THREE.Color(c);
 /** seen: metres to which each kind is drawn; most: how many a herd can hold. */
 const DRAWN = { shepherd: { seen: 120, most: 10 }, beagle: { seen: 90, most: 10 }, pigeon: { seen: 70, most: 56 }, sparrow: { seen: 38, most: 28 }, mallard: { seen: 90, most: 12 }, hen: { seen: 90, most: 12, of: 'mallard' }, goose: { seen: 120, most: 8 }, gull: { seen: 260, most: 8 } };
-const COATS = { shepherd: ['#ffffff', '#c9b9a8', '#8f8a86', '#fff0d8'], beagle: ['#ffffff', '#f3e6d6', '#d9cdbf', '#fff6ea'] }, FEATHERS = { pigeon: ['#ffffff', '#f2f4f8', '#c8ccd4', '#8d929c', '#e8d6c8', '#6f747e'], sparrow: ['#ffffff', '#e8dccb', '#d8cdbd'] };
-const FOOTING = new Set([C.SIDEWALK, C.PROMENADE, C.PLAZA, C.FOOTPATH, C.PLAY, C.GRASS, C.SAND, C.ALLEY]);
+const COATS = { shepherd: ['#ffffff', '#c9b9a8', '#8f8a86', '#fff0d8'], beagle: ['#ffffff', '#f3e6d6', '#d9cdbf', '#fff6ea'] }, FEATHERS = { pigeon: ['#ffffff', '#f2f4f8', '#c8ccd4', '#8d929c', '#e8d6c8', '#a4a8b0'], sparrow: ['#ffffff', '#e8dccb', '#d8cdbd'] };
+const FOOTING = new Set([C.SIDEWALK, C.PROMENADE, C.PLAZA, C.FOOTPATH, C.PLAY, C.SAND, C.ALLEY]);   // (not the lawns: the grass there is taller than a sparrow)
 
 export function createAnimals({ sim, lite = false, warm = null }) {
   const group = new THREE.Group(); group.name = 'Animals'; const herds = {}, asked = {}, dogs = new Map(), flocks = [], M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, 'YXZ'), P = new THREE.Vector3(), V = new THREE.Vector3(), frustum = new THREE.Frustum(), clip = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(), 1), leash = leads(DRAWN.shepherd.most * 2); group.add(leash.group);
@@ -52,21 +52,21 @@ export function createAnimals({ sim, lite = false, warm = null }) {
 
   // ------------------------------------------------------------------ small birds
   const share = () => (world.look === 'night' ? 0.3 : world.look === 'rain' || world.look === 'snow' ? 0.5 : 1), birds = () => flocks.reduce((n, f) => n + (f.kind === 'pigeon' || f.kind === 'sparrow' ? f.birds.length : 0), 0), water = () => flocks.reduce((n, f) => n + (f.afloat ? f.birds.length : 0), 0);
-  /** A stretch of pavement, square or lawn where a flock can sit, `from` to `to` metres from (x, z). */
+  /** A stretch of pavement or square where a flock can sit, `from` to `to` metres from (x, z). */
   function perch(x, z, from, to, { near = null, unseen = false } = {}) {
     for (let k = 0; k < 14; k++) { const a = random() * PI * 2, r = from + random() * (to - from), px = x + sin(a) * r, pz = z + cos(a) * r; if (abs(px) > town.half - 5 || abs(pz) > town.half - 5 || !FOOTING.has(world.surface.classAt(px, pz))) continue; const y = ground(px, pz, null); if (!canStand(px, pz, null) || !canStand(px + 1, pz, null) || !canStand(px, pz + 1, null) || !canStand(px - 1, pz, null) || !canStand(px, pz - 1, null)) continue;
       if (near && hypot(px - near.x, pz - near.z) < 13 || unseen && !hidden(px, y, pz) || sim.people.some(p => hypot(p.x - px, p.z - pz) < 2.5) || flocks.some(f => hypot(f.x - px, f.z - pz) < 7)) continue; return [px, y, pz]; }
     return null;
   }
-  const settle = (f, b) => { for (let k = 0; k < 6; k++) { const a = random() * PI * 2, r = Math.sqrt(random()) * f.wide, x = f.x + sin(a) * r, z = f.z + cos(a) * r; if (canStand(x, z, f.y) && !f.birds.some(o => o !== b && hypot((o.tx ?? o.x) - x, (o.tz ?? o.z) - z) < 0.22)) return [x, z]; } return [f.x, f.z]; };
+  const settle = (f, b) => { for (let k = 0; k < 6; k++) { const a = random() * PI * 2, r = Math.sqrt(random()) * f.wide, x = f.x + sin(a) * r, z = f.z + cos(a) * r; if (canStand(x, z, f.y) && FOOTING.has(world.surface.classAt(x, z)) && !f.birds.some(o => o !== b && hypot((o.tx ?? o.x) - x, (o.tz ?? o.z) - z) < 0.22)) return [x, z]; } return [f.x, f.z]; };
   function flockOut(me, first) {
     const kind = random() < 0.62 ? 'pigeon' : 'sparrow', h = herd(kind), room = Math.round(quality.birds * share()) - birds(); if (!h || room < 3) return; const at = perch(me.x, me.z, first ? 7 : 14, first ? 30 : 48, { unseen: !first }); if (!at) return;
     const n = min(room, h.most - flocks.reduce((s, f) => s + (f.kind === kind ? f.birds.length : 0), 0), kind === 'pigeon' ? 5 + Math.floor(random() * 10) : 4 + Math.floor(random() * 6)); if (n < 2) return; const f = { kind, x: at[0], y: at[1], z: at[2], wide: 0.7 + n * 0.12, birds: [], calm: 0 }; flocks.push(f);
-    for (let i = 0; i < n; i++) { const b = { x: 0, z: 0, y: 0, h: random() * PI * 2, v: 0, wait: random() * 2, doing: 'look', body: new Bird(kind, h.model.joints, random()), color: tint(pick(FEATHERS[kind])), size: 0.93 + random() * 0.14, state: { mode: 'ground' } }; [b.x, b.z] = settle(f, b); b.y = ground(b.x, b.z, f.y); f.birds.push(b); }
+    for (let i = 0; i < n; i++) { const b = { x: 0, z: 0, y: 0, h: random() * PI * 2, v: 0, wait: random() * 2, doing: 'look', body: new Bird(kind, h.model.joints, random()), color: tint(pick(FEATHERS[kind])).multiplyScalar(kind === 'sparrow' ? 1.7 : 1), size: 0.93 + random() * 0.14, state: { mode: 'ground' } }; [b.x, b.z] = settle(f, b); b.y = ground(b.x, b.z, f.y); f.birds.push(b); }
   }
   /** Something comes too near: they are off, those nearest to it first. */
   function scatter(f, x, z, me) {
-    const at = perch(f.x, f.z, 16, 46, { near: { x, z } }); f.calm = 5 + random() * 4; if (at) { f.x = at[0]; f.y = at[1]; f.z = at[2]; } else { const a = atan2(f.x - x, f.z - z); f.x += sin(a) * 130; f.z += cos(a) * 130; f.y += 26; f.gone = true; }
+    let at = null; for (let k = 0; k < 5 && !at; k++) { at = perch(f.x, f.z, 16, 46, { near: { x, z } }); if (at && !clearWay(f.x, f.z, at[0], at[2])) at = null; } f.calm = 5 + random() * 4; if (at) { f.x = at[0]; f.y = at[1]; f.z = at[2]; } else { const a = atan2(f.x - x, f.z - z); f.x += sin(a) * 130; f.z += cos(a) * 130; f.y += 26; f.gone = true; }
     for (const b of f.birds) { b.tx = undefined; const [tx, tz] = f.gone ? [f.x + (random() - 0.5) * 9, f.z + (random() - 0.5) * 9] : settle(f, b); b.tx = tx; b.tz = tz; b.ty = f.gone ? f.y : ground(tx, tz, f.y); b.delay = min(0.7, hypot(b.x - x, b.z - z) * 0.07) + random() * 0.22; b.doing = 'start'; }
   }
   function takeOff(b, f) { const d = hypot(b.tx - b.x, b.tz - b.z), a = atan2(b.tx - b.x, b.tz - b.z), swing = (random() - 0.5) * 0.9, top = max(b.y, b.ty) + 2 + min(7, d * 0.16) * (0.7 + random() * 0.6); b.doing = 'fly'; b.t = 0; b.long = max(1.2, d / (f.kind === 'pigeon' ? 8.5 : 7)); b.path = [[b.x, b.y, b.z], [b.x + sin(a + swing) * d * 0.22, top, b.z + cos(a + swing) * d * 0.22], [b.tx - sin(a - swing) * d * 0.3, top - 0.5, b.tz - cos(a - swing) * d * 0.3], [b.tx, b.ty, b.tz]]; }
@@ -87,7 +87,9 @@ export function createAnimals({ sim, lite = false, warm = null }) {
   }
 
   // ------------------------------------------------------------------ on the water, and over it
-  function* waters() { const list = [], n = 26; for (let j = 0; j < n; j++) { for (let i = 0; i < n; i++) { const x = ((i + 0.5) / n * 2 - 1) * (town.half - 6), z = ((j + 0.5) / n * 2 - 1) * (town.half - 6); if ([[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]].every(([a, b]) => waterAt(x + a, z + b) > -1e5)) list.push([x, z]); } yield 'water'; } return list; }
+  /** Metres to the nearest building round about, 60 at most. */
+  const open = (x, z) => { for (let r = 6; r < 60; r += 6) for (let k = 0; k < 16; k++) if (world.surface.classAt(x + sin(k * PI / 8) * r, z + cos(k * PI / 8) * r) === C.BUILDING) return r; return 60; }, clearWay = (ax, az, bx, bz) => { for (let k = 1; k < 16; k++) if (world.surface.classAt(ax + (bx - ax) * k / 16, az + (bz - az) * k / 16) === C.BUILDING) return false; return true; };
+  function* waters() { const list = [], n = 26; for (let j = 0; j < n; j++) { for (let i = 0; i < n; i++) { const x = ((i + 0.5) / n * 2 - 1) * (town.half - 6), z = ((j + 0.5) / n * 2 - 1) * (town.half - 6); if ([[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]].every(([a, b]) => waterAt(x + a, z + b) > -1e5)) list.push([x, z, open(x, z)]); } yield 'water'; } return list; }
   function afloat(me, first) {
     const room = Math.round(quality.animals * 0.45) - water(), near = wet.filter(([x, z]) => { const d = hypot(x - me.x, z - me.z); return d > (first ? 6 : 18) && d < 85; }); if (!near.length || room < 2) return; const [x, z] = pick(near), y = waterAt(x, z); if (!(first || hidden(x, y, z)) || flocks.some(f => f.afloat && hypot(f.x - x, f.z - z) < 14)) return;
     const geese = random() < 0.3, kinds = geese ? ['goose', 'goose', 'goose'] : ['mallard', 'hen', 'hen', 'mallard', 'hen']; for (const k of new Set(kinds)) if (!herd(k)) return; const f = { kind: 'water', afloat: true, x, y, z, h: random() * PI * 2, birds: [] }; flocks.push(f);
@@ -100,10 +102,9 @@ export function createAnimals({ sim, lite = false, warm = null }) {
       const nx = b.x + sin(b.h) * b.v * dt, nz = b.z + cos(b.h) * b.v * dt, l = waterAt(nx + sin(b.h) * 0.6, nz + cos(b.h) * 0.6); if (l > -1e5) { b.x = nx; b.z = nz; f.y = b.y = b.y + (l - b.y) * min(1, dt * 3); } else b.h += dt * 1.6;
       const wave = world.waveAt?.(b.x, b.z) || 0; b.up = wave; Object.assign(s, { v: b.v, dabble: under ? 1 : 0, look: sin(clock * 0.4 + b.own * 5) * 0.5, y0: -(BIRDS[b.body.kind].draught / BIRDS[b.body.kind].scale) }); });
   }
-  function gulls(me) { if (!herd('gull') || flocks.some(f => f.kind === 'gull')) return; const [x, z] = pick(wet), y = waterAt(x, z), n = min(6, 2 + Math.floor(quality.birds / 12)); flocks.push({ kind: 'gull', x, y, z, birds: Array.from({ length: n }, () => ({ r: 14 + random() * 26, up: 9 + random() * 15, w: (random() < 0.5 ? -1 : 1) * (0.17 + random() * 0.08), a: random() * 7, own: random() * 40, x, y: y + 12, z, h: 0, body: new Bird('gull', herds.gull.model.joints, random()), color: tint('#ffffff'), size: 0.95 + random() * 0.25, state: { mode: 'fly' } })) }); }
+  function gulls(me, first) { if (flocks.some(f => f.kind === 'gull')) return; const near = wet.filter(w => w[2] > 21 && hypot(w[0] - me.x, w[1] - me.z) < 150); if (!near.length || !herd('gull')) return; const [x, z, clear] = pick(near), y = waterAt(x, z); if (!first && !hidden(x, y + 14, z)) return; const n = min(6, 2 + Math.floor(quality.birds / 12)); flocks.push({ kind: 'gull', x, y, z, birds: Array.from({ length: n }, () => ({ r: min(clear - 13, 12 + random() * 26), up: 9 + random() * 15, w: (random() < 0.5 ? -1 : 1) * (0.17 + random() * 0.08), a: random() * 7, own: random() * 40, x, y: y + 12, z, h: 0, body: new Bird('gull', herds.gull.model.joints, random()), color: tint('#ffffff'), size: 0.95 + random() * 0.25, state: { mode: 'fly' } })) }); }
   function soar(f, dt, me) {
-    const home = wet.length ? wet.reduce((a, b) => hypot(b[0] - me.x, b[1] - me.z) < hypot(a[0] - me.x, a[1] - me.z) ? b : a) : [f.x, f.z]; f.x += max(-3 * dt, min(3 * dt, home[0] - f.x)); f.z += max(-3 * dt, min(3 * dt, home[1] - f.z));
-    for (const b of f.birds) { b.a += b.w * dt; const x = f.x + sin(b.a) * b.r + sin(clock * 0.11 + b.own) * 9, z = f.z + cos(b.a) * b.r + cos(clock * 0.09 + b.own) * 9, y = f.y + b.up + sin(clock * 0.23 + b.own) * 3, vx = x - b.x, vz = z - b.z, vy = y - b.y; if (hypot(vx, vz) > 1e-4 && dt) b.h = atan2(vx, vz); b.x = x; b.y = y; b.z = z; Object.assign(b.state, { climb: max(-0.3, min(0.4, vy / max(1e-3, hypot(vx, vz)))), glide: sin(clock * 0.31 + b.own) > -0.25 ? 1 : 0, bank: -Math.sign(b.w) * 0.32, look: sin(clock * 0.5 + b.own) * 0.4 }); }
+    for (const b of f.birds) { b.a += b.w * dt; const x = f.x + sin(b.a) * b.r + sin(clock * 0.11 + b.own) * 5, z = f.z + cos(b.a) * b.r + cos(clock * 0.09 + b.own) * 5, y = f.y + b.up + sin(clock * 0.23 + b.own) * 3, vx = x - b.x, vz = z - b.z, vy = y - b.y; if (hypot(vx, vz) > 1e-4 && dt) b.h = atan2(vx, vz); b.x = x; b.y = y; b.z = z; Object.assign(b.state, { climb: max(-0.3, min(0.4, vy / max(1e-3, hypot(vx, vz)))), glide: sin(clock * 0.31 + b.own) > -0.25 ? 1 : 0, bank: -Math.sign(b.w) * 0.32, look: sin(clock * 0.5 + b.own) * 0.4 }); }
   }
 
   // ------------------------------------------------------------------ all of them
@@ -112,8 +113,8 @@ export function createAnimals({ sim, lite = false, warm = null }) {
   }
   function populate(me, first) {
     dogsOut(first); const most = Math.round(quality.birds * share());
-    for (let i = flocks.length - 1; i >= 0; i--) { const f = flocks[i], b = f.birds[0]; if (!b || (f.kind !== 'gull' && hypot(b.x - me.x, b.z - me.z) > (f.afloat ? 130 : 95)) || (f.gone && f.birds.every(o => o.doing !== 'fly' && o.doing !== 'start')) || (f.kind === 'gull' ? !quality.birds : f.afloat ? !quality.animals : birds() > most + 4 && f.birds.every(o => hidden(o.x, o.y, o.z)))) flocks.splice(i, 1); }
-    if (birds() < most - 2) flockOut(me, first); if (wet.length && !lite) { if (quality.animals > 2) afloat(me, first); if (quality.birds && world.look !== 'night') gulls(me); }
+    for (let i = flocks.length - 1; i >= 0; i--) { const f = flocks[i], b = f.birds[0]; if (!b || (hypot(b.x - me.x, b.z - me.z) > (f.kind === 'gull' ? 230 : f.afloat ? 130 : 95)) || (f.gone && f.birds.every(o => o.doing !== 'fly' && o.doing !== 'start')) || (f.kind === 'gull' ? !quality.birds : f.afloat ? !quality.animals : birds() > most + 4 && f.birds.every(o => hidden(o.x, o.y, o.z)))) flocks.splice(i, 1); }
+    if (birds() < most - 2) flockOut(me, first); if (wet.length && !lite) { if (quality.animals > 2) afloat(me, first); if (quality.birds && world.look !== 'night') gulls(me, first); }
   }
   const shown = (kind, x, y, z, r) => { const d = hypot(x - eye.x, y - eye.y, z - eye.z); return d > DRAWN[kind].seen || (d > 14 && !sees(x, y, z, r)) ? -1 : d; }, level = (d, k) => quality.lite ? 1 : d < quality.near * 0.32 * k ? 0 : d < quality.near * 1.6 * k ? 1 : 2;
   function draw() {

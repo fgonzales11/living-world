@@ -89,7 +89,7 @@ def strands(n=256, m=512, seed=3):
     for lock in range(4):
         w = n / 4; mid = w * (lock + 0.5)
         for _ in range(80):
-            x0 = mid + r.uniform(-0.44, 0.44) * w; end = 0.3 + 0.7 * r.random() ** 1.5; bow = r.uniform(-0.1, 0.1) * w; x = x0 + (mid - x0) * 0.42 * y ** 1.6 + bow * np.sin(y * np.pi * r.uniform(0.7, 1.6)); thick = r.uniform(1.0, 2.5); tone = r.uniform(0.35, 1)
+            x0 = mid + r.uniform(-0.44, 0.44) * w; end = 0.45 + 0.55 * r.random(); bow = r.uniform(-0.1, 0.1) * w; x = x0 + (mid - x0) * 0.74 * y ** 1.5 + bow * np.sin(y * np.pi * r.uniform(0.7, 1.6)); thick = r.uniform(1.4, 3.2); tone = r.uniform(0.35, 1)
             wide = thick * np.clip((end - y) / (0.35 * end), 0, 1) ** 0.6; k = np.clip(wide[:, None] / 2 + 0.5 - np.abs(X[None] - x[:, None]), 0, 1) * (y[:, None] < end); c = np.where(k > 0.3, tone, c); a = np.maximum(a, k)
     for _ in range(3): grown = np.maximum(c, np.maximum(np.roll(c, 1, 1), np.roll(c, -1, 1))); c = np.where(c > 0, c, grown)       # (colour runs a little past the edge, so that no light seam shows)
     return c, a
@@ -97,10 +97,10 @@ def strands(n=256, m=512, seed=3):
 def hair(body, joints):
     """The horse's tail and mane as locks of hair, besides the painted ones: strips that hang from the dock and from the crest of the neck. uv.y runs from root to tip."""
     r = np.random.default_rng(5); name = {j['name']: i for i, j in enumerate(joints)}; P, N, U, J, W, I = [], [], [], [], [], []; pos, jo, we = body['position'], body['joints'], body['weights']
-    def strip(line, side, normal, lock, skin):
+    def strip(line, side, normal, lock, skin, tip=1):                                # (tip: how far down the picture the strip ends; a tail's strips run to a point themselves, the last thin hairs would only be specks)
         base = len(P); n = len(line) - 1
         for k, p in enumerate(line):
-            for e in (-1, 1): P.append(p + side[k] * e); N.append(normal[k]); U.append([(lock + 0.5 + e * 0.48) / 4, k / n]); q, w = skin(k / n, p); J.append(q); W.append(w)
+            for e in (-1, 1): P.append(p + side[k] * e); N.append(normal[k]); U.append([(lock + 0.5 + e * 0.48) / 4, k / n * tip]); q, w = skin(k / n, p); J.append(q); W.append(w)
         for k in range(n): a = base + k * 2; I.extend([a, a + 2, a + 1, a + 1, a + 2, a + 3])
     dock = joints[name['Tail']]['at']; tail = [joints[name[t]]['at'][2] for t in ('Tail', 'Tail1', 'Tail2', 'Tail3')]; ids = [name[t] for t in ('Tail', 'Tail1', 'Tail2', 'Tail3')]
     def along(_, p):
@@ -108,8 +108,8 @@ def hair(body, joints):
     for i in range(58):
         a = r.uniform(0, 2 * np.pi); start = r.uniform(0.02, 0.42) ** 1.2; long = r.uniform(0.62, 1.0) * (1 - start * 0.35); d = np.array([np.cos(a), np.sin(a), 0]); swell = r.uniform(0.02, 0.075); line, side, nor = [], [], []; tw = r.uniform(-0.6, 0.6)
         for k in range(8):
-            t = k / 7; rad = 0.022 + swell * np.sin(min(1, t * 1.25) * np.pi * 0.62) * (1 - 0.35 * t); p = np.array([dock[0], 1.40 - 0.02 * t, dock[2] - 0.06 - start * 0.8 - long * t]) + d * rad; q = a + np.pi / 2 + tw * t; line.append(p); side.append(np.array([np.cos(q), np.sin(q), 0]) * (0.021 + 0.012 * np.sin(np.pi * t)) * (1 - 0.45 * t ** 3)); nor.append(d * 0.9 + np.array([0, 0.3, 0]))
-        strip(line, side, nor, i % 4, along)
+            t = k / 7; rad = 0.022 + swell * np.sin(min(1, t * 1.25) * np.pi * 0.62) * (1 - 0.35 * t); p = np.array([dock[0], 1.40 - 0.02 * t, dock[2] - 0.06 - start * 0.8 - long * t]) + d * rad; q = a + np.pi / 2 + tw * t; line.append(p); side.append(np.array([np.cos(q), np.sin(q), 0]) * (0.021 + 0.012 * np.sin(np.pi * t)) * (1 - 0.8 * t ** 4)); nor.append(d * 0.9 + np.array([0, 0.3, 0]))
+        strip(line, side, nor, i % 4, along, 0.72)
     top = {}
     for z0 in np.arange(0.3, 1.04, 0.02):
         near = (np.abs(pos[:, 2] - z0) < 0.03) & (np.abs(pos[:, 0]) < 0.035) & (pos[:, 1] > 1.45)

@@ -67,8 +67,8 @@ export const BIRDS = {
   sparrow: { scale: 0.62, hops: true, legs: ['Thigh', 'Calf', 'HorseLink', 'Foot'], toe: [0.013, 0, 0.01], span: 0.45, beat: 13, stride: 0.05, tall: 0.1 },
   pigeon: { scale: 1, legs: ['Thigh', 'Calf', 'HorseLink', 'Foot'], toe: [0.0177, 0, 0.0136], span: 0.6, beat: 6.5, stride: 0.15, tall: 0.16 },
   gull: { scale: 1, legs: null, span: 0, beat: 2.6, tall: 0.2, open: true },
-  mallard: { scale: 1.2, legs: ['Thigh', 'Calf', 'Foot', 'Toe0'], toe: [0.04, 0, 0.02], beat: 9, stride: 0.2, tall: 0.3, draught: 0.1 },
-  goose: { scale: 1.1, legs: ['Thigh', 'Calf', 'Foot', 'Toe0'], toe: [0.07, 0, 0.04], beat: 5, stride: 0.34, tall: 0.6, draught: 0.145 },
+  mallard: { scale: 1.2, legs: ['Thigh', 'Calf', 'Foot', 'Toe0'], toe: [0.04, 0, 0.02], beat: 9, stride: 0.2, tall: 0.3, draught: 0.132 },
+  goose: { scale: 1.1, legs: ['Thigh', 'Calf', 'Foot', 'Toe0'], toe: [0.07, 0, 0.04], beat: 5, stride: 0.34, tall: 0.6, draught: 0.215 },
 };
 // a folded wing points to the tail with its outside to the side; open, it points to the side with its outside up: the turns that take it there (left; the right one is its mirror)
 const WING = (() => { const a = [-0.004, -0.062, -0.111], l = hypot(...a); for (let k = 0; k < 3; k++) a[k] /= l; const n = [1 - a[0] * a[0], -a[0] * a[1], -a[0] * a[2]], m = hypot(...n); for (let k = 0; k < 3; k++) n[k] /= m; const c = [a[1] * n[2] - a[2] * n[1], a[2] * n[0] - a[0] * n[2], a[0] * n[1] - a[1] * n[0]]; return [atan2(c[1], c[2]), Math.asin(-c[0]), atan2(n[0], a[0])]; })();
@@ -93,7 +93,7 @@ export class Bird {
     { const r = sk.rest[0], cy = this.up * (swim ? 0.6 : 0.95), cz = small ? 0.005 : 0.0, dy = r[1] - cy, dz = r[2] - cz, c = cos(pitch), d = sin(pitch); sk.move[1] = y + cy + dy * c - dz * d - r[1] - peck * (small ? 0.008 : 0.012); sk.move[2] = cz + dy * d + dz * c - r[2]; }
     sk.set('Pelvis', pitch, 0, s.bank || 0); const i0 = sk.index[neck[0]]; if (bob) { (this.off ??= [0, 0, 0])[2] = bob; sk.slide[i0] = this.off; } else sk.slide[i0] = null;
     // legs: on the ground, folded back in the air, trailing in the water
-    if (this.legs) { if (f > 0.5 || swim) { if (fly) this.away = true; const down = s.flare || 0; for (const c of ['L', 'R']) { sk.set(c + 'Thigh', 1.3 * (1 - down) - pitch * down); sk.set(c + 'Calf', small ? 0.35 : 0.7 * (1 - down)); sk.set(c + K.legs[3], 0.7 * (1 - down)); if (swim) { sk.set(c + 'Thigh', 1.25 + sin(t * 4 * min(1, abs(s.v || 0) * 4) + (c === 'L' ? PI : 0)) * 0.3); sk.set(c + 'Calf', 0.3); } } }
+    if (this.legs) { if (f > 0.5 || swim) { if (fly) this.away = true; const down = s.flare || 0; for (const c of ['L', 'R']) { sk.set(c + 'Thigh', 1.3 * (1 - down) - pitch * down); sk.set(c + 'Calf', small ? 0.35 : 0.7 * (1 - down)); sk.set(c + K.legs[3], 0.7 * (1 - down)); if (swim) { sk.set(c + 'Thigh', 0.35 + sin(t * 5 + (c === 'L' ? PI : 0)) * 0.4 * min(1, abs(s.v || 0) * 5)); sk.set(c + 'Calf', 0.25); } } }
       else { if (this.away) { this.step.set = false; this.away = false; } const hop = K.hops && s.hop; if (hop) this.step.place(s.x, s.z, s.h, s.ground); else this.step.update(dt, s.x, s.z, s.h, K.hops ? 0 : s.v || 0, s.ground);
         sk.solve(0); if (sk.parent[sk.index.LThigh] > 0) for (let i = 1; i <= sk.parent[sk.index.LThigh]; i++) sk.solve(i);
         this.legs.forEach((l, i) => { const q = this.step.feet[i], air = hop ? sin(PI * s.hop) : 0; l.to(q.lx / k, ((s.ground ? q.y - s.y : 0) + q.rise) / k + air * 0.03 / k, q.lz / k - air * 0.012 / k, q.down ? soft(0.7, 1, q.s) * 0.5 * this.step.go + air * 0.5 : sin(PI * q.s) * 0.9); }); } }
