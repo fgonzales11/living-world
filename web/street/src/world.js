@@ -27,6 +27,7 @@ import { skyTexture } from './textures.js';
 import { streetLight, groundContact } from './style/street-light.js';
 import { buildPrecipitation, buildGlows, buildSpills, timeAt } from './atmosphere.js';
 import { quality } from './style/quality.js';
+import { greenBeyond } from './style/foliage.js';
 import { lifeTime, buildNearGrass, buildBirds, buildAir, buildMist, buildRainbow, buildSkyShow } from './life.js';
 
 /** Builds the town. (townSteps is the same work, stopping often: see steps.js.) */
@@ -204,6 +205,7 @@ export function* townSteps(scene, preset, options = {}) {
         environment.add(trees);
       }
       if (items.length) {
+        { const green = greenBeyond(scene); if (green) for (let k = items.length - 1; k >= 0; k--) { const g = green.kind(items[k].x, items[k].z); if (g >= 1 && g <= 3) items.splice(k, 1); } }   // no invented block in a park or a wood of the map
         yield 'beyond items'; const v = [[-0.5, 0, -0.5], [0.5, 0, -0.5], [0.5, 0, 0.5], [-0.5, 0, 0.5], [0, 1, -0.5], [0, 1, 0.5]], tri = [[0, 3, 5], [0, 5, 4], [1, 4, 5], [1, 5, 2], [0, 4, 1], [3, 2, 5]];
         const roof = new THREE.BufferGeometry(); roof.setAttribute('position', new THREE.Float32BufferAttribute(tri.flat().flatMap(n => v[n]), 3)); roof.computeVertexNormals();
         if(district) {

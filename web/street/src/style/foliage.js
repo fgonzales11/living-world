@@ -22,17 +22,17 @@ export function greenBeyond(scene) { if (!scene || typeof scene !== 'object') re
 export function treeLod() {
   const U = { eye: { value: new THREE.Vector3() }, reach: { value: new THREE.Vector4(160, 24, 1500, 120) } }, cells = [], kinds = [], rows = [];
   /** Lets a material of the trees thin out to nothing as its tree nears the end of what is drawn leaf by leaf. */
-  const fade = material => {
+  const fade = (material, whole = false) => {                                        // whole: to the end of what is drawn at all (the shade on the ground)
     const before = material.onBeforeCompile, key = material.customProgramCacheKey;
     material.onBeforeCompile = (shader, renderer) => { before?.call(material, shader, renderer); shader.uniforms.uLodEye = U.eye; shader.uniforms.uLodReach = U.reach;
       shader.vertexShader = 'uniform vec3 uLodEye; uniform vec4 uLodReach; varying float vLodFade;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
-          vLodFade = 1.0 - smoothstep(uLodReach.x - uLodReach.y, uLodReach.x, distance(instanceMatrix[3].xyz, uLodEye));
+          vLodFade = 1.0 - smoothstep(uLodReach.${whole ? 'z' : 'x'} - uLodReach.${whole ? 'w' : 'y'}, uLodReach.${whole ? 'z' : 'x'}, distance(instanceMatrix[3].xyz, uLodEye));
         #else
           vLodFade = 1.0;
         #endif`);
       shader.fragmentShader = 'varying float vLodFade;\n' + shader.fragmentShader.replace(/void main\(\) \{/, `void main() {\n  if (vLodFade < 1.0 && vLodFade <= ${IGN}) discard;`); };
-    material.customProgramCacheKey = () => (key ? key.call(material) : '') + '|lod';
+    material.customProgramCacheKey = () => (key ? key.call(material) : '') + (whole ? '|lod-whole' : '|lod');
     return material;
   };
   /** The same as instancedByArea, in areas this hides beyond the leaves' reach. */
@@ -114,7 +114,7 @@ export function treeLod() {
         .replace('#include <map_fragment>', `vec2 quad = clamp(vQuad, 0.012, 0.988); vec4 leafy = treeAt(uAtlas, quad);
           if (leafy.a < 0.4) discard;
           // lit as the leaves are: darker within and below the crown, lighter at its top and rim
-          diffuseColor.rgb *= leafy.rgb / leafy.a * vFade.z * mix(0.7, 1.12, smoothstep(0.1, 0.9, quad.y)) * 1.1;`)
+          diffuseColor.rgb *= leafy.rgb / leafy.a * vFade.z * mix(0.6, 1.05, smoothstep(0.1, 0.9, quad.y)) * 0.94;`)
         .replace('#include <normal_fragment_maps>', `vec4 way = treeAt(uAtlasN, quad); vec3 nl = way.xyz / max(way.a, 0.4) * 2.0 - 1.0, nw = vec3(nl.x * vTurn.x + nl.z * vTurn.y, nl.y, -nl.x * vTurn.y + nl.z * vTurn.x);
           vec2 ball = (quad - vec2(0.5, 0.56)) * 2.5; vec3 round2 = vRight * ball.x + vUpB * ball.y + vDir * sqrt(max(0.05, 1.0 - dot(ball, ball)));
           normal = normalize((viewMatrix * vec4(normalize(nw) * 0.55 + normalize(round2), 0.0)).xyz);`)
@@ -171,7 +171,7 @@ export function treeLod() {
     const r = leaves + CELL * 0.71 + 2; for (const c of cells) { const dx = c.x - eye.x, dz = c.z - eye.z; c.mesh.visible = dx * dx + dz * dz < r * r; }
     if (mesh && far) { let lo = 0, hi = far.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (far[mid] <= trees) lo = mid + 1; else hi = mid; } mesh.geometry.instanceCount = blobs.geometry.instanceCount = inside + lo; }
   }
-  return { fade, split, kind, beyond, bake, update, group, get count() { return far ? far.length : 0; }, get ready() { return baked >= kinds.length; } };
+  return { fade, split, kind, beyond, bake, update, group, get count() { return far ? far.length : 0; }, get ready() { return !mesh || baked >= kinds.length; } };
 }
 
 /** The ground of the parks and woods beyond the square: the apron there is one plain tone, and trees on it stood on bare earth. */
@@ -189,7 +189,7 @@ function greenCarpet(plan, preset, half, ground, U) {
   if (!idx.length) { map.dispose(); return null; }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   const G = preset.ground || {}, material = new THREE.MeshLambertMaterial({ color: '#ffffff', transparent: true, depthWrite: false, map });
-  material.onBeforeCompile = shader => { Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uGrass: { value: new THREE.Color(G.grass || '#6f9a4f') }, uWood: { value: new THREE.Color(G.wood || G.grass || '#5d7f47').multiplyScalar(0.8) }, uSpan: { value: plan.extent } });
+  material.onBeforeCompile = shader => { Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uGrass: { value: new THREE.Color(G.grass || '#6f9a4f').lerp(new THREE.Color('#b9c8a6'), 0.5).multiplyScalar(0.8) }, uWood: { value: new THREE.Color(G.wood || G.grass || '#5d7f47').lerp(new THREE.Color('#b9c8a6'), 0.35).multiplyScalar(0.66) }, uSpan: { value: plan.extent } });
     shader.vertexShader = 'varying vec3 vLand;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLand = position;');
     shader.fragmentShader = 'uniform vec3 uLodEye; uniform vec4 uLodReach; uniform vec3 uGrass; uniform vec3 uWood; uniform float uSpan; varying vec3 vLand;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
       vec4 land = texture2D(map, (vLand.xz + uSpan) / (2.0 * uSpan));

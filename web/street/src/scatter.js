@@ -334,7 +334,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
   { const under = []; for (const [species, items] of Object.entries(bySpecies)) { const sp = spec.species[species], small = sp.shape.startsWith('pot') || sp.shape === 'bush';
       for (const t of items) { const r = small ? 0.62 * t.sx : Math.min(2.4, 0.6 + 0.2 * t.sx); const hx = (surface.heightAt(t.x + r, t.z) - surface.heightAt(t.x - r, t.z)) / (2 * r), hz = (surface.heightAt(t.x, t.z + r) - surface.heightAt(t.x, t.z - r)) / (2 * r), n = Math.hypot(hx, hz, 1);
         under.push({ x: t.x, y: surface.heightAt(t.x, t.z), z: t.z, rx: r, up: [-hx / n, 1 / n, -hz / n] }); } }   // the soft shadow lies on the slope (level, it stood out of a hillside as a black ellipse)
-    if (under.length) group.add(contactShadows(under, 'Contact shadows (plants)')); }
+    if (under.length) group.add(contactShadows(under, 'Contact shadows (plants)')); }                    // (they end where the plants end: buildTrees' lod, below)
   if(preset.architecturalDetail) {
     // Use the directional irradiance after shadow sampling. A leaf facing
     // away from the sun can transmit light even when Lambert diffuse is zero.
@@ -367,7 +367,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
     };
   }
   const lod = treeLod(); group.userData.lod = lod; group.userData.spec = spec;                        // how far each is drawn, and as what (style/foliage.js)
-  const plain = new Map([material, barkMaterial, cardMaterial].map(m => { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; lod.fade(m); return [m, c]; }));   // (pots keep materials that do not thin out: they have no far picture)
+  const plain = new Map([material, barkMaterial, cardMaterial].map(m => { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; lod.fade(m); return [m, c]; })); { const shade = group.getObjectByName('Contact shadows (plants)'); if (shade) lod.fade(shade.material, true); }   // (pots keep materials that do not thin out: they have no far picture)
   for (const [species, items] of Object.entries(bySpecies)) if (items.length) { yield 'species';
     const { core, trunk, fringe } = treeGeometry(spec.species[species],preset.architecturalDetail && spec.species[species].height[1]>2.5);
     // pots and shrubs are small: split by area and drawn only within 110 m. Trees are always drawn.
