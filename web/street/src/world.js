@@ -4,7 +4,7 @@ import {edgeWalk} from './edge-walk.js';
 import {fringePlan} from './style/fringe.js';
 import {buildingInfo,findCourts,layCourts} from './tower-court.js';
 import { wallSteps } from './style/wall-visibility.js';
-import {skyAccess} from './style/sky-access.js';
+import {skyAccessSteps} from './style/sky-access.js';
 import {attachSkyAccess,attachStreetBounce} from './style/surfaces.js';
 import {neighbourhood,distantDistrict,fringeGround} from './style/district.js';
 import { aroundPlan, townAround, wallColours } from './style/around.js';
@@ -273,7 +273,7 @@ export function* townSteps(scene, preset, options = {}) {
   Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, near: 1, far: 700 });
   Object.assign(sun.shadow, SUN_BIAS);
   environment.add(sky, hemi, sun, sun.target);
-  const access=preset.architecturalDetail && !mood.night ? skyAccess(site,surface,direction) : null;
+  const access=preset.architecturalDetail && !mood.night ? yield* skyAccessSteps(site,surface,direction) : null;
   if(access)attachSkyAccess(city,access);
   const panes=buildings.glazing?.uniforms;
   if(access&&panes){

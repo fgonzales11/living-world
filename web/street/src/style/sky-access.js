@@ -1,10 +1,12 @@
 import {facadeReflectance} from './street-finish.js';
 import {shadowHeights,wallFraction} from './sun-survey.js';
 import * as THREE from 'three';
+import {finish} from '../steps.js';
 
 // A low-resolution horizon survey at pedestrian height. Pack open sky,
 // nearby facing walls and the ground level into one town-space lookup.
-export function skyAccess(scene,surface,sun){
+/** The survey between the frames of a town on screen: it says 'sky survey' every few rows (world.js). */
+export function* skyAccessSteps(scene,surface,sun){
   const size=scene.size,n=Math.max(48,Math.min(512,Math.ceil(size/1.4))),step=size/n;
   const canvas=document.createElement('canvas');canvas.width=canvas.height=n;
   const ctx=canvas.getContext('2d');
@@ -24,18 +26,21 @@ export function skyAccess(scene,surface,sun){
   const heights=ctx.getImageData(0,0,n,n).data;
   const data=new Uint8Array(n*n*4),y=new Float32Array(n*n);
   let low=Infinity,high=-Infinity;
-  for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+  yield 'sky survey';
+  for(let z=0;z<n;z++){ if((z&15)===15)yield 'sky survey'; for(let x=0;x<n;x++){
     const ground=surface.heightAt((x+.5)*step-size/2,(z+.5)*step-size/2);
     y[z*n+x]=ground;low=Math.min(low,ground);high=Math.max(high,ground);
-  }
+  }}
+  yield 'sky survey';
   const span=Math.max(1,high-low);
   const shadow=shadowHeights(n,step,y,heights,sun);
+  yield 'sky survey';
   const gain=Array.from({length:12},(_,i)=>Math.max(0,-Math.cos(i*Math.PI/6)*sun.x-Math.sin(i*Math.PI/6)*sun.z));
   const rays=Array.from({length:12},(_,i)=>[3,6,11,19,34,56].map(r=>{
     const angle=i*Math.PI/6;
     return [Math.round(Math.cos(angle)*r/step),Math.round(Math.sin(angle)*r/step),1/r];
   }));
-  for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+  for(let z=0;z<n;z++){ if((z&3)===3)yield 'sky survey'; for(let x=0;x<n;x++){
     const i=z*n+x;
     let open=0,near=0,bounce=0,sector=0;
     for(const ray of rays){
@@ -63,11 +68,11 @@ export function skyAccess(scene,surface,sun){
     data[4*i]=Math.round(255*open/12);
     data[4*i+1]=Math.round(255*near/12);
     data[4*i+2]=Math.round(255*(y[i]-low)/span);data[4*i+3]=Math.round(255*Math.min(1,bounce/4));
-  }
+  }}
   // Diffuse transfer is broad. Soften angular aliasing on the survey,
   // leaving height, ground contact and the direct shadow map intact.
   const blurred=new Uint8Array(n*n);
-  for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+  for(let z=0;z<n;z++){ if((z&31)===31)yield 'sky survey'; for(let x=0;x<n;x++){
     let total=0,w=0;
     for(let dz=-2;dz<=2;dz++)for(let dx=-2;dx<=2;dx++){
       const a=x+dx,b=z+dz;
@@ -76,7 +81,7 @@ export function skyAccess(scene,surface,sun){
       total+=data[(b*n+a)*4+3]*k;w+=k;
     }
     blurred[z*n+x]=Math.round(total/w);
-  }
+  }}
   for(let i=0;i<blurred.length;i++)data[i*4+3]=blurred[i];
   const map=new THREE.DataTexture(data,n,n);
   map.magFilter=map.minFilter=THREE.LinearFilter;map.needsUpdate=true;
@@ -90,3 +95,4 @@ export function skyAccess(scene,surface,sun){
   survey.magFilter=survey.minFilter=THREE.LinearFilter;survey.needsUpdate=true;
   return {map,survey,sun:sun.clone(),strength:{value:1},params:new THREE.Vector3(1/size,low,span)};
 }
+export const skyAccess=(...a)=>finish(skyAccessSteps(...a));

@@ -363,7 +363,7 @@ export function* cityBlockSteps(mesh) {
     if(id===undefined){id=counts.length;bins.set(key,id);counts.push(0);}
     ids[j]=id;
     counts[id]++;
-    if(j%60000===59999)yield 'blocks';
+    if(j%12000===11999)yield 'blocks';
   }
   if(counts.length<2)return [mesh];
   const blocks=counts.map(()=>new THREE.BufferGeometry());
@@ -376,7 +376,7 @@ export function* cityBlockSteps(mesh) {
       let pos=offsets[id];
       for(let k=0;k<stride;k++)dest[pos++]=a.array[src++];
       offsets[id]=pos;
-      if(i%60000===59999)yield 'blocks';
+      if(i%20000===19999)yield 'blocks';
     }
     blocks.forEach((b,i)=>b.setAttribute(name,new THREE.BufferAttribute(buffers[i],a.itemSize,a.normalized)));
     g.deleteAttribute(name); yield 'blocks';
