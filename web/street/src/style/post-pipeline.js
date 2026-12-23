@@ -19,9 +19,9 @@ export const FINISH_LOOK = {
   crisp: { sunny: { exposure: 1.1, contrast: 1.12, saturation: 1.16, ao: 1.25, tint: [1.045, 1.0, 0.94] } },
 };
 // Looks are tuned per weather skin; `exposure` reproduces the v6 exposure values.
-/** How dim the daylight is, 0 to 1, for an eye that has got used to it: a sky full of rain or snow, or the sun near the horizon. A finish that is drawn has none of it. */
+/** How dim the daylight is, 0 to 1 and with the sun on the horizon to 2, for an eye that has got used to it: a sky full of rain or snow, or the sun near the horizon. A finish that is drawn has none of it. */
 const DIM = { real: { sunny: 0, rain: 0.9, snow: 0.35, night: 0.45 }, crisp: { sunny: 0, rain: 0.9, snow: 0.35, night: 0.45 } };
-export const dimness = (sky, height = 1) => sky < 0 ? 0 : Math.max(sky, 0.95 * Math.min(1, Math.max(0, (0.42 - height) / 0.3)));
+export const dimness = (sky, height = 1) => sky < 0 ? 0 : Math.max(sky, 0.95 * Math.min(1, Math.max(0, (0.42 - height) / 0.3)) + 1.15 * Math.min(1, Math.max(0, (0.18 - height) / 0.12)));
 export const WEATHER_LOOK = {
   sunny: { exposure: 1.06, bloom: 0.24, threshold: 0.9, ao: 0.74, saturation: 1.07, contrast: 1.05, tint: [1.03, 1.0, 0.955], vignette: 0.16 },   // a warm, gathered daylight: the greens lean to yellow, the shadows stay soft
   rain:  { exposure: 1.05, bloom: 0.26, threshold: 0.85, ao: 0.70, saturation: 0.90, contrast: 1.03, tint: [0.97, 1.0, 1.03], vignette: 0.24 },
@@ -259,8 +259,8 @@ void main() {
   c = mix(vec3(luma), c, saturation);
   /* Under a grey sky or a low sun the brightest thing in view is not bright, and an eye opens up to what lies in the shade: under a tree in rain it still sees leaves and
      earth. (A film's curve closes there and leaves them black.) Only what is dark is lifted, and the darker it is the more, so the rest of the picture stays as it is. */
-  if (dimLight > 0.0 && !sky) c *= 1.0 + dimLight * 1.25 * 0.045 / (0.045 + luma);
-  c = max((c - 0.5) * contrast + 0.5, c * mix(0.45, 0.88, dimLight));   // contrast, with a floor: the plain formula sent every dark colour in shade below zero, so dark things in shadow (a manhole, a tree trunk, a charcoal wall) came out as flat black shapes
+  if (dimLight > 0.0 && !sky) { float knee = mix(0.045, 0.07, clamp(dimLight - 1.0, 0.0, 1.0)); c *= 1.0 + dimLight * 1.25 * knee / (knee + luma); }
+  c = max((c - 0.5) * contrast + 0.5, c * mix(0.45, 0.88, min(dimLight, 1.0)));   // contrast, with a floor: the plain formula sent every dark colour in shade below zero, so dark things in shadow (a manhole, a tree trunk, a charcoal wall) came out as flat black shapes
   if (air > 0.0 && !sky) {
     // Keep the foreground clear and separate successive blocks with distance.
     float distanceM = max(0.0, toonDepth(vUv) - 14.0);
