@@ -1,0 +1,70 @@
+// Walks in a straight line through several squares of the built street page and fails when walking on would stop the picture or fill the memory:
+//   npm run live:build && node web/street/tools/walk-check.mjs dist-live "at=37.8080,-122.4100&name=SF&size=250" [squares=3] [heading=2.42] [--draw] [--step=15] [--grow=25] [--speed=10] [--quality=ultra] [--profile=out.cpuprofile] [--slow=120]
+// It says: the longest steps of the background job (play.js, hakoniwaTrace), the frames above --slow ms and what was in them, the programs linked and the
+// largest uploads inside frames, whether each town left behind was collected (WeakRef + gc), and the heap and the graphics memory after each crossing.
+// Without --draw the picture itself is not drawn (no graphics card here: SwiftShader would take seconds a frame); everything else is as in the page.
+import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+const { chromium } = require('playwright');
+const args = process.argv.slice(2), flag = (n, d) => { const a = args.find(a => a.startsWith(`--${n}`)); return a ? (a.includes('=') ? a.split('=')[1] : true) : d; };
+const [dir, query, squares = '3', heading = '2.42'] = args.filter(a => !a.startsWith('--'));
+if (!dir || !query) { console.log('usage: walk-check.mjs <built folder> "<query of street.html>" [squares] [heading] [--draw] [--step=ms] [--grow=MB] [--speed=m/s] [--profile=file]'); process.exit(2); }
+const draw = flag('draw', false), maxStep = +flag('step', 15), grow = +flag('grow', 25), speed = +flag('speed', 10), level = flag('quality', 'ultra'), slowMs = +flag('slow', 120), profileTo = flag('profile', '');
+const T = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.glb': 'model/gltf-binary', '.wasm': 'application/wasm' };
+const srv = http.createServer((q, r) => { const p = path.join(dir, decodeURIComponent(q.url.split('?')[0])); if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': T[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(r); }).listen(0);
+await new Promise(r => srv.on('listening', r));
+const b = await chromium.launch({ executablePath: process.env.CHROMIUM || '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--js-flags=--expose-gc', '--enable-precise-memory-info'] });
+const pg = await b.newPage({ viewport: { width: 640, height: 360 } }); pg.on('pageerror', e => console.log('PAGEERR', e.message, e.stack?.slice(0, 500)));
+pg.on('console', m => { if (m.type() === 'error' && !/GPU stall|swiftshader/i.test(m.text())) console.log('error', m.text().slice(0, 400)); });
+await pg.addInitScript(() => {
+  sessionStorage.setItem('lb.force', '1'); const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = f => window.__hold ? 0 : raf(f);
+  // every WebGL call that can stop a frame is timed: G.calls [name, ms, detail] since the last G.take()
+  const G = window.__gl = { calls: [], links: 0, inDraw: 0, take() { const c = G.calls; G.calls = []; return c; } };
+  const P = WebGL2RenderingContext.prototype, wrap = (n, detail) => { const f = P[n]; P[n] = function (...a) { const t = performance.now(), r = f.apply(this, a), ms = performance.now() - t; if (n === 'linkProgram') { G.links++; if (!/compileAsync/.test(new Error().stack)) G.inDraw++; } if (ms > 2 || n === 'linkProgram') G.calls.push([n, ms, detail?.(a) ?? '']); return r; }; };
+  for (const n of ['linkProgram', 'getProgramInfoLog', 'getProgramParameter', 'getShaderInfoLog', 'getUniformLocation', 'getActiveUniform', 'useProgram', 'clientWaitSync', 'finish', 'readPixels', 'drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'generateMipmap']) wrap(n);
+  for (const n of ['texImage2D', 'texSubImage2D', 'texStorage2D', 'texImage3D', 'texSubImage3D']) wrap(n, a => { const w = n === 'texStorage2D' ? [a[3], a[4]] : n.includes('Sub') ? [a[4], a[5]] : [a[3], a[4]]; return typeof w[0] === 'number' ? w.join('x') : `${a.at(-1)?.width}x${a.at(-1)?.height}`; });
+  for (const n of ['bufferData', 'bufferSubData']) wrap(n, a => `${Math.round((a[1]?.byteLength ?? a[1] ?? 0) / 1024)}k`);
+});
+const t0 = Date.now(); await pg.goto(`http://localhost:${srv.address().port}/street.html?${query}`);
+await pg.waitForFunction(() => globalThis.hakoniwa?.state?.world && document.getElementById('veil')?.classList.contains('out'), null, { timeout: 300000, polling: 500 }); console.log('built', ((Date.now() - t0) / 1000).toFixed(1) + 's');
+await pg.evaluate(async ({ draw, level }) => { window.__hold = true; const g = hakoniwa.game; g.setQuality(level); g.setAuto(false); if (!draw) g.pipeline.render = () => {};
+  for (let i = 0; i < 40; i++) { g.stepFrame(33); await new Promise(r => setTimeout(r, 5)); } }, { draw, level });
+const cdp = await pg.context().newCDPSession(pg);
+if (profileTo) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
+const out = await pg.evaluate(async ({ squares, h, speed, slowMs }) => {
+  const g = hakoniwa.game, p = g.player.position, mem = () => { gc(); gc(); return Math.round(performance.memory.usedJSHeapSize / 1048576); }, gpu = () => ({ ...g.renderer.info.memory, programs: g.renderer.info.programs.length });
+  const slow = [], frames = [], swaps = [], towns = [], late = [], known = new Set(g.renderer.info.programs), inFrame = { links: 0, calls: {} }; globalThis.hakoniwaTrace = []; g.keys.add('KeyW'); g.face?.(h);
+  let w = hakoniwa.state.world, last = performance.now(), built = 0; const T0 = last, start = { heap: mem(), gpu: gpu() }; __gl.take(); __gl.links = __gl.inDraw = 0;
+  while (swaps.length < squares && performance.now() - T0 < 600000) {
+    const now = performance.now(), d = Math.min(0.1, (now - last) / 1000) * speed; last = now; p.x += Math.sin(h) * d; p.z += Math.cos(h) * d;
+    const n = hakoniwaTrace.length, a = performance.now(); g.stepFrame(33); const ms = performance.now() - a, calls = __gl.take(), steps = hakoniwaTrace.slice(n);
+    if (__gl.inDraw) { late.push([Math.round(a - T0), __gl.inDraw, g.renderer.info.programs.filter(q => !known.has(q)).map(q => q.name).join(',')]); __gl.inDraw = 0; } for (const q of g.renderer.info.programs) known.add(q);
+    frames.push(ms); for (const [name, t] of calls) { const e = inFrame.calls[name] ||= [0, 0, 0]; e[0]++; e[1] += t; e[2] = Math.max(e[2], t); }
+    if (ms > slowMs) slow.push([Math.round(a - T0), Math.round(ms), steps.filter(e => e[1] > 8).map(e => e[0] + ':' + Math.round(e[1])).join(' '), calls.filter(c => c[1] > 8).map(c => `${c[0]}${c[2] ? '(' + c[2] + ')' : ''}:${Math.round(c[1])}`).join(' '), Math.round(ms - steps.reduce((s, e) => s + e[1], 0))]);
+    if (hakoniwa.state.world !== w) { towns.push(new WeakRef(w)); w = null; await new Promise(r => setTimeout(r, 0)); w = hakoniwa.state.world; swaps.push({ at: Math.round(a - T0), frame: Math.round(ms), links: __gl.links }); }
+    await new Promise(r => setTimeout(r, 1));
+  }
+  g.keys.delete('KeyW'); const end = performance.now() + 20000; let idle = 0;                       // the town left behind is taken apart between the frames: wait until nothing is left to do, and a little longer
+  while (performance.now() < end && idle < 40) { const n = hakoniwaTrace.length; g.stepFrame(33); idle = hakoniwaTrace.length === n ? idle + 1 : 0; await new Promise(r => setTimeout(r, 5)); }
+  w = null; await new Promise(r => setTimeout(r, 50)); const heap = mem(); await new Promise(r => setTimeout(r, 50)); gc();
+  const by = {}; for (const [n, ms] of hakoniwaTrace) { const e = by[n] ||= [0, 0, 0]; e[0]++; e[1] += ms; e[2] = Math.max(e[2], ms); }
+  frames.sort((a, b) => a - b); const q = f => Math.round(frames[Math.min(frames.length - 1, Math.floor(frames.length * f))] * 10) / 10;
+  return { slow, swaps, start, end: { heap: mem(), gpu: gpu() }, alive: towns.map(t => Boolean(t.deref())), frames: { n: frames.length, median: q(0.5), p95: q(0.95), p99: q(0.99), longest: q(1) }, links: __gl.links, late,
+    calls: Object.entries(inFrame.calls).sort((a, b) => b[1][2] - a[1][2]).map(([n, e]) => `${n} n${e[0]} sum${Math.round(e[1])} max${Math.round(e[2])}`),
+    steps: Object.entries(by).sort((a, b) => b[1][2] - a[1][2]).map(([n, e]) => [n, e[0], Math.round(e[1]), Math.round(e[2] * 10) / 10]), took: Math.round((performance.now() - T0) / 1000), heap };
+}, { squares: +squares, h: +heading, speed, slowMs });
+if (profileTo) { const { profile } = await cdp.send('Profiler.stop'); fs.writeFileSync(profileTo, JSON.stringify(profile)); }
+await b.close(); srv.close();
+console.log(`${out.swaps.length} squares crossed in ${out.took} s; frames ${JSON.stringify(out.frames)}`);
+console.log('slow frames [ms into the walk, ms, steps, WebGL calls, ms outside the steps]:'); for (const s of out.slow) console.log(' ', JSON.stringify(s));
+console.log('steps of the background job [name, times, ms in all, longest]:'); for (const s of out.steps.slice(0, +flag('top', 24))) console.log(' ', s.join(' '));
+console.log('WebGL calls above 2 ms inside frames:', out.calls.join(' | ') || 'none', `; programs linked while walking: ${out.links}`);
+console.log('programs first made while a frame was drawn, not ahead of it [ms, how many, kinds]:', JSON.stringify(out.late));
+console.log('crossings:', JSON.stringify(out.swaps)); console.log('start', JSON.stringify(out.start)); console.log('end  ', JSON.stringify(out.end));
+const bad = [];
+if (out.swaps.length < +squares) bad.push(`only ${out.swaps.length} of ${squares} squares were crossed`);
+if (out.alive.some(Boolean)) bad.push(`towns left behind and still held: ${out.alive.map((a, i) => a ? i + 1 : '').filter(Boolean).join(', ')} of ${out.alive.length}`);
+const long = out.steps.filter(s => s[3] > maxStep); if (long.length) bad.push(`steps above ${maxStep} ms: ${long.map(s => `${s[0]} ${s[3]}`).join(', ')}`);
+if (out.end.heap - out.start.heap > grow) bad.push(`the heap grew from ${out.start.heap} to ${out.end.heap} MB`);
+for (const k of ['geometries', 'textures']) if (out.end.gpu[k] > out.start.gpu[k] * 1.25 + 20) bad.push(`${k} on the graphics card grew from ${out.start.gpu[k]} to ${out.end.gpu[k]}`);
+if (bad.length) { console.log('FAILED\n  ' + bad.join('\n  ')); process.exit(1); } console.log('ok');
