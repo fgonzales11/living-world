@@ -13,6 +13,9 @@ export const KERB = {
   most: { ultra: 40, high: 24, medium: 12, low: 6 },   // how many stand within `within` metres of the one who plays, by level of quality
   lite: 4,                                              // and on a small device, whatever the level
   within: 150,
+  beyond: 20,                                           // a car that stands stays until it is this much further off than that
+  far: 90,                                              // further off than this a car may come or go though it is in view
+  near: 8,                                              // and none comes nearer than this to the one who plays, seen or not
   gap: 0.25,                                            // between the car's side and the kerb
   path: 1.45,                                           // half the width a lane's traffic sweeps where the lane has no width of its own: a bus and a hand's breadth
   clear: 0.25,                                          // kept between a car that stands and what a lane's traffic sweeps
@@ -63,16 +66,17 @@ export function lanePaths(graph, routes = []) {
  * skip(road): roads to leave alone (a bridge, a tunnel), free(place): whether the ground there is carriageway with a kerb beside it (optional: the caller
  * knows the ground, this file only the map) }.
  */
-export function kerbSlots(town) {
+export function* kerbSteps(town) {
   const { graph, side = 'left', routes = [], crossings = [], clear = [], taken = [], skip = null, free = null } = town, slots = [];
-  const cell = 6, key = (x, z) => Math.floor(x / cell) + ':' + Math.floor(z / cell), grid = new Map(), add = (x, z, v) => { const k = key(x, z); (grid.get(k) || grid.set(k, []).get(k)).push(v); };
-  for (const p of lanePaths(graph, routes)) for (const [x, z] of along(p.pts, 0.5)) add(x, z, { x, z, r: p.half + p.room });
+  const cell = 6, key = (cx, cz) => (cx + 32768) * 65536 + cz + 32768, grid = new Map(), add = (x, z, v) => { const k = key(Math.floor(x / cell), Math.floor(z / cell)); (grid.get(k) || grid.set(k, []).get(k)).push(v); };
+  let n = 0; for (const p of lanePaths(graph, routes)) { for (const [x, z] of along(p.pts, 0.5)) add(x, z, { x, z, r: p.half + p.room }); if (++n % 12 === 0) yield 'kerb lanes'; }
   for (const c of crossings) for (const [x, z] of along([c.a, c.b], 0.4)) add(x, z, { x, z, r: KERB.crossing });
   for (const c of clear) add(c.x, c.z, { x: c.x, z: c.z, r: c.r });
+  yield 'kerb lanes';
   const reach = Math.max(KERB.stop, ...clear.map(c => c.r)) + 4, span = Math.ceil(reach / cell);
   const stands = taken.map(t => ({ ...t, heading: t.heading ?? t.rot ?? 0 }));
   const blocked = o => { const cx = Math.floor(o.x / cell), cz = Math.floor(o.z / cell);
-    for (let i = -span; i <= span; i++) for (let j = -span; j <= span; j++) for (const p of grid.get((cx + i) + ':' + (cz + j)) || []) if (away(o, p.x, p.z) < p.r) return true;
+    for (let i = -span; i <= span; i++) for (let j = -span; j <= span; j++) for (const p of grid.get(key(cx + i, cz + j)) || []) if (away(o, p.x, p.z) < p.r) return true;
     return stands.some(t => touch(o, t, KERB.apart)) || slots.some(t => touch(o, t, KERB.apart)); };
   for (const r of graph.roads) {
     if (!KERB.kinds.includes(r.kind) || !(r.length > 2 * KERB.corner + 4) || r.center.length < 2 || skip?.(r)) continue;
@@ -88,7 +92,9 @@ export function kerbSlots(town) {
           bent = Math.abs(a[2] * b[3] - a[3] * b[2]) > 0.06; if (bent || dice(at[0], at[1], 4) < KERB.missing) break;      // (a car does not stand round a bend; and some places are empty)
           const c = { x: at[0] + at[3] * off, z: at[1] - at[2] * off, heading: Math.atan2(at[2] * flow, at[3] * flow), long, half, kind, road: r.id, side: s, kerb: [at[3] * s, -at[2] * s], rank: dice(at[0], at[1], 3), next: mid + long + KERB.between[0] + dice(at[0], at[1], 5) * (KERB.between[1] - KERB.between[0]) };   // (kerb: the way from the car to its kerb)
           c.rot = c.heading; if (!blocked(c) && (!free || free(c))) { o = c; break; }
+          yield 'kerb';
         }
+        yield 'kerb';
         if (!o) { d += bent ? 2 : 2 * long + 1; if (d + 2 > r.length - KERB.corner) break; continue; }
         slots.push(o); d = o.next; delete o.next;
       }
@@ -97,9 +103,23 @@ export function kerbSlots(town) {
   return slots;
 }
 
-/** Of the places, those shown: the first `most` by their rank among those within `within` of (x, z). The rank of a place never changes, so cars do not come and go as one walks. */
+/** The same in one go. kerbSteps does it in pieces of a few places each (a job for between the frames, see ready in play.js) and returns the places at its end. */
+export function kerbSlots(town) { const job = kerbSteps(town); for (;;) { const r = job.next(); if (r.done) return r.value; } }
+
+/** Of the places, those that stand when one arrives: the first `most` by their rank among those within `within` of (x, z). */
 export function chooseSlots(slots, x, z, most, within = KERB.within) {
   return slots.filter(o => hyp(o.x - x, o.z - z) <= within).sort((a, b) => a.rank - b.rank).slice(0, Math.max(0, most));
+}
+/**
+ * Those that stand as one moves on. shown: those that stood before; (x, z): where the one who plays is; sees(place): whether it is in view.
+ * A car stays until it is far away (KERB.within and KERB.beyond more); where the level of quality has fallen, those out of sight or far off go first and the
+ * rest stay until they are. A new car comes only out of sight and not beside the one who plays, or further off than KERB.far: nothing comes or goes in plain view.
+ */
+export function keepSlots(shown, slots, x, z, most, sees = () => true) {
+  const d = o => hyp(o.x - x, o.z - z), unseen = o => d(o) > KERB.far || !sees(o); let kept = shown.filter(o => d(o) <= KERB.within + KERB.beyond);
+  if (kept.length > most) { const go = new Set(kept.filter(unseen).sort((a, b) => d(b) - d(a)).slice(0, kept.length - most)); kept = kept.filter(o => !go.has(o)); }
+  if (kept.length < most) { const have = new Set(kept); kept = kept.concat(slots.filter(o => !have.has(o) && d(o) <= KERB.within && d(o) > KERB.near && unseen(o)).sort((a, b) => a.rank - b.rank).slice(0, most - kept.length)); }
+  return kept.length === shown.length && kept.every((o, i) => o === shown[i]) ? shown : kept;
 }
 /** How many stand near, for a level of quality ('ultra' … 'low') and a small device. */
 export const kerbMost = (level, lite = false) => { const n = KERB.most[level] ?? KERB.most.medium; return lite ? Math.min(n, KERB.lite) : n; };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 // @ts-expect-error plain JavaScript
-import { KERB, kerbSlots, chooseSlots, kerbMost, lanePaths, along, away, touch } from '../web/street/src/kerb-parking.js';
+import { KERB, kerbSlots, kerbSteps, chooseSlots, keepSlots, kerbMost, lanePaths, along, away, touch } from '../web/street/src/kerb-parking.js';
 // @ts-expect-error plain JavaScript
 import { carRoutes, track, nearestOn, placeOn, makeTraffic, TRAFFIC } from '../web/street/src/traffic.js';
 // @ts-expect-error plain JavaScript
@@ -63,9 +63,34 @@ describe('cars along the kerb', () => {
     const slots = kerbSlots({ ...drawn(), routes: [] });
     for (const [level, most] of [['ultra', 40], ['high', 24], ['medium', 12], ['low', 6]] as const) {
       expect(kerbMost(level)).toBe(most); const shown = chooseSlots(slots, 80, 0, kerbMost(level)); expect(shown.length).toBe(most); for (const o of shown) expect(Math.hypot(o.x - 80, o.z)).toBeLessThanOrEqual(150);
-      const moved = chooseSlots(slots, 80, 10, kerbMost(level)); expect(moved.filter((o: any) => shown.includes(o)).length).toBeGreaterThanOrEqual(most - 3);      // a few steps on, the same cars stand
     }
     expect(kerbMost('ultra', true)).toBeLessThanOrEqual(6); expect(chooseSlots(slots, 5000, 5000, 40)).toEqual([]);
+  });
+  it('never come or go in plain view as one walks the streets of San Francisco, New York and a town drawn by hand', () => {
+    // as the review walked: along the six longest streets and back, 12 m and 3 m at a time, looking the way one walks; with the level falling and rising on the way
+    for (const [name, town] of [['san-francisco', mapped('san-francisco')!], ['new-york', mapped('new-york')!], ['drawn', drawn()]] as const) {
+      const slots = kerbSlots({ ...town, routes: carRoutes(town.graph, { side: town.side }) }), streets = town.graph.roads.slice().sort((a: any, b: any) => b.length - a.length).slice(0, 6); expect(slots.length, name).toBeGreaterThan(20);
+      for (const first of [40, 24, 6]) for (const stride of [12, 3]) {
+        let most = first, shown: any[] = [], changes = 0, steps = 0, full = 0;
+        for (const r of streets) for (const way of [1, -1]) { const t = track(way > 0 ? r.center : r.center.slice().reverse());
+          for (let d = 0; d <= t.length; d += stride, steps++) {
+            const [x, z] = placeOn(t, d), [ax, az] = placeOn(t, d + 1), ux = ax - x, uz = az - z, dist = (o: any) => Math.hypot(o.x - x, o.z - z);
+            const sees = (o: any) => { const l = dist(o); return l < 1 || ((o.x - x) * ux + (o.z - z) * uz) / l > Math.cos(Math.PI * 0.37); };      // a view 133 degrees wide
+            if (steps === 30) most = 6; if (steps === 60) most = first;
+            const before = shown; shown = steps ? keepSlots(shown, slots, x, z, most, sees) : chooseSlots(slots.filter((o: any) => dist(o) > KERB.near), x, z, most); if (!steps) continue;
+            for (const o of shown) if (!before.includes(o)) { changes++; const l = dist(o), where = `${name}, ${first} cars, step ${steps}: one came ${l.toFixed(1)} m off`; expect(l, where).toBeGreaterThan(KERB.near); expect(l, where).toBeLessThanOrEqual(KERB.within); if (l <= KERB.far) expect(sees(o), where + ' in view').toBe(false); }
+            for (const o of before) if (!shown.includes(o)) { changes++; const l = dist(o), where = `${name}, ${first} cars, step ${steps}: one went ${l.toFixed(1)} m off`; if (l <= KERB.far) expect(sees(o), where + ' in view').toBe(false); }
+            if (shown !== before) expect(new Set(shown).size).toBe(shown.length);
+            const could = slots.filter((o: any) => dist(o) <= KERB.within).length; if (most === first && steps > 75) { expect(shown.length, `${name}, step ${steps}`).toBeLessThanOrEqual(most); if (shown.length >= Math.min(most, could) - 2) full++; }
+          } }
+        expect(changes, name).toBeGreaterThan(0); expect(full / Math.max(1, steps - 76), `${name}, ${first} cars: the kerbs are as full as the level allows most of the way`).toBeGreaterThan(0.7);
+      }
+    }
+  });
+  it('are worked out in small pieces, to the same end as in one go', () => {
+    for (const town of [mapped('new-york')!, drawn()]) { const routes = carRoutes(town.graph, { side: town.side }), whole = kerbSlots({ ...town, routes }), job = kerbSteps({ ...town, routes }); let steps = 0, longest = 0, r;
+      for (;;) { const t = performance.now(); r = job.next(); longest = Math.max(longest, performance.now() - t); if (r.done) break; steps++; }
+      expect(r.value.map((o: any) => [o.x, o.z, o.kind])).toEqual(whole.map((o: any) => [o.x, o.z, o.kind])); expect(steps).toBeGreaterThan(whole.length); expect(longest).toBeLessThan(40); console.log('kerb places:', whole.length, 'in', steps, 'pieces, the longest', longest.toFixed(1), 'ms'); }
   });
   it('are in the way of cars and of whoever walks, as all that is solid', () => {
     // one left where it should never be, in both lanes of a street, so that the cars of the town must meet it

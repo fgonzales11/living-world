@@ -7,6 +7,7 @@ export const TRAFFIC = { cars: 9, people: 12, carsNear: 38, carsFar: 150, carsGo
 /** What a small device is given. */
 export const TRAFFIC_LITE = { ...TRAFFIC, cars: 3, people: 4, carsFar: 90, carsGone: 115, peopleFar: 45, peopleGone: 60 };
 
+const PASS = 1.0;                                                             // two cars that come towards each other pass if their lines are further apart than this, metres
 const hyp = Math.hypot, turnBy = (a, b) => { const d = b - a; return Math.atan2(Math.sin(d), Math.cos(d)); };
 const headingOf = (a, b) => Math.atan2(b[0] - a[0], b[1] - a[1]);
 
@@ -47,7 +48,7 @@ export function carRoutes(graph, { side = 'left', rail = () => false } = {}) {
     const t = track(r.shared && !r.oneway ? beside(l.center, hand * r.width / 4) : l.center); if (t.length < 3) continue;
     let railed = 0, n = 0; for (let d = 0; d <= t.length; d += 3, n++) { const p = placeOn(t, d), q = placeOn(t, d + 0.1), u = unit(p, q); if ([0, 0.9, -0.9].some(o => rail(p[0] + u[1] * o, p[1] - u[0] * o))) railed++; }
     if (railed > Math.max(2, n * 0.2)) continue;                         // (crossing a line is one thing, driving along it another)
-    lanes.set(l.id, { id: l.id, road: r.id, source: r.source, track: t, speed: Math.min(12.5, (r.speed || 11) * 0.85), to: l.to, from: l.from, next: [], leaves: false, stop: false, turn: false });
+    lanes.set(l.id, { id: l.id, road: r.id, source: r.source, track: t, room: r.oneway ? Infinity : r.shared ? r.width / 2 : r.laneWidth || r.width / 2,   /* (room: how far the line of what comes the other way is from this one) */ speed: Math.min(12.5, (r.speed || 11) * 0.85), to: l.to, from: l.from, next: [], leaves: false, stop: false, turn: false });
   }
   for (const j of graph.junctions) {
     for (const l of lanes.values()) if (l.to === j.id) { l.leaves = j.control === 'gate'; l.stop = j.stopRoads.includes(l.road); }
@@ -89,12 +90,13 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
   const ahead = c => c.legs.reduce((s, l) => s + l.track.length, 0) - c.s;
   /** The place at a distance d from the middle of the car along its way, before it (d > 0) or behind. */
   function along(c, d) { let s = c.s + d; if (s < 0 && c.last) { const l = c.last.track; if (s + l.length >= 0) return placeOn(l, s + l.length); } let i = 0; while (i < c.legs.length - 1 && s > c.legs[i].track.length) s -= c.legs[i++].track.length; return placeOn(c.legs[i].track, s); }
-  function extend(c) { while (ahead(c) < 70) { const l = c.legs.at(-1); if (l.turn) { c.legs.push(l.lane); continue; } if (!l.next.length) break; c.legs.push(pick(l.next)); } }
+  function extend(c) { while (ahead(c) < 70) { const l = c.legs.at(-1); if (l.turn) { c.legs.push(l.lane); continue; } if (!l.next.length) break; const wide = l.next.filter(n => fits(c, n.lane)); c.legs.push(pick(wide.length ? wide : l.next)); } }   // (a wide one keeps to roads where two of its kind pass, where it has the choice)
   /** The height of the road there: that of the lane's own road, so that a flyover beside or above it is not climbed by mistake; on the way over a junction, whatever is underfoot. */
   function under(c, d, p, y) { let s = c.s + d, i = 0; if (s < 0) return town.ground(p[0], p[1], y); while (i < c.legs.length - 1 && s > c.legs[i].track.length) s -= c.legs[i++].track.length; return level(c.legs[i], p[0], p[1]) ?? town.ground(p[0], p[1], y); }
   function stand(c, snap) { const f = along(c, c.axle), b = along(c, -c.axle), y = c.y ?? level(c.legs[0], (f[0] + b[0]) / 2, (f[1] + b[1]) / 2); c.x = (f[0] + b[0]) / 2; c.z = (f[1] + b[1]) / 2; c.heading = headingOf(b, f);
     const yf = under(c, c.axle, f, y), yb = under(c, -c.axle, b, y), to = (yf + yb) / 2, tilt = -Math.atan2(yf - yb, 2 * c.axle), k = snap ? 1 : 0.35; c.y = c.y == null ? to : y + (to - y) * k; c.pitch = c.pitch == null ? tilt : c.pitch + (tilt - c.pitch) * k; }
-  function newCar(lane, s) { const kind = kindFor(random()), k = KINDS[kind], c = { id: ++serial, kind, tint: random(), long: k.long, half: k.half, axle: k.axle, legs: [lane], last: null, s, v: lane.speed * 0.7, y: null, pitch: null, waited: 0, stopped: false, keen: 0.85 + random() * 0.25 }; extend(c); stand(c, true); return c; }
+  const fits = (c, lane) => !(lane.room < 2 * c.half + 0.3);
+  function newCar(lane, s) { let kind = kindFor(random()); for (let again = 0; again < 6 && !fits(KINDS[kind], lane); again++) kind = kindFor(random()); const k = KINDS[kind], c = { id: ++serial, kind, tint: random(), long: k.long, half: k.half, axle: k.axle, legs: [lane], last: null, s, v: lane.speed * 0.7, y: null, pitch: null, waited: 0, stopped: false, keen: 0.85 + random() * 0.25 }; extend(c); stand(c, true); return c; }
   const release = c => { for (const [j, who] of held) if (who.has(c)) { who.delete(c); if (!who.size) held.delete(j); } };
   function lampFor(lane) {                                                 // 'green', 'yellow', 'red', or null where there is no signal
     if (clock - lampAt > 0.2 || lampAt < 0) { lampAt = clock; lamps = new Map(); town.lampStates = town.signals?.() || []; }
@@ -123,8 +125,10 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
     const trains = (town.movers || []).filter(m => !m.off && Math.min(hyp(m.ax - c.x, m.az - c.z), hyp(m.bx - c.x, m.bz - c.z)) < 60), gates = town.gates || [];
     // the height of its own way at a distance ahead, followed from where it is, so that a bridge over it and the road beneath it stay apart
     let far = 0, high = c.y; const level = (o, e) => { if (o.y == null || c.y == null) return true; while (far < e) { far = Math.min(e, far + 2); const [x, z] = along(c, far); high = town.ground(x, z, high); } return Math.abs(o.y - high) < 2.5; };
-    if (things.length || trains.length || gates.length) for (let e = c.long; e < c.long + Math.min(reach, free) + 1; e += 0.8) { const [x, z] = along(c, e); let hit = null;
-      for (const [o, long, half] of things) { const sin = Math.sin(o.heading || 0), cos = Math.cos(o.heading || 0), dx = x - o.x, dz = z - o.z, a = Math.max(0, Math.abs(dx * sin + dz * cos) - long), b = Math.max(0, Math.abs(dx * cos - dz * sin) - half); if (hyp(a, b) < c.half + 0.25 && level(o, e)) { hit = o; break; } }
+    if (things.length || trains.length || gates.length) for (let e = c.long; e < c.long + Math.min(reach, free) + 1; e += 0.8) { const [x, z] = along(c, e); let hit = null, way = null;
+      for (const [o, long, half] of things) { const sin = Math.sin(o.heading || 0), cos = Math.cos(o.heading || 0), dx = x - o.x, dz = z - o.z, a = Math.max(0, Math.abs(dx * sin + dz * cos) - long), b = Math.max(0, Math.abs(dx * cos - dz * sin) - half);
+        // a car that comes the other way in its own lane is not in the way, however wide the two are: they pass, as on any narrow road (one that comes head-on along this very line is)
+        if (o.legs && Math.abs(dx * cos - dz * sin) > PASS) { way ??= unit([x, z], along(c, e + 0.5)); if (way[0] * sin + way[1] * cos < -0.7) continue; } if (hyp(a, b) < c.half + 0.25 && level(o, e)) { hit = o; break; } }
       if (hit) { until(e - c.long - (hit === me ? 1.6 : 1.3), hit); break; }
       if (gates.some(g => hyp(g.x - x, g.z - z) < 6) && !gates.some(g => hyp(g.x - c.x, g.z - c.z) < 5)) { until(e - c.long - 1, 'gate'); break; }
       if (town.rail?.(x, z) && !town.rail(c.x, c.z)) { const [nx, nz] = along(c, e + 0.5), u = unit([x, z], [nx, nz]);
