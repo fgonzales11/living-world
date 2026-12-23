@@ -7,11 +7,12 @@
  *   fetch('/city/meta.json'), height.bin, shore.bin, places.json, shapes.json   answered from memory
  *   globalThis.liveCity.tile('/city/g/3_-4.bin')                                 a tile, built by a worker (engine/tiles.ts asks)
  */
+import type { Packed } from './hung.ts';
 import { makeFrame, CELL, TILE } from './frame.ts';
 import type { Fields, Hood, Place } from './field.ts';
 import type { Shown } from './guide.ts';
 
-export interface Where { lat: number; lon: number; half: number; /** the folder of this place's own tiles, when the page keeps them; Overture's archives otherwise */ tiles?: string; /** every building as its footprint alone, without the parts the map gives the tall ones */ whole?: boolean; /** the place's guided tour, when it has one */ guide?: Shown | null }
+export interface Where { lat: number; lon: number; half: number; /** the folder of this place's own tiles, when the page keeps them; Overture's archives otherwise */ tiles?: string; /** every building as its footprint alone, without the parts the map gives the tall ones */ whole?: boolean; /** its hung bridges, where its own tiles leave them out */ hung?: Packed; /** the place's guided tour, when it has one */ guide?: Shown | null }
 interface Decoded { id: number; head: any; s: Record<string, any>; bytes: number }
 export interface LiveCity {
   tile(url: string): Promise<Decoded>;
@@ -46,7 +47,7 @@ export async function install(w: Where, say: (s: string) => void = () => {}): Pr
   netW.onmessage = (e) => { if (e.data.type === 'stats') { asks.get(e.data.id)?.(e.data.stats); asks.delete(e.data.id); } };
 
   say('Reading the land');
-  const place = { type: 'init', lat: w.lat, lon: w.lon, half: w.half, whole: w.whole === true };
+  const place = { type: 'init', lat: w.lat, lon: w.lon, half: w.half, whole: w.whole === true, hung: w.hung };
   build[0].postMessage({ ...place, port: chans[0].port2 }, [chans[0].port2]);
   const fm = await fieldsMsg, F: Fields = fm.fields, hoods: Hood[] = fm.hoods, places: Place[] = fm.places;
   build.slice(1).forEach((wk, i) => wk.postMessage({ ...place, port: chans[i + 1].port2, fields: F }, [chans[i + 1].port2]));

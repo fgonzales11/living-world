@@ -26,7 +26,9 @@ const slugOf = (n: string) => n.toLowerCase().normalize('NFD').replace(/[^a-z0-9
 
 // ---------------------------------------------------------------- what the page reads (as Source reads it)
 /** The OpenStreetMap tags Source looks at, of all that Overture keeps in source_tags. */
-const TAGS = ['leisure', 'landuse', 'natural', 'amenity', 'aeroway', 'place', 'highway', 'area', 'water', 'waterway', 'floating', 'width', 'height'];
+const TAGS = ['leisure', 'landuse', 'natural', 'amenity', 'aeroway', 'place', 'highway', 'area', 'water', 'waterway', 'floating', 'width', 'height',
+  // of bridges (web/src/stream/cables.ts)
+  'bridge:structure', 'bridge:support', 'colour', 'color', 'bridge:colour', 'building:colour'];
 const AREA: [string, string][] = [['leisure', 'park'], ['leisure', 'garden'], ['leisure', 'golf_course'], ['leisure', 'pitch'], ['leisure', 'track'], ['leisure', 'playground'], ['leisure', 'nature_reserve'], ['leisure', 'dog_park'], ['leisure', 'swimming_pool'], ['leisure', 'stadium'],
   ['landuse', 'grass'], ['landuse', 'recreation_ground'], ['landuse', 'village_green'], ['landuse', 'meadow'], ['landuse', 'forest'], ['landuse', 'cemetery'], ['landuse', 'residential'], ['landuse', 'commercial'], ['landuse', 'retail'], ['landuse', 'industrial'], ['landuse', 'railway'], ['landuse', 'construction'], ['landuse', 'brownfield'],
   ['landuse', 'farmland'], ['landuse', 'pasture'], ['landuse', 'orchard'], ['landuse', 'peat_cutting'], ['landuse', 'quarry'], ['landuse', 'religious'], ['landuse', 'education'],
@@ -38,7 +40,7 @@ type Props = Record<string, unknown>;
 function used(theme: string, layer: string, type: number, q: Props): string[] | null {
   if (theme === 'buildings') {
     if (type !== 3 || q.is_underground) return null;
-    if (layer === 'building') return ['id', 'height', 'num_floors', 'class', 'subtype', '@name', 'has_parts', 'min_height', 'roof_shape', 'roof_height', 'facade_material'];
+    if (layer === 'building') return ['id', 'height', 'num_floors', 'class', 'subtype', '@name', 'has_parts', 'min_height', 'roof_shape', 'roof_height', 'facade_material', ...(q.class === 'bridge_structure' ? ['facade_color'] : [])];
     return layer === 'building_part' && typeof q.building_id === 'string' ? ['id', 'building_id', 'height', 'num_floors', 'min_height', 'roof_shape', 'roof_height', 'facade_material'] : null;
   }
   if (theme === 'transportation') {
@@ -62,6 +64,7 @@ function used(theme: string, layer: string, type: number, q: Props): string[] | 
     return area || wet ? ['id', 'subtype', 'source_tags', '@name'] : null;
   }
   if (layer === 'infrastructure') {
+    if (type !== 1 && q.subtype === 'bridge') return q.class === 'bridge_support' || /suspension|cable-stayed/.test(t['bridge:structure'] ?? '') ? ['id', 'subtype', 'class', 'height', '@name', 'source_tags'] : null;
     if (type === 1) return q.class === 'street_lamp' ? ['class'] : null;
     if (type === 3) return ['pier', 'breakwater', 'quay', 'groyne'].includes(String(q.class)) ? ['class', 'source_tags'] : null;
     return type === 2 && (q.class === 'runway' || q.class === 'taxiway') ? ['class', 'source_tags'] : null;

@@ -8,12 +8,14 @@
  */
 import { makeFrame } from './frame.ts';
 import { Source, SOURCE, net, direct, stats } from './source.ts';
-import { makeFields, Ground, type Fields, type Decode } from './field.ts';
+import { makeFields, Ground, type Fields } from './field.ts';
+import { decode, elev } from './decode.ts';
 import { Builder, type Out } from './build.ts';
 import { MAT, STYLES } from './mesh.ts';
+import { openHung, type Packed } from './hung.ts';
 
 const post = postMessage as unknown as (m: unknown, t?: Transferable[]) => void;
-type Init = { type: 'init'; lat: number; lon: number; half: number; whole?: boolean; port: MessagePort; fields?: Fields };
+type Init = { type: 'init'; lat: number; lon: number; half: number; whole?: boolean; hung?: Packed; port: MessagePort; fields?: Fields };
 type Job = { type: 'job'; id: number; kind: string; tx: number; ty: number };
 type Msg = Init | Job | { type: 'net'; ports: MessagePort[]; base?: string } | { type: 'stats'; id: number };
 
@@ -45,18 +47,10 @@ function remote(port: MessagePort): typeof direct {
 }
 
 // ---- build
-const elev = { tiles: 0, wire: 0 };
-/** An elevation tile's pixels, exactly as stored (no colour management, no premultiplied alpha). */
-const decode: Decode = async (url) => {
-  const r = await fetch(url); if (!r.ok) return null;
-  const blob = await r.blob(), bm = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  const c = new OffscreenCanvas(bm.width, bm.height), g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(bm, 0, 0);
-  const d = g.getImageData(0, 0, bm.width, bm.height); bm.close(); elev.tiles++; elev.wire += blob.size; return { w: d.width, h: d.height, data: d.data };
-};
 let ready: Promise<Builder>, go!: (b: Builder) => void; ready = new Promise((ok) => (go = ok));
 async function init(m: Init) {
   net.get = remote(m.port);
-  const f = makeFrame(m.lat, m.lon, m.half), src = new Source(f, 48, !m.whole); let F = m.fields;
+  const f = makeFrame(m.lat, m.lon, m.half), src = new Source(f, 48, !m.whole); if (m.hung) src.setHung(openHung(f, m.hung)); let F = m.fields;
   if (!F) {
     const r = await makeFields(f, src, decode); F = r.fields;
     post({ type: 'fields', fields: F, shore: r.shore, hoods: r.hoods, places: r.places, note: { ...r.note, elevationBytes: elev.wire }, mats: MAT, styles: STYLES });

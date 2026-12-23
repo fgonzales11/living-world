@@ -8,7 +8,8 @@
  *              the bake measures each lake's shore and asks whether it touches the sea
  *   bridges    a road is a bridge where Overture says so, and also where it has water on both sides
  *              how high it stands is worked out in deck.ts
- *   great bridges' cables, landmarks' materials and the region's 32 km tiles are a local's work (bake.json) and are not made
+ *              the towers and cables of those that hang are worked out in cables.ts
+ *   landmarks' materials and the region's 32 km tiles are a local's work (bake.json) and are not made
  */
 import { TILE, type Box, type Frame, tilesOf, toLon, toLat, lonToTx, latToTy } from './frame.ts';
 import { type Line, type Paths, type Poly, S, areaOf, boundsOf, boxesMeet, chain, clipLine, densify, fill, inside, less, lineLength, meet, obb, pointAt, polysOf, rectOf, ringM2, rng, simplify, simplifyLine, simplifyRing, stamp, subLine, triangulate, unite, type Grid } from './poly.ts';
@@ -16,6 +17,7 @@ import { BMesh, MAT, Mesh, STYLES, drape, ribbon, skirt, type Sections } from '.
 import { type BPiece, type BTile, type Flag, type GTile, type RPiece, type Source, type TTile } from './source.ts';
 import { type Ground } from './field.ts';
 import { type Deck, type Ramp, type Way, REACH, REACH_LAND, decks, heightOn } from './deck.ts';
+import { type DeckPoint, type Paint, type Rig, type Shape, type Tall, type Tower, block as slab, bridges, cablePaint, carried, onBridge, portal, rig, tube } from './cables.ts';
 
 export interface Out { head: Record<string, unknown>; s: Sections }
 const STY: Record<string, number> = Object.fromEntries(STYLES.map((k, i) => [k, i]));
@@ -35,7 +37,7 @@ const lineBox = (c: Line): Box => { let a = Infinity, b = Infinity, x = -Infinit
 interface Road { id: string; c: Line; s: Float64Array; len: number; bb: Box; cls: number; mat: number; w: number; n: number; link: boolean; rail: string; svc: boolean; br: boolean; quay: boolean; vague: boolean; lv: number; cutA: boolean; cutB: boolean; name: string }
 /** A part of a building, as the map records it: its outline, where its walls start and stop, and its roof. */
 interface Part { p: Paths; h: number | null; fl: number | null; lo: number; roof: string; rh: number; mat: string }
-interface Bld extends Part { id: string; cls: string; sub: string; name: string; x: number; n: number; area: number; parts: Part[] }
+interface Bld extends Part { col: string; id: string; cls: string; sub: string; name: string; x: number; n: number; area: number; parts: Part[] }
 /** One block to stand on the ground or on another: from lo to top above the building's foot z0, under a roof rh tall. wall is the height the walls are drawn for (the whole building's). */
 interface Solid { poly: Poly; z0: number; lo: number; top: number; wall: number; sty: number; r: number; area: number; roof: string; rh: number; part: boolean }
 const WALLS: Record<string, string> = { glass: 'glass', brick: 'brick', stone: 'stone', sandstone: 'stone', limestone: 'stone', marble: 'stone', granite: 'stone', concrete: 'concrete', cement_block: 'concrete', plaster: 'concrete', stucco: 'concrete', metal: 'modern', steel: 'modern', wood: 'wood', timber_framing: 'wood' };
@@ -135,16 +137,81 @@ export class Builder {
     return p;
   }
   /** Columns under a deck: on land wherever they do not stand in a road, in the water near its banks. Farther out a high deck hangs from the towers the map draws. */
-  private piers(mesh: Mesh, r: Road, d: Deck, box: Box, under: ReturnType<typeof decks>['under']) {
+  private piers(mesh: Mesh, r: Road, d: Deck, box: Box, under: ReturnType<typeof decks>['under'], hung: { r: Rig }[]) {
     const g = this.g, L = d.s[d.s.length - 1], hw = Math.max(0.7, r.w * 0.3), t = r.cls <= 2 || r.rail ? 1 : 0.6;
     for (let k = 1, gap = 42; k * gap < L - 12; k++) {
       const s = k * gap, [x, y] = pointAt(d.p, d.s, s); if (x < box[0] || x >= box[2] || y < box[1] || y >= box[3]) continue;
       const wet = g.wet(x, y), foot = wet ? -2 : g.height(x, y) - 2, top = heightOn(d, s) - (r.cls < 6 ? 1.1 : 0.4); if (top - g.height(x, y) < 2.6) continue;
-      if (wet ? top > 25 && g.offshore(x, y) > 180 : under.near(x, y, 2.5)) continue;
+      if (wet ? top > 25 && g.offshore(x, y) > 180 : under.near(x, y, 2.5)) continue; if (hung.some((h) => carried(h.r, x, y))) continue;
       const [x1, y1] = pointAt(d.p, d.s, Math.max(0, s - 2)), [x2, y2] = pointAt(d.p, d.s, s + 2), q = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / q, uy = (y2 - y1) / q, V: number[] = [], A: number[] = [], I: number[] = [];
       for (const z of [foot, top]) for (const [a, b] of [[-t, -hw], [t, -hw], [t, hw], [-t, hw]]) { V.push(x + ux * a - uy * b, y + uy * a + ux * b, z, 0); A.push(MAT.deckside, 128, 0, 0); }
       for (let a = 0; a < 4; a++) { const j = (a + 1) % 4; I.push(a, j, 4 + a, j, 4 + j, 4 + a); } mesh.add(V, A, I);
     }
+  }
+
+  // ------------------------------------------------------------------ hung bridges
+  private rigs = new Map<string, Promise<{ r: Rig; b: Map<string, Bld> } | null>>();
+  /** The bridges about a box that hang from cables. Each is worked out once, as a whole. */
+  private async hung(box: Box) {
+    const h = await this.src.hung(box); if (!h.span.length) return []; const near = grow(box, 120), out: { r: Rig; b: Map<string, Bld> }[] = [];
+    for (const g of bridges(h.span)) {
+      let bb: Box = [Infinity, Infinity, -Infinity, -Infinity]; for (const s of g) for (const [x, n] of s.pts) bb = [Math.min(bb[0], x), Math.min(bb[1], n), Math.max(bb[2], x), Math.max(bb[3], n)]; if (!boxesMeet(bb, near)) continue;
+      const k = g.reduce((a, s) => (s.id < a ? s.id : a), g[0].id); let p = this.rigs.get(k);
+      if (!p) { p = this.rigOf(g, h.prop, bb); this.rigs.set(k, p); p.catch(() => this.rigs.delete(k)); } const r = await p; if (r && boxesMeet(r.r.bb, near)) out.push(r);
+    }
+    return out;
+  }
+  private async rigOf(g: Parameters<typeof rig>[0], props: Parameters<typeof rig>[1], bb: Box): Promise<{ r: Rig; b: Map<string, Bld> } | null> {
+    if (Math.max(bb[2] - bb[0], bb[3] - bb[1]) < 40) return null;
+    const about = grow(bb, 60), on = onBridge(g), [roads, blds] = await Promise.all([this.roads(about, 14, true), this.buildings(about)]), { deck } = decks(roads, this.g, bb), pts: DeckPoint[] = [], b = new Map<string, Bld>(), tall: Tall[] = [];
+    for (const r of roads) { const d = deck.get(r); if (!d || r.quay) continue; const car = r.cls <= 6 || !!r.rail, hw = (r.rail ? 3.6 : r.w) / 2 + 0.6;
+      for (let i = 0; i + 1 < d.z.length; i++) { const x = d.p[2 * i], n = d.p[2 * i + 1], dx = d.p[2 * i + 2] - x, dn = d.p[2 * i + 3] - n, L = Math.hypot(dx, dn) || 1, m = Math.max(1, Math.ceil(L / 12)); for (let k = i ? 1 : 0; k <= m; k++) { const u = k / m, px = x + dx * u, pn = n + dn * u; if (on(px, pn, 7)) pts.push({ x: px, n: pn, z: d.z[i] + (d.z[i + 1] - d.z[i]) * u, hw, ux: dx / L, un: dn / L, car }); } } }
+    for (const q of blds) {
+      const long = q.parts.length > 2 && ((o) => Math.max(o[2] - o[0], o[3] - o[1]) > 90)(boundsOf(q.p));
+      if (!(long || on(q.x, q.n, 16)) || (q.h == null && !q.parts.some((o) => o.h != null))) continue; const { boxes } = this.solids(q); if (!boxes.length) continue;
+      b.set(q.id, q); const big = (p: Paths) => p.reduce((a, o) => (Math.abs(ringM2(o)) > Math.abs(ringM2(a)) ? o : a)).map((o) => [o.x / S, o.y / S] as [number, number]), kin = { id: q.id, whole: q.parts.length > 2, tower: q.cls === 'bridge_structure', col: q.col };
+      // one building may hold both towers of a bridge as its parts
+      if (long) for (const o of this.solids(q).list) tall.push({ ...kin, top: o.z0 + o.top, pts: big([o.poly.outer]) }); else tall.push({ ...kin, top: Math.max(...boxes.map((o) => o.top)), pts: big(q.p) });
+    }
+    const r = rig(g, props.map((o) => (o.h ? { ...o, h: o.h + Math.max(0, this.g.height(o.pts[0][0], o.pts[0][1])) } : o)), tall, pts); return r && { r, b };
+  }
+  /** The buildings that are drawn as towers of bridges. */
+  private static towers(hung: { r: Rig }[]): Set<string> { return new Set(hung.flatMap(({ r }) => r.towers.flatMap((t) => (t.asIs ? [] : t.of)))); }
+  /** The shapes of a bridge's towers, cables and hangers whose middle is where they are asked for. From far they are thicker, and without hangers. */
+  private *shapes({ r, b }: { r: Rig; b: Map<string, Bld> }, here: (x: number, n: number) => boolean, far: boolean): Generator<{ o: Shape; paint: Paint; tower: Tower | null }> {
+    const paint = cablePaint(r), drawn = new Set<string>();
+    for (const t of r.towers) {
+      if (t.asIs) continue; const own = t.of.map((id) => b.get(id)).filter((q): q is Bld => !!q);
+      if (own.length > 1 || own.some((q) => q.parts.length > 2)) {
+        for (const q of own) if (!drawn.has(q.id) && here(q.x, q.n)) { drawn.add(q.id); for (const s of this.solids(q).list) { const o = this.solid(s, false); if (!o) continue; if (o.v.length) yield { o, paint: t.paint, tower: t }; if (o.cap) yield { o: o.cap, paint: t.paint, tower: t }; } }
+      } else if (here(t.x, t.n)) for (const o of portal(t, this.g.wet(t.x, t.n) ? -3 : this.g.height(t.x, t.n) - 3)) yield { o, paint: t.paint, tower: t };
+    }
+    for (const c of r.cables) for (let i = 0; i + 1 < c.p.length; ) {
+      // a run of pieces with their middles here is one tube
+      const inside = (k: number) => here((c.p[k][0] + c.p[k + 1][0]) / 2, (c.p[k][1] + c.p[k + 1][1]) / 2); if (!inside(i)) { i++; continue; } let j = i; while (j + 1 < c.p.length && inside(j)) j++;
+      yield { o: tube(c.p.slice(i, j + 1), c.p.length === 2 ? (far ? 0.6 : 0.24) : far ? 2 : 0.8), paint, tower: null }; i = j;
+    }
+    if (!far) for (const [x, n, z0, z1] of r.hangers) if (here(x, n)) yield { o: slab(x, n, 1, 0, 0.42, 0.42, z0, z1), paint, tower: null };
+  }
+  private rigging(mesh: Mesh, hung: { r: Rig; b: Map<string, Bld> }[], box: Box, far: boolean) {
+    for (const h of hung) for (const { o, paint } of this.shapes(h, (x, n) => x >= box[0] && x < box[2] && n >= box[1] && n < box[3], far)) {
+      const m = o.v.length / 3, V: number[] = [], A: number[] = []; for (let i = 0; i < m; i++) { V.push(o.v[3 * i], o.v[3 * i + 1], o.v[3 * i + 2], 0); A.push(MAT[paint], 128, 0, 0); } if (m) mesh.add(V, A, o.i);
+    }
+  }
+  /**
+   * The hung bridges about a point for the street view, which gives its decks heights of its own: every vertex is x, n, its height over the deck, and
+   * the place on the deck (x, n) that height is over. `towers` are the buildings the shapes take the place of.
+   */
+  async rigsAbout(x: number, n: number, square: number, reach: number) {
+    const h = square / 2, out: { paint: Paint; v: number[]; i: number[] }[] = [], towers: string[] = [], by = new Map<Paint, (typeof out)[0]>(), into = (p: Paint) => { let m = by.get(p); if (!m) { m = { paint: p, v: [], i: [] }; by.set(p, m); out.push(m); } return m; };
+    for (const q of await this.hung([x - h, n - h, x + h, n + h])) {
+      const { r } = q, line = (a: number, b: number) => r.way(a, b), put = (o: Shape, paint: Paint, at?: DeckPoint | null) => { const m = into(paint), k = m.v.length / 5; for (let i = 0; i < o.v.length; i += 3) { const d = at ?? line(o.v[i], o.v[i + 1]); if (!d) { m.v.push(o.v[i], o.v[i + 1], 0, o.v[i], o.v[i + 1]); continue; } m.v.push(o.v[i], o.v[i + 1], o.v[i + 2] - d.z, d.x, d.n); } for (const i of o.i) m.i.push(k + i); };
+      towers.push(...Builder.towers([q])); for (const { o, paint, tower } of this.shapes(q, (a, b) => Math.hypot(a - x, b - n) < reach, false)) put(o, paint, tower && line(tower.x, tower.n));
+      // past the square's edge the street view draws no roads: a plain deck goes on there
+      const [a, b] = [r.from, r.to], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, un = (b[1] - a[1]) / L, w = Math.max(3, r.held.reduce((m, o) => Math.max(m, o[2]), 0) - 6);
+      for (let t = 0; t < L; t += 12) { const px = a[0] + ux * (t + 6), pn = a[1] + un * (t + 6); if ((Math.abs(px - x) < h && Math.abs(pn - n) < h) || Math.hypot(px - x, pn - n) > reach) continue; const d = line(px, pn); if (!d) continue; put(slab(px, pn, ux, un, 12.05, 2 * w, d.z - 0.5, d.z), 'darksteel', d); put(slab(px, pn, ux, un, 12.05, 2 * w - 1, d.z - 3, d.z - 0.5), cablePaint(r), d); }
+    }
+    return { mesh: out, towers };
   }
 
   // ------------------------------------------------------------------ land and water
@@ -169,10 +236,10 @@ export class Builder {
   /** g: the ground of one square kilometre. */
   async ground(tx: number, ty: number): Promise<Out> {
     const x0 = tx * TILE, n0 = ty * TILE, box: Box = [x0, n0, x0 + TILE, n0 + TILE], g = this.g, H = g.height;
-    const [gt, { roads, deck, ramps, under }] = await Promise.all([this.groundTiles(box, 13), this.crossings(tx, ty)]);
+    const [gt, { roads, deck, ramps, under }, hung] = await Promise.all([this.groundTiles(box, 13), this.crossings(tx, ty), this.hung(box)]);
     const { land, inl, pr } = this.landWater(box, gt), landA = areaOf(land);
     const spans = roads.filter((r) => r.br && boxesMeet(r.bb, box));
-    if (landA <= 1 && areaOf(pr) <= 1 && areaOf(inl) < 1 && !spans.length) return { head: {}, s: {} };
+    if (landA <= 1 && areaOf(pr) <= 1 && areaOf(inl) < 1 && !spans.length && !hung.length) return { head: {}, s: {} };
     const base = new Mesh(), ov = new Mesh(), st = new Mesh(), wa = new Mesh();
     drape(base, land, x0, n0, TILE, 32, MAT.land, H); skirt(base, land, box, H, 7, MAT.seawall);
     const po = less(pr, land), pz = (x: number, n: number) => Math.max(H(x, n), 2.5);
@@ -189,13 +256,16 @@ export class Builder {
     for (const kind of ['taxiway', 'runway'] as const) for (const r of runs) if (r.kind === kind && boxesMeet(lineBox(r.c), far)) for (const p of clipLine(r.c, box)) { const c = densify(p.c, 24); if (kind === 'taxiway') ribbon(ov, c, r.w, MAT.taxiway, zs(c)); else ribbon(ov, c, Math.max(r.w, 30), MAT.runway, zs(c), 0, false, p.s0); }
     for (const r of roads) if (r.rail && !r.br && boxesMeet(r.bb, box)) for (const p of clipLine(r.c, box)) { const c = densify(p.c, 24); ribbon(ov, c, 3, MAT.rail, zs(c), r.rail === 'light_rail' || r.rail === 'tram' ? 1 : 0, false, p.s0); }
     for (const r of spans) {
-      const d = deck.get(r); if (!d) continue; const sw = !r.rail && r.cls >= 2 && r.cls <= 5, w = r.rail ? 3.6 : r.w, cl = r.rail ? 2 : r.cls;
+      const d = deck.get(r); if (!d) continue; const sw = !r.rail && r.cls >= 2 && r.cls <= 5, w = r.rail ? 3.6 : r.w, cl = r.rail ? 2 : r.cls, [mx, my] = pointAt(d.p, d.s, d.s[d.s.length - 1] / 2);
+      // the side of a painted bridge is in its paint
+      const coat = hung.find((h) => h.r.paint && h.r.paint !== 'granite' && h.r.on(mx, my, 7))?.r, side = coat ? MAT[coat.paint!] : MAT.deckside, deep = coat && coat.kind === 'susp' && cl < 6 ? 3 : cl < 6 ? 1.2 : 0.5;
       for (const { p, z, s } of this.within(d, box)) {
-        ribbon(st, p, w + (sw ? 2.4 : 0.8), sw ? MAT.sidewalk : MAT.deckside, z.map((v) => v - 0.06), 0, false, 0, cl < 6 ? 1.2 : 0.5, cl < 6 ? MAT.deckside : null);
+        ribbon(st, p, w + (sw ? 2.4 : 0.8), sw ? MAT.sidewalk : side, z.map((v) => v - 0.06), 0, false, 0, deep, cl < 6 || coat ? side : null);
         ribbon(st, p, w, r.mat, z.map((v) => v + 0.05), r.rail ? 0 : Math.min(r.n, 15), false, s[0]);
       }
-      this.piers(st, r, d, box, under);
+      this.piers(st, r, d, box, under, hung);
     }
+    this.rigging(st, hung, box, false);
     for (const { way, d, rise } of ramps) {
       const r = way as Road, sw = !r.rail && r.cls >= 2 && r.cls <= 5 && !r.link, w = r.rail ? 3 : r.w;
       for (const { p, z, s } of this.within(d, box)) {
@@ -210,8 +280,8 @@ export class Builder {
   async far(tx: number, ty: number): Promise<Out> {
     const SZ = 4000, x0 = tx * SZ, n0 = ty * SZ, f = this.f, box: Box = [Math.max(x0, f.x0), Math.max(n0, f.n0), Math.min(x0 + SZ, f.x1), Math.min(n0 + SZ, f.n1)], H = this.g.height; if (box[2] <= box[0] || box[3] <= box[1]) return { head: {}, s: {} };
     const [gt, roads] = await Promise.all([this.groundTiles(box, 12), this.roads(grow(box, REACH), 12, false)]), { deck } = decks(roads, this.g, box);
-    const { land, inl } = this.landWater(box, gt, 6), main = roads.filter((r) => !r.rail && r.cls <= 4 && boxesMeet(r.bb, box));
-    if (!land.length && !inl.length && !main.length) return { head: {}, s: {} };
+    const { land, inl } = this.landWater(box, gt, 6), main = roads.filter((r) => !r.rail && r.cls <= 4 && boxesMeet(r.bb, box)), hung = await this.hung(box);
+    if (!land.length && !inl.length && !main.length && !hung.length) return { head: {}, s: {} };
     const base = new Mesh(), ov = new Mesh(), wa = new Mesh(), bx = [rectOf(box)];
     drape(base, land, x0, n0, SZ, 32, MAT.land, H); skirt(base, land, box, H, 7, MAT.seawall);
     drape(wa, inl.filter((r) => Math.abs(ringM2(r)) >= 3000), x0, n0, SZ, 32, MAT.water, this.g.level);
@@ -222,6 +292,7 @@ export class Builder {
     const spans = (r: Road, w: number, mat: number, info: number) => { const d = deck.get(r); if (d) for (const { p, z } of this.within(d, box)) { const c: number[] = [], h: number[] = []; for (let i = 0, last = -1e9, s = 0; i < z.length; i++) { if (i) s += Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]); if (s - last < 45 && i < z.length - 1) continue; last = s; c.push(p[2 * i], p[2 * i + 1]); h.push(z[i]); } ribbon(base, Float64Array.from(c), w, mat, h, info, false); } };
     for (const r of main.sort((a, b) => b.cls - a.cls)) if (r.br) spans(r, r.w + (r.cls < 4 ? 2.5 : 1), r.mat, Math.min(r.n, 15)); else for (const p of clipLine(simplifyLine(r.c, 4), box)) { const c = densify(p.c, 125); ribbon(ov, c, r.w + (r.cls < 4 ? 2.5 : 1), r.mat, zs(c), Math.min(r.n, 15), false); }
     for (const r of roads) if (r.rail && r.len >= 40 && boxesMeet(r.bb, box)) if (r.br) spans(r, 4, MAT.rail, 0); else for (const p of clipLine(simplifyLine(r.c, 4), box)) { const c = densify(p.c, 125); ribbon(ov, c, 4, MAT.rail, zs(c), 0, false); }
+    this.rigging(base, hung, box, true);
     return { head: {}, s: { ...base.secs('b', x0 + 2000, n0 + 2000), ...ov.secs('o', x0 + 2000, n0 + 2000), ...wa.secs('w', x0 + 2000, n0 + 2000) } };
   }
 
@@ -243,7 +314,7 @@ export class Builder {
         // a piece that reaches the edge of its tile's margin goes on in the next tile: read that one too, if the building may be ours
         if (round < 3 && x > wide[0] && x < wide[2] && n > wide[1] && n < wide[3]) for (const { t, b } of ps) { if (b.cut & 1) add(t.x - 1, t.y); if (b.cut & 2) add(t.x + 1, t.y); if (b.cut & 4) add(t.x, t.y - 1); if (b.cut & 8) add(t.x, t.y + 1); }
         if (x < box[0] || x >= box[2] || n < box[1] || n >= box[3]) continue;
-        const b = ps[0].b; out.push({ id: b.id, p, h: b.h, fl: b.fl, lo: b.lo, roof: b.roof, rh: b.rh, mat: b.mat, cls: b.cls, sub: b.sub, name: b.name, x, n, area: a / 2 / (S * S), parts: [] });
+        const b = ps[0].b; out.push({ col: b.col, id: b.id, p, h: b.h, fl: b.fl, lo: b.lo, roof: b.roof, rh: b.rh, mat: b.mat, cls: b.cls, sub: b.sub, name: b.name, x, n, area: a / 2 / (S * S), parts: [] });
       }
       for (const b of out) b.parts = parts.get(b.id) ?? [];
       if (keys.size === before) break;
@@ -346,12 +417,13 @@ export class Builder {
   /** b, m and t of one square kilometre: buildings in full and in plain, trees and street lamps. They share their inputs, so they are made together. */
   async block(tx: number, ty: number): Promise<{ b: Out; m: Out; t: Out }> {
     const x0 = tx * TILE, n0 = ty * TILE, ox = x0 + 500, on = n0 + 500, box: Box = [x0, n0, x0 + TILE, n0 + TILE], g = this.g;
-    const [blds, gt, { roads, deck }] = await Promise.all([this.buildings(box), this.groundTiles(box, 13), this.crossings(tx, ty)]);
+    const [blds, gt, { roads, deck }, hung] = await Promise.all([this.buildings(box), this.groundTiles(box, 13), this.crossings(tx, ty), this.hung(box)]), towers = Builder.towers(hung);
     const B = new BMesh(ox, on), M = new BMesh(ox, on), names = new Map<string, number>(), info: number[] = [], foot: Paths = [];
     for (const b of blds) {
       if (b.area < 12) continue; for (const r of b.p) foot.push(r);
       const { list, boxes } = this.solids(b); let k = 0; if (b.name) { k = names.get(b.name) ?? 0; if (!k) names.set(b.name, k = names.size + 1); }
       for (const { bb, z0, top } of boxes) info.push(Math.round((bb[0] - ox) * 4), Math.round((bb[1] - on) * 4), Math.round((bb[2] - ox) * 4), Math.round((bb[3] - on) * 4), Math.round(z0 * 4), Math.round(top * 4), k);
+      if (towers.has(b.id)) continue;   // drawn with the bridge
       for (const s of list) {
         const { poly, z0, top: h, sty, r, area } = s, o = obb(poly.outer); if (!o) continue;
         if (s.part || SHAPED.has(s.roof)) {
@@ -411,8 +483,9 @@ export class Builder {
   async skyline(tx: number, ty: number): Promise<Out> {
     const SZ = 4000, f = this.f, box: Box = [Math.max(tx * SZ, f.x0), Math.max(ty * SZ, f.n0), Math.min(tx * SZ + SZ, f.x1), Math.min(ty * SZ + SZ, f.n1)]; if (box[2] <= box[0] || box[3] <= box[1]) return { head: {}, s: {} };
     const L = new BMesh(tx * SZ + 2000, ty * SZ + 2000);
+    const towers = Builder.towers(await this.hung(box));
     for (const b of await this.buildings(box)) {
-      if (b.area < 12) continue;
+      if (b.area < 12 || towers.has(b.id)) continue;
       for (const s of this.solids(b).list) {
         const { poly, z0, top: h, sty, r, area } = s;
         if (s.part || SHAPED.has(s.roof)) { if (!(area >= 60 && (h > 10 || area > 320))) continue; const far = this.solid(s, true); if (far) { if (far.v.length) L.add(far.v, z0, sty, r, far.i, z0 + s.wall); if (far.cap) L.add(far.cap.v, z0, sty, r, far.cap.i, z0 + s.wall, ROOFED); } continue; }

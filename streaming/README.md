@@ -121,6 +121,13 @@ railways. These are estimates, not surveyed heights. The Bay Bridge's lower deck
 shore, because the map does not mark its approach there as a bridge. Along the water `levelShore` (`field.ts`) brings the
 ground to a bank of even height. Tile archives made before `level_rules` was kept draw stacked bridges on one level.
 
+Suspension and cable-stayed bridges get towers and cables from `cables.ts`. The map says how such a bridge is built, where its
+supports stand and usually how tall its towers are and what color it is painted; the curve of the cables, their anchorages and
+the hangers are worked out from that. Where the map has no towers the supports beside the widest gap stand in, and a bridge
+with neither is left without cables (so is the Millau Viaduct, whose roads the map does not mark as a bridge). A short table there
+corrects a few bridges by name. The places the site keeps tiles of read their bridges from `web/src/stream/hung.json` instead,
+because those tiles leave them out: run `npx tsx tools/live_bridges.ts` when a place is added or `RELEASE` moves on.
+
 The site is the Vercel project `living-places`, connected to this repository with `live/` as its Root Directory, so
 `live/vercel.json` is its configuration and the one at the top of the repository (the baked cities) is not read. A
 push to `main` deploys the site and a push to any other branch makes a preview. The build (`live/build.sh`) fetches
@@ -135,7 +142,7 @@ what is left (their outlines and 36-character ids). On the deployed site, cold, 
 Cruz 3.9 s and 3.3 MB, San Francisco 3.6 s and 5.8 MB (22 MB from Overture), New York 5.8 s and 18 MB, Los Angeles
 5.3 s and 20 MB; Santa Cruz from this Mac 2.1 s.
 
-What a baked city has and this does not: the great bridges and landmarks modelled by hand, the 32 km region tiles,
+What a baked city has and this does not: landmarks modelled by hand, the 32 km region tiles,
 points of interest and building records, narrated tours, and every live feed but the weather (read once from Open-Meteo).
 
 ### Aerial photographs under the map
