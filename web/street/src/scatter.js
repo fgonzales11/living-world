@@ -6,6 +6,7 @@ import { cycleSites } from './cycle-sites.js';
 import * as THREE from 'three';
 import { walkPolyline, walkEven, chances, distanceField, rng, hash2, strokeLine, pointInPolygon, distToPolyline } from './geo.js';
 import { mergeColored, instanced, Batch, instancedByArea, FineBatch, contactShadows } from './mesh.js';
+import { treeLod } from './style/foliage.js';
 import { postBoxTexture, recycleBinTexture, vendingTexture, foliageTexture, sprigAtlas, leafCardTexture, shade, stoneTexture, barkTexture, castConcreteTexture, blockWallTexture, plankTexture } from './textures.js';
 import { C, isRoad } from './surface.js';
 import { addSway, tuftGeometry } from './life.js';
@@ -365,10 +366,13 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
           #include <opaque_fragment>`);
     };
   }
+  const lod = treeLod(); group.userData.lod = lod; group.userData.spec = spec;                        // how far each is drawn, and as what (style/foliage.js)
+  const plain = new Map([material, barkMaterial, cardMaterial].map(m => { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; lod.fade(m); return [m, c]; }));   // (pots keep materials that do not thin out: they have no far picture)
   for (const [species, items] of Object.entries(bySpecies)) if (items.length) { yield 'species';
     const { core, trunk, fringe } = treeGeometry(spec.species[species],preset.architecturalDetail && spec.species[species].height[1]>2.5);
     // pots and shrubs are small: split by area and drawn only within 110 m. Trees are always drawn.
-    const small = spec.species[species].shape.startsWith('pot') || spec.species[species].shape === 'bush', place = (g, m, name) => small ? group.add(...instancedByArea(g, m, items, name, 110)) :
+    const far = !spec.species[species].shape.startsWith('pot');                                           // (pots stay street furniture; shrubs and trees go on as pictures of themselves beyond the leaves' reach)
+    const small = spec.species[species].shape.startsWith('pot') || spec.species[species].shape === 'bush', place = (g, m, name) => far ? group.add(...lod.split(g, m, items, name)) : small ? group.add(...instancedByArea(g, plain.get(m), items, name, 110)) :
       preset.architecturalDetail && items.length*g.attributes.position.count>96000 ?
         group.add(...instancedByArea(g,m,items,name,null,110)) : group.add(instanced(g,m,items,name));
     if (core) place(core, material, 'Tree ' + species);
@@ -391,9 +395,11 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
           depthPacking:THREE.RGBADepthPacking, map:cardMaterial.map,
           alphaTest:cardMaterial.alphaTest, side:THREE.DoubleSide
         }),{strength:.034,flutter:.022});
+        if (far) lod.fade(depth);
         for(let i=start;i<group.children.length;i++) group.children[i].customDepthMaterial=depth;
       }
     }
+    if (far) lod.kind(species, [[core, material], [trunk, barkMaterial], [fringe, cardMaterial]], items);
     count += items.length;
   }
   group.userData.count = count;

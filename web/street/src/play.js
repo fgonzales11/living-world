@@ -847,6 +847,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       }
       if (riding && !following && spawn) { player.rotation.y = heading; avatar.rotation.set(ride.pitch || 0, modelTurn, ride.lean + (ride.roll || 0), 'YXZ'); } else if (!following) avatar.rotation.set(0, modelTurn, 0, 'YXZ');   // seen from the overview too, the rider sits as the machine stands
       world.update(dt, following ? player.position : controls.target, camera.position);
+      world.foliage?.bake(renderer);                                             // the far pictures of the trees, a kind a frame (style/foliage.js)
       if (finishMode !== 'plain') stabiliseSunShadow(world.sun);
       advanceWind(dt); skyDome?.update(camera);
     }

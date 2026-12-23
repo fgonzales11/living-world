@@ -103,6 +103,7 @@ export function* townSteps(scene, preset, options = {}) {
     const m = rim.length, seaIdx = [], wetAt = i => !Number.isNaN(wl[i % m]); for (let r = 0; r + 1 < rings.length; r++) for (let i = 0; i < m; i++) { const a = r * m + i, b = r * m + (i + 1) % m, c = a + m, e = b + m; (wetAt(i) && wetAt(i + 1) ? seaIdx : idx).push(a, b, c, b, e, c); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(idx); g.computeVertexNormals();
     const apron = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide })); apron.name = 'Land beyond'; apron.frustumCulled = false; apron.renderOrder = -4; environment.add(apron);
+    surface.beyondHeight = (x, z) => { const k = Math.max(Math.abs(x), Math.abs(z)) / half; return k <= 1 ? surface.heightAt(x, z) : base + (surface.heightAt(inside(x / k), inside(z / k)) - 0.06 - base) * (1 - ease((k - 1) * half / 220)); };   // the apron's own height, for what stands on it (style/foliage.js)
     yield 'apron';
     // The town beyond. Seen from the air (a camera coming down from a height) the square of the map used to lie on bare ground. Where the map's own edge is
     // built up, roofs carry on past it: plain houses in blocks with streets between, thinning out and paling into the haze by 600 m. A stand-in, not map
@@ -229,6 +230,7 @@ export function* townSteps(scene, preset, options = {}) {
       const gs = new THREE.BufferGeometry(); gs.setAttribute('position', new THREE.Float32BufferAttribute(top, 3)); gs.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gs.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 2)); gs.setIndex(seaIdx); gs.computeVertexNormals();
       const seaMesh = new THREE.Mesh(gs, water.material); seaMesh.name = 'Sea beyond'; seaMesh.frustumCulled = false; seaMesh.renderOrder = 1; seaMesh.receiveShadow = false; environment.add(seaMesh); water.userData.seaBeyond=seaMesh.uuid; }
   }
+  if (trees.userData.lod) environment.add(yield* trees.userData.lod.beyond(scene, preset, surface, trees.userData.spec));   // trees beyond the square, and the far form of all of them
   yield 'beyond';
   // The real skyline. Where the map carries one (raw.horizon: the angle of the land above the horizon in each direction, from elevation data),
   // the mountains round the town stand where they really are, as hazy silhouettes far off. This is map data, not decoration, so it is shown by
@@ -322,7 +324,7 @@ export function* townSteps(scene, preset, options = {}) {
   const update = (dt, focus, eye) => {
     if(panes)panes.uSurveyWeight.value=access?.enabled&&detailReach>=1 ? access.strength.value*(dusk?.35:1) : 0;
     paintEdge?.(focus);
-    cull(eye || focus);
+    cull(eye || focus); trees.userData.lod?.update(eye || focus);
     lifeTime.value += dt;
     railway.userData.update?.(dt);
     props.userData.update?.(dt);                                               // traffic signals
@@ -431,7 +433,7 @@ export function* townSteps(scene, preset, options = {}) {
   if(preset.architecturalDetail)groundContact(ground);
   yield 'contact';
   const visibility=preset.architecturalDetail?yield* wallSteps(city,THREE):null;
-  return { roadGraph: graphNow, walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setQuality, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, fogDensity: mood.fogDensity, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
+  return { foliage: trees.userData.lod, roadGraph: graphNow, walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setQuality, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, fogDensity: mood.fogDensity, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
 }
 
 /** Frees what a town holds on the graphics card. after: the town that has taken its place, if it was built before this one went; what the two share is left alone. */

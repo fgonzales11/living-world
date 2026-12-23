@@ -442,6 +442,7 @@ export function* sceneSteps(raw, preset, options={}) {
     format: SCENE_FORMAT,
     name: raw.name, center: raw.center, size: raw.size, credits: raw.credits, preset: preset.name,
     ...(raw.fringe?{fringe:raw.fringe}:{}),
+    ...(raw.far?{far:raw.far}:{}),
     ...(raw.hung?{hung:raw.hung}:{}),
     terrain: raw.terrain || null,
     horizon: raw.horizon?.tan?.length ? raw.horizon : null,
