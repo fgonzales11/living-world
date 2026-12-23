@@ -24,6 +24,7 @@ import { backdropTexture } from './textures.js';
 import { claimBridges } from './landmarks.js';
 import { beyondField } from './beyond.js';
 import { buildQuays } from './quays.js';
+import { buildFlights } from './stairs.js';
 import { buildingSteps } from './buildings.js';
 import { buildTrees, buildProps, buildLotEdges, buildShore } from './scatter.js';
 import { skyTexture } from './textures.js';
@@ -67,7 +68,7 @@ export function* townSteps(scene, preset, options = {}) {
   const railway = buildRails(scene, preset, surface); yield 'rails';
   const deckGuards = buildDeckGuards(preset, surface);                  // (after the railway: its platforms and stairs are decks too)
   const kerbs = yield* buildKerbs(scene, preset, surface); yield 'kerbs';
-  city.add(...[ground, bridges, hung, railway, deckGuards, kerbs, buildings.group, trees, props, lotEdges, buildShore(scene, preset, surface), yield* buildQuays(scene, preset, surface)].filter(Boolean));   // a town with no water has no shore, one with no railway no trains
+  city.add(...[ground, bridges, hung, railway, deckGuards, kerbs, buildings.group, trees, props, lotEdges, buildShore(scene, preset, surface), yield* buildQuays(scene, preset, surface), yield* buildFlights(surface, preset)].filter(Boolean));   // a town with no water has no shore, one with no railway no trains
   if (water) city.add(water);
 
   yield 'kerbs';
