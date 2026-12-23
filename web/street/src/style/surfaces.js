@@ -127,7 +127,7 @@ export function scannedSurface(material, wall, roadMask, cladding = 0) {
           float nearStreet=(1.-smoothstep(1.,17.,aboveStreet))*(1.-smoothstep(35.,105.,length(vViewPosition)));
           float soft=nearStreet*shaded;
           // Cool skylight in open shade, warmer paving and masonry in lanes.
-          vec3 fill=mix(vec3(-.09,-.105,-.12),vec3(.08,.155,.235),exposure.r);
+          vec3 fill=mix(vec3(-.09,-.105,-.12),vec3(.125,.15,.175),exposure.r);
           fill+=vec3(.11,.09,.065)*exposure.g;
           #if NUM_DIR_LIGHTS > 0
             vec3 sunlight=directionalLights[0].color;
@@ -177,7 +177,7 @@ export function scannedSurface(material, wall, roadMask, cladding = 0) {
         // Suppress the chalky noon cast on bare asphalt. Retain the
         // original response of paint, snow, crossings and stone paving.
         float bitumen=road*clearPaint*(1.-uPuddles)*(1.-uNightDim);
-        diffuseColor.rgb*=1.-bitumen*vec3(.235,.207,.18);
+        diffuseColor.rgb*=1.-bitumen*vec3(.202,.207,.226);
         // Use the existing block layout. Fine aggregate on the sidewalk,
         // compacted, slightly smoother strips of asphalt on the road.
         vec2 fineUV=vGroundXZ*vec2(.63,-.63);

@@ -11,9 +11,10 @@ import { farPlan } from './far-green.js';
 import { chances, hash2 } from '../geo.js';
 import { instanced } from '../mesh.js';
 import { lifeTime, leafMark } from '../life.js';
+import { drift } from './over-time.js';
 
 const COLS = 8, TILTS = [0.14, 0.96], SPAN = 1.34, CENTRE = 0.56, CELL = 56;
-const IGN = 'fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))';
+const IGN = 'fract(52.9829189 * fract(dot(gl_FragCoord.xy + uDrift, vec2(0.06711056, 0.00583715))))';
 const plans = new WeakMap();
 /** The green beyond this town's square, read once. */
 export function greenBeyond(scene) { if (!scene || typeof scene !== 'object') return null; if (!plans.has(scene)) plans.set(scene, farPlan(scene.far)); return plans.get(scene); }
@@ -27,14 +28,14 @@ export function treeLod() {
     const before = material.onBeforeCompile, key = material.customProgramCacheKey;
     const gate = how === 'mid' ? '1.0 - smoothstep(uLodMid.x - uLodMid.y, uLodMid.x, lodAway)' : '0.0';
     const out = how === 'near' ? 'smoothstep(uLodMid.x - uLodMid.y, uLodMid.x, lodAway)' : how === 'whole' ? 'smoothstep(uLodReach.z - uLodReach.w, uLodReach.z, lodAway)' : 'smoothstep(uLodReach.x - uLodReach.y, uLodReach.x, lodAway)';
-    material.onBeforeCompile = (shader, renderer) => { before?.call(material, shader, renderer); shader.uniforms.uLodEye = U.eye; shader.uniforms.uLodReach = U.reach; shader.uniforms.uLodMid = U.mid;
+    material.onBeforeCompile = (shader, renderer) => { before?.call(material, shader, renderer); shader.uniforms.uLodEye = U.eye; shader.uniforms.uLodReach = U.reach; shader.uniforms.uLodMid = U.mid; shader.uniforms.uDrift = drift;
       shader.vertexShader = 'uniform vec3 uLodEye; uniform vec4 uLodReach; uniform vec2 uLodMid; varying vec2 vLodFade;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           float lodAway = distance(instanceMatrix[3].xyz, uLodEye); vLodFade = vec2(${gate}, 1.0 - ${out});
         #else
           vLodFade = vec2(0.0, 1.0);
         #endif`);
-      shader.fragmentShader = 'varying vec2 vLodFade;\n' + shader.fragmentShader.replace(/void main\(\) \{/, `void main() {\n  { float speck = ${IGN}; if (vLodFade.x > speck || (vLodFade.y < 1.0 && vLodFade.y <= speck)) discard; }`); };
+      shader.fragmentShader = 'uniform vec2 uDrift; varying vec2 vLodFade;\n' + shader.fragmentShader.replace(/void main\(\) \{/, `void main() {\n  { float speck = ${IGN}; if (vLodFade.x > speck || (vLodFade.y < 1.0 && vLodFade.y <= speck)) discard; }`); };
     material.customProgramCacheKey = () => (key ? key.call(material) : '') + '|lod' + how;
     return material;
   };
@@ -101,7 +102,7 @@ export function treeLod() {
     const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     material.userData.detail = { dispose() { atlas?.colour.dispose(); atlas?.normal.dispose(); stage?.material.dispose(); } };                 // (disposeSteps in world.js frees what a material names so)
     material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uGuest: U.guest, uLifeTime: lifeTime, uLeafMark: leafMark, uAtlas: { value: atlas.colour.texture }, uAtlasN: { value: atlas.normal.texture }, uCell: { value: new THREE.Vector2(1 / COLS, 1 / (kinds.length * TILTS.length)) } });
+      Object.assign(shader.uniforms, { uLodEye: U.eye, uLodReach: U.reach, uGuest: U.guest, uLifeTime: lifeTime, uLeafMark: leafMark, uDrift: drift, uAtlas: { value: atlas.colour.texture }, uAtlasN: { value: atlas.normal.texture }, uCell: { value: new THREE.Vector2(1 / COLS, 1 / (kinds.length * TILTS.length)) } });
       shader.vertexShader = `attribute vec4 aPos; attribute vec4 aDim; uniform vec3 uLodEye; uniform vec4 uLodReach; uniform float uLifeTime; uniform float uGuest;
         varying vec2 vQuad; varying vec4 vView; varying vec4 vFade; varying vec2 vTurn; varying vec3 vRight; varying vec3 vUpB; varying vec3 vDir;\n` + shader.vertexShader
         .replace('#include <begin_vertex>', `
@@ -118,7 +119,7 @@ export function treeLod() {
           vFade = vec4(lone * (1.0 - smoothstep(uLodReach.x - uLodReach.y, uLodReach.x, away)), (1.0 - smoothstep(uLodReach.z - uLodReach.w, uLodReach.z, away)) * mix(1.0, uGuest, guest), aDim.w, clamp((tilt - ${TILTS[0]}) / ${TILTS[1] - TILTS[0]}, 0.0, 1.0));
           vQuad = position.xy + 0.5; vTurn = vec2(cr, sr); vRight = right; vUpB = upB; vDir = dir;`)
         .replace('#include <project_vertex>', '#include <project_vertex>\n  if (vFade.x >= 1.0 || vFade.y <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');
-      shader.fragmentShader = `uniform sampler2D uAtlas; uniform sampler2D uAtlasN; uniform vec2 uCell; uniform float uLeafMark;
+      shader.fragmentShader = `uniform sampler2D uAtlas; uniform sampler2D uAtlasN; uniform vec2 uCell, uDrift; uniform float uLeafMark;
         varying vec2 vQuad; varying vec4 vView; varying vec4 vFade; varying vec2 vTurn; varying vec3 vRight; varying vec3 vUpB; varying vec3 vDir;
         vec4 treeAt(sampler2D t, vec2 q) { vec2 a = vec2(vView.x, vView.w), b = vec2(vView.y, vView.w), up = vec2(0.0, 1.0);
           return mix(mix(texture2D(t, (a + q) * uCell), texture2D(t, (b + q) * uCell), vView.z), mix(texture2D(t, (a + up + q) * uCell), texture2D(t, (b + up + q) * uCell), vView.z), vFade.w); }\n` + shader.fragmentShader

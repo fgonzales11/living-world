@@ -33,7 +33,8 @@ import { streetLight, groundContact } from './style/street-light.js';
 import { buildPrecipitation, buildGlows, buildSpills, timeAt } from './atmosphere.js';
 import { quality } from './style/quality.js';
 import { setReach } from './style/far-fade.js';
-import { SUN_BIAS } from './style/shadow-plane.js';
+import { SUN_BIAS, FINE } from './style/shadow-plane.js';
+import { drift } from './style/over-time.js';
 import { greenBeyond } from './style/foliage.js';
 import { grassSteps, matchBeyond } from './style/grass.js';
 import { lifeTime, buildNearGrass, buildBirds, buildAir, buildMist, buildRainbow, buildSkyShow } from './life.js';
@@ -272,7 +273,10 @@ export function* townSteps(scene, preset, options = {}) {
   let shadowReach = range; const shadowAt = new THREE.Vector3(), lightRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), direction).normalize(), lightUp = new THREE.Vector3().crossVectors(direction, lightRight).normalize();
   Object.assign(sun.shadow.camera, { left: -range, right: range, top: range, bottom: -range, near: 1, far: 700 });
   Object.assign(sun.shadow, SUN_BIAS);
-  environment.add(sky, hemi, sun, sun.target);
+  // the fine map of the shadows near the eye (style/shadow-plane.js): a light that gives none
+  const near = new THREE.DirectionalLight('#ffffff', 0), nearAt = new THREE.Vector3(); near.name = 'Fine shadows'; near.visible = near.castShadow = !mood.night && quality.fineShadow > 0; near.shadow.mapSize.setScalar(quality.fineShadow || 2048);
+  Object.assign(near.shadow.camera, { left: -FINE.reach, right: FINE.reach, top: FINE.reach, bottom: -FINE.reach, near: 1, far: 700 }); { const { reach, ...rest } = FINE; Object.assign(near.shadow, rest); }
+  environment.add(sky, hemi, sun, sun.target, near, near.target);
   const access=preset.architecturalDetail && !mood.night ? yield* skyAccessSteps(site,surface,direction) : null;
   if(access)attachSkyAccess(city,access);
   const panes=buildings.glazing?.uniforms;
@@ -370,6 +374,12 @@ export function* townSteps(scene, preset, options = {}) {
       sun.target.position.copy(shadowAt);
       sun.position.copy(shadowAt).addScaledVector(direction, 320);
       sky.position.set(focus.x, 0, focus.z);
+      sun.shadow.radius = SUN_BIAS.radius + (drift.value.x % 1) / 32;
+      if (near.visible) {                                                      // it lies round what is looked at from close by, and before the eye when that is further off
+        nearAt.copy(focus); if (eye) { nearAt.sub(eye); const l = nearAt.length(); nearAt.multiplyScalar(l > 0.1 ? Math.min(l + 6, FINE.reach * 0.62) / l : 0).add(eye); }
+        const fine = 2 * FINE.reach / near.shadow.mapSize.x, a = nearAt.dot(lightRight), b = nearAt.dot(lightUp); nearAt.addScaledVector(lightRight, Math.round(a / fine) * fine - a).addScaledVector(lightUp, Math.round(b / fine) * fine - b);
+        near.target.position.copy(nearAt); near.position.copy(nearAt).addScaledVector(direction, 320); near.shadow.radius = FINE.radius + (drift.value.x % 1) / 32;
+      }
     }
   };
   yield 'air'; if (!options.ahead) update(0, new THREE.Vector3());
@@ -399,7 +409,7 @@ export function* townSteps(scene, preset, options = {}) {
     return T.exposure;
   };
   // Takes up what style/quality.js says now: the reach of small details and the size of the shadow map. (Trees, water and the rest read it as they are drawn.)
-  const setQuality = () => { setReach(detailReach = quality.detail); const size = Math.min(options.shadowSize || 4096, quality.shadow); if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; } };
+  const setQuality = () => { setReach(detailReach = quality.detail); const size = Math.min(options.shadowSize || 4096, quality.shadow); if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; } near.visible = near.castShadow = !mood.night && quality.fineShadow > 0; };
   // For programs that use the town from outside (a simulation of people, a game): where the pedestrian crossings are, and what every level crossing
   // is doing now. pedestrianCrossings: [{ a: [x, z], b: [x, z] }] — the two ends of each crossing's centre line, kerb to kerb.
   // levelCrossings(): [{ id, x, z, down, closed, warning, decks: [{ ax, az, bx, bz, half, top }] }] — call it whenever the state is wanted.
@@ -454,7 +464,7 @@ export const disposeWorld = (world, after) => finish(disposeSteps(world, after))
 export function* disposeSteps(world, after = null) {
   // These belong to the outgoing town but aren't material texture slots.
   // Reflection targets, in contrast, belong to the player and are reused.
-  world.sun?.shadow?.dispose();
+  world.sun?.shadow?.dispose(); world.environment.getObjectByName('Fine shadows')?.shadow.dispose();
   for (const level of world.ground?.userData.levels ?? []) level.texture.dispose();
   world.water?.userData.reflection?.uWetMask.value.dispose(); world.water?.userData.reflection?.uShore?.value.dispose(); world.water?.userData.reflection?.uFar?.value.dispose();
   world.skyAccess?.map.dispose();

@@ -5,12 +5,13 @@
 import * as T from 'three';
 import { createCodePass, CODE_GRADE } from './code-look.js';
 import { depthGLSL } from './depth.js';
-import { EDGE_FRAG } from './edges.js';
+import { createOverTime, drift } from './over-time.js';
+import { createEye, EYE } from './eye.js';
 
 // A finish may change the look of a weather: FINISH_LOOK[finish][weather] is laid over WEATHER_LOOK[weather].
 export const FINISH_LOOK = {
   real: {
-    sunny: { exposure: 1.04, contrast: 1.035, saturation: .92, ao: 1.34, tint: [1.01,1,.985], bloom: .13, threshold: 1.15, vignette: .13, air: .00145 },
+    sunny: { exposure: 1.04, contrast: 1.035, saturation: .92, ao: 1.34, tint: [1.01,1,.985], bloom: .13, threshold: 1.15, vignette: .13, air: .00145, even: 1 },
     rain: { exposure: 1.08, saturation: .86, contrast: 1.045, ao: 1.08, bloom: .19, air: .0021 },
     snow: { saturation: .86, ao: .82, bloom: .2, air: .0026 },
     night: { saturation: .82, ao: .87, bloom: .41, contrast: 1.015, tint: [1.035,1,.965] },
@@ -37,6 +38,7 @@ uniform mat4 projectionMatrix_;
 uniform mat4 inverseProjection;
 uniform vec2 resolution;
 uniform float radius;
+uniform vec2 drift;
 varying vec2 vUv;
 const int SAMPLES = 16;
 // Rotate one basis per pixel. The 16 golden-angle directions are invariant.
@@ -72,7 +74,7 @@ void main() {
   float fade = 1.0 - smoothstep(90.0, 150.0, -p.z);
   if (fade <= 0.0) { gl_FragColor = vec4(1.0); return; }
 
-  float angle = hash(gl_FragCoord.xy) * 6.2831853;
+  float angle = hash(gl_FragCoord.xy + drift) * 6.2831853;
   vec3 tangent = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
   vec3 bitangent = cross(n, tangent);
   vec3 axisX = tangent*cos(angle)+bitangent*sin(angle);
@@ -168,8 +170,9 @@ uniform sampler2D tColor;
 uniform sampler2D tBloom;
 uniform sampler2D tAO;
 uniform sampler2D tDepth;
-uniform float air;
+uniform float air, even;
 uniform vec3 skyElevation;
+uniform sampler2D tEye;
 uniform float exposure, bloomStrength, aoStrength, saturation, contrast, vignette;
 uniform vec3 tint;
 // v8.18: depth of field, for the opening movie only (strength 0 everywhere else: one test and the plain texture read).
@@ -203,7 +206,7 @@ vec3 rrtOdt(vec3 v) { vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (
 vec3 aces(vec3 color) {
   const mat3 inputMat = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
   const mat3 outputMat = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
-  color *= exposure / 0.6;
+  color *= exposure * exp2(texelFetch(tEye, ivec2(0), 0).r) / 0.6;
   return clamp(outputMat * rrtOdt(inputMat * color), 0.0, 1.0);
 }
 vec3 toSRGB(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
@@ -254,7 +257,8 @@ void main() {
   }
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(luma), c, saturation);
-  c = max((c - 0.5) * contrast + 0.5, c * 0.45);   // contrast, with a floor: the plain formula sent every dark colour in shade below zero, so dark things in shadow (a manhole, a tree trunk, a charcoal wall) came out as flat black shapes
+  { float l = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4); c = mix(max((c - 0.5) * contrast + 0.5, c * 0.45), c * max((l - 0.5) * contrast + 0.5, l * 0.45) / l, even); }   // contrast, with a floor: the plain formula sent every dark colour in shade below zero, so dark things in shadow (a manhole, a tree trunk, a charcoal wall) came out as flat black shapes
+  // (that takes the same from red as from blue, so that dark grey in the shade turned navy: here the colour keeps its shares and only its strength changes)
   if (air > 0.0 && !sky) {
     // Keep the foreground clear and separate successive blocks with distance.
     float distanceM = max(0.0, toonDepth(vUv) - 14.0);
@@ -286,20 +290,21 @@ export function createPostPipeline(renderer, { code = false } = {}) {
   const white = new T.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); white.needsUpdate = true;
   const black = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); black.needsUpdate = true;
 
-  const ao = pass(AO_FRAG, { tDepth: { value: null }, projectionMatrix_: { value: new T.Matrix4() }, inverseProjection: { value: new T.Matrix4() }, resolution: { value: new T.Vector2() }, radius: { value: 0.45 } }, depth);
+  const ao = pass(AO_FRAG, { tDepth: { value: null }, projectionMatrix_: { value: new T.Matrix4() }, inverseProjection: { value: new T.Matrix4() }, resolution: { value: new T.Vector2() }, radius: { value: 0.45 }, drift }, depth);
   const aoBlur = pass(AO_BLUR_FRAG, { tAO: { value: null }, tDepth: { value: null }, resolution: { value: new T.Vector2() } });
   const bright = pass(BRIGHT_FRAG, { tColor: { value: null }, threshold: { value: 0.9 } });
   const down = pass(DOWN_FRAG, { tColor: { value: null }, texel: { value: new T.Vector2() } });
   const up = pass(UP_FRAG, { tColor: { value: null }, tBase: { value: null }, texel: { value: new T.Vector2() } });
-  const final = pass(FINAL_FRAG, { skyElevation:{value:new T.Vector3()}, air: { value: 0 }, toon: { value: 0 }, toonTexel: { value: new T.Vector2() }, toonWidth: { value: 1.6 }, toonInk: { value: 0.85 }, toonPx: { value: 0.001 }, camNearT: { value: 0.2 }, camFarT: { value: 6000 }, sunScreen: { value: new T.Vector2(0.5, 0.5) }, shaftStrength: { value: 0 }, shaftColor: { value: new T.Vector3(1, 0.8, 0.55) }, dofStrength: { value: 0 }, dofFocus: { value: 10 }, dofRange: { value: 5 }, camNear: { value: .1 }, camFar: { value: 350 }, dofTexel: { value: new T.Vector2() },
-    tColor: { value: null }, tBloom: { value: black }, tAO: { value: white }, tDepth: { value: null },
+  const final = pass(FINAL_FRAG, { skyElevation:{value:new T.Vector3()}, air: { value: 0 }, even: { value: 0 }, toon: { value: 0 }, toonTexel: { value: new T.Vector2() }, toonWidth: { value: 1.6 }, toonInk: { value: 0.85 }, toonPx: { value: 0.001 }, camNearT: { value: 0.2 }, camFarT: { value: 6000 }, sunScreen: { value: new T.Vector2(0.5, 0.5) }, shaftStrength: { value: 0 }, shaftColor: { value: new T.Vector3(1, 0.8, 0.55) }, dofStrength: { value: 0 }, dofFocus: { value: 10 }, dofRange: { value: 5 }, camNear: { value: .1 }, camFar: { value: 350 }, dofTexel: { value: new T.Vector2() },
+    tColor: { value: null }, tEye: { value: black }, tBloom: { value: black }, tAO: { value: white }, tDepth: { value: null },
     exposure: { value: 1.05 }, bloomStrength: { value: 0.2 }, aoStrength: { value: 0.6 },
     saturation: { value: 1 }, contrast: { value: 1 }, vignette: { value: 0.15 }, tint: { value: new T.Vector3(1, 1, 1) },
   }, depth);
 
-  const edge = pass(EDGE_FRAG, { tColor: { value: null }, texel: { value: new T.Vector2() } }); let edgeTarget = null;
-  let settings = { post: false, ao: false, bloom: false, msaa: 0, edges: false };
-  let base = WEATHER_LOOK.sunny, look = base;
+  const overTime = createOverTime(pass, target, draw, depth), pupil = code ? null : createEye(pass, target, draw, depth);
+  let settings = { post: false, ao: false, bloom: false, msaa: 0, overTime: false };
+  let base = WEATHER_LOOK.sunny, look = base, last = 0, kept = '';
+  const forget = () => { overTime.forget(); pupil?.forget(); };
   let outline = 0.6;
   let sceneTarget = null, aoTarget = null, aoBlurTarget = null, downTargets = [], upTargets = [];
   const BLOOM_LEVELS = 5;
@@ -308,8 +313,8 @@ export function createPostPipeline(renderer, { code = false } = {}) {
     return new T.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type: T.HalfFloatType, depthBuffer: false, magFilter: T.LinearFilter, minFilter: T.LinearFilter, ...options });
   }
   function disposeTargets() {
-    for (const t of [sceneTarget, codeTarget, edgeTarget, aoTarget, aoBlurTarget, ...downTargets, ...upTargets]) { t?.depthTexture?.dispose(); t?.dispose(); }
-    sceneTarget = codeTarget = edgeTarget = aoTarget = aoBlurTarget = null; downTargets = []; upTargets = [];
+    for (const t of [sceneTarget, codeTarget, aoTarget, aoBlurTarget, ...downTargets, ...upTargets]) { t?.depthTexture?.dispose(); t?.dispose(); }
+    sceneTarget = codeTarget = aoTarget = aoBlurTarget = null; downTargets = []; upTargets = []; overTime.dispose();
   }
   function build() {
     disposeTargets();
@@ -318,7 +323,7 @@ export function createPostPipeline(renderer, { code = false } = {}) {
     const w = size.x, h = size.y;
     const depthTexture = new T.DepthTexture(w, h); depthTexture.type = renderer.capabilities.reversedDepthBuffer ? T.FloatType : T.UnsignedIntType;
     sceneTarget = target(w, h, { depthBuffer: true, depthTexture, samples: settings.msaa });
-    if (writing) codeTarget = target(w, h); else if (settings.edges) edgeTarget = target(w, h, { type: T.UnsignedByteType });
+    if (writing) codeTarget = target(w, h); else if (settings.overTime) overTime.build(w, h);
     if (settings.ao) {
       const aw = Math.ceil(w / 2), ah = Math.ceil(h / 2);
       aoTarget = target(aw, ah, { type: T.UnsignedByteType });
@@ -340,9 +345,14 @@ export function createPostPipeline(renderer, { code = false } = {}) {
   }
 
   return {
-    get active() { return settings.post; },
+    get active() { return settings.post; }, get eyePoint() { return pupil?.point; },
     configure(next) { settings = { ...settings, ...next }; build(); },
-    setWeather(weather, finish) { base = { ...(WEATHER_LOOK[weather] || WEATHER_LOOK.sunny), ...(FINISH_LOOK[finish]?.[weather] || {}), ...(writing ? CODE_GRADE : {}) }; },
+    setWeather(weather, finish) { base = { ...(WEATHER_LOOK[weather] || WEATHER_LOOK.sunny), ...(FINISH_LOOK[finish]?.[weather] || {}), ...(writing ? CODE_GRADE : {}), eye: EYE[weather] ?? EYE.sunny }; if (kept !== weather + finish) forget(); kept = weather + finish; },
+    /** After a cut (another place, another hour): the picture is neither averaged with the last ones nor is the eye still used to them. */
+    forget,
+    /** The town was moved by a vector, and the camera with it. */
+    shift(by) { overTime.shift(by); },
+    set movers(list) { overTime.movers = list; },
     /** Where the character is, the seconds that have gone by and the way the streets and the nearest one run, for the 'code' style. */
     setCode(...where) { writing?.place(...where); },
     shiftCode(by) { writing?.shift(by); },
@@ -362,10 +372,11 @@ export function createPostPipeline(renderer, { code = false } = {}) {
       try { renderer.setRenderTarget(settings.post && sceneTarget ? sceneTarget : null); const done = within ? renderer.compileAsync(scene, camera, within) : renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); return done.catch(() => {}); }
       catch { renderer.setRenderTarget(null); return Promise.resolve(); }
     },
-    render(scene, camera) {
+    render(scene, camera, now = performance.now()) {
       look = globalThis.hakoniwaLook?.grade ? { ...base, ...globalThis.hakoniwaLook.grade } : base;   // (hakoniwaLook: tuning from the console)
       if (!settings.post || !sceneTarget) { renderer.setRenderTarget(null); renderer.render(scene, camera); return; }
       const shadowUpdate = renderer.shadowMap.autoUpdate;
+      if (overTime.on) overTime.begin(camera);
       renderer.setRenderTarget(sceneTarget);
       renderer.render(scene, camera);
       renderer.shadowMap.autoUpdate = false; // the fullscreen passes must not redraw shadow maps
@@ -408,7 +419,7 @@ export function createPostPipeline(renderer, { code = false } = {}) {
         bloomTexture = source.texture;
       }
 
-      const u = final.uniforms; u.air.value = look.air || 0;
+      const u = final.uniforms; u.air.value = look.air || 0; u.even.value = look.even || 0;
       const eye=camera.matrixWorld.elements, lens=camera.projectionMatrix.elements;
       u.skyElevation.value.set(eye[1]/lens[0],eye[5]/lens[5],-eye[9]);
       u.tColor.value = picture; u.tDepth.value = sceneTarget.depthTexture; u.tBloom.value = bloomTexture; u.tAO.value = aoTexture;
@@ -418,11 +429,11 @@ export function createPostPipeline(renderer, { code = false } = {}) {
       u.tint.value.fromArray(look.tint);
       u.toonTexel.value.set(1 / sceneTarget.width, 1 / sceneTarget.height); u.toonWidth.value = (0.8 + 1.5 * outline) * Math.max(1, sceneTarget.height / Math.max(1, renderer.domElement.clientHeight || sceneTarget.height)); u.toonInk.value = Math.min(1, outline * 1.45); u.toonPx.value = 2 * Math.tan((camera.fov || 50) * Math.PI / 360) / sceneTarget.height; u.camNearT.value = camera.near; u.camFarT.value = camera.far;
       u.dofStrength.value = focus ? focus.strength * sceneTarget.height / 1080 : 0; if (focus) { u.dofFocus.value = focus.distance; u.dofRange.value = focus.range; u.camNear.value = camera.near; u.camFar.value = camera.far; u.dofTexel.value.set(1 / sceneTarget.width, 1 / sceneTarget.height); }
-      draw(final, edgeTarget);
-      if (edgeTarget) { edge.uniforms.tColor.value = edgeTarget.texture; edge.uniforms.texel.value.set(1 / edgeTarget.width, 1 / edgeTarget.height); draw(edge, null); }
+      if (pupil) u.tEye.value = pupil.see(sceneTarget.texture, sceneTarget.depthTexture, look, Math.min(0.25, Math.max(0, (now - last) / 1000))); last = now;
+      if (overTime.on) { draw(final, overTime.into); overTime.end(camera, sceneTarget.depthTexture); } else draw(final, null);
       renderer.shadowMap.autoUpdate = shadowUpdate;
     },
-    dispose() { disposeTargets(); for (const m of [ao, aoBlur, bright, down, up, final, edge, ...(writing ? [writing.material] : [])]) m.dispose(); quad.geometry.dispose(); white.dispose(); black.dispose(); },
+    dispose() { disposeTargets(); pupil?.dispose(); for (const m of [ao, aoBlur, bright, down, up, final, ...overTime.materials, ...(writing ? [writing.material] : [])]) m.dispose(); quad.geometry.dispose(); white.dispose(); black.dispose(); },
   };
 }
 
