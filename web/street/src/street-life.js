@@ -40,7 +40,7 @@ function figure() {
   };
 }
 
-export function createStreetLife({ lite = false, code = false } = {}) {
+export function createStreetLife({ lite = false, code = false, warm = null } = {}) {
   const limits = Object.defineProperty({ ...(lite ? TRAFFIC_LITE : TRAFFIC) }, 'cars', { get: () => quality.cars }), most = QUALITY.ultra.cars, sim = makeTraffic(limits), group = new THREE.Group(); group.name = 'Street life';   // as many cars as the level of realism allows, whenever it changes
   const skin = m => code ? keepClear(m) : m, body = skin(paint({ roughness: 0.42, metalness: 0.12 })), cloth = skin(paint({ roughness: 0.85 })), glass = skin(new THREE.MeshStandardMaterial({ color: '#3f5160', roughness: 0.08, metalness: 0.85, envMapIntensity: 1.2, side: THREE.DoubleSide }));
   const front = skin(new THREE.MeshStandardMaterial({ color: '#fff6e0', emissive: '#fff0cf', emissiveIntensity: 0, roughness: 0.4 })), tail = new THREE.MeshStandardMaterial({ color: '#7a1512', emissive: '#ff2a18', emissiveIntensity: 0, roughness: 0.4 });
@@ -85,13 +85,13 @@ export function createStreetLife({ lite = false, code = false } = {}) {
     if (night && me.lamps) beams.setMatrixAt(n++, root.compose(p.set(me.x, me.y + 0.02, me.z), q.setFromEuler(e.set(me.pitch, me.heading, 0)), one));   // those of whoever is being played
     for (const k of Object.values(kinds)) for (const m of [k.body, k.glass, k.front, k.back]) { m.count = k.n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; } beams.count = n; beams.instanceMatrix.needsUpdate = true; fleet.end(lamps);
   }
-  return { group, sim, folk,
+  return { group, sim, folk, fleet,
     /** What the simulation needs to know of a town. */
     describe(world) { const s = world.surface; return { graph: world.roadGraph(), roads: world.scene.roads, side: world.scene.region?.side === 'right' ? 'right' : 'left', half: s.half, ground: (x, z, y) => s.groundAt(x, z, y), level: s.levelOn, walkable: (x, z, y) => s.canWalk(x, z, y ?? null, 'free') && !s.railAt(x, z) && [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]].every(([a, b]) => s.classAt(x + a, z + b) !== C.BUILDING), rail: s.railAt, signals: () => world.signals(), crossings: () => world.levelCrossings(), movers: s.solids.movers }; },
     /** Beforehand, for the next town: its routes (see ready in play.js). */
     prepare(world) { world.life = this.describe(world); world.lifeRoutes = plan(world.life); },
     enter(world, shift = null) { if (!world.life) this.prepare(world); sim.enter(town = world.life, shift, world.lifeRoutes); town.fresh = !shift; lightPeople(world); folk?.enter(town, sim.walks, shift);
-      side = town.side; plainCars = []; let parked = [], buses = []; world.city?.traverse(o => { if (o.userData.parked) parked = o.userData.parked; if (o.userData.buses) buses = o.userData.buses; if (o.isMesh && /^(Cars |Terminal bus|Bus running lights)/.test(o.name)) plainCars.push(o); }); fleet.park([...parked, ...buses]); fleet.load();
+      side = town.side; plainCars = []; let parked = [], buses = []; world.city?.traverse(o => { if (o.userData.parked) parked = o.userData.parked; if (o.userData.buses) buses = o.userData.buses; if (o.isMesh && /^(Cars |Terminal bus|Bus running lights)/.test(o.name)) plainCars.push(o); }); fleet.park([...parked, ...buses]); fleet.load(warm);
       night = world.look === 'night' ? 1 : world.look === 'rain' || world.look === 'snow' ? 0.35 : 0; lamps = night; front.emissiveIntensity = 5 * night; back.emissiveIntensity = 2.6; pool.opacity = 0.16; if (night < 1) night = 0; },
     /** me: see step in traffic.js; lamps: whether one rides something that lights the road, pitch: how it tilts. */
     update(dt, me, camera) { if (!town) return; camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), undefined, camera.reversedDepth); eye.x = camera.position.x; eye.z = camera.position.z; const first = town.fresh; town.fresh = false; if (folk) limits.people = folk.most(figures); if (first) sim.step(1 / 60, me, eye, true); else sim.step(dt, me, eye); drawCars(me, dt, camera); folk?.update(dt, sim.people, camera, frustum, me); drawPeople(dt); },

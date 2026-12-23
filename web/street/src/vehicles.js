@@ -8,16 +8,30 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { quality } from './style/quality.js';
 import { KINDS, kindFor, paintFor } from './vehicle-kinds.js';
 
-const FILES = {
-  sedan: new URL('../models/vehicles/sedan.glb', import.meta.url), hatch: new URL('../models/vehicles/hatch.glb', import.meta.url), suv: new URL('../models/vehicles/suv.glb', import.meta.url),
-  van: new URL('../models/vehicles/van.glb', import.meta.url), pickup: new URL('../models/vehicles/pickup.glb', import.meta.url), bus: new URL('../models/vehicles/bus.glb', import.meta.url),
+const FILES = {                                                              // (each written out, so that the build finds and copies them)
+  sedan03: new URL('../models/vehicles/sedan03.glb', import.meta.url),
+  sedan99: new URL('../models/vehicles/sedan99.glb', import.meta.url),
+  sedan98: new URL('../models/vehicles/sedan98.glb', import.meta.url),
+  sedan95: new URL('../models/vehicles/sedan95.glb', import.meta.url),
+  sedan94: new URL('../models/vehicles/sedan94.glb', import.meta.url),
+  sedan91: new URL('../models/vehicles/sedan91.glb', import.meta.url),
+  sedan90: new URL('../models/vehicles/sedan90.glb', import.meta.url),
+  wagon80: new URL('../models/vehicles/wagon80.glb', import.meta.url),
+  hatchback07: new URL('../models/vehicles/hatchback07.glb', import.meta.url),
+  hatchback11: new URL('../models/vehicles/hatchback11.glb', import.meta.url),
+  compact07: new URL('../models/vehicles/compact07.glb', import.meta.url),
+  van92: new URL('../models/vehicles/van92.glb', import.meta.url),
+  bus: new URL('../models/vehicles/bus.glb', import.meta.url),
 };
 const loading = new Map();
 /** A file's shapes: { lods: [parts, parts, parts], wheels: [parts, parts], driver, sign, steer, x: its measures }, a part being { geometry, mat }. */
 export function loadVehicle(file) {
-  if (!loading.has(file)) loading.set(file, new GLTFLoader().loadAsync(FILES[file].href).then(gltf => {
+  if (!loading.has(file)) loading.set(file, new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(FILES[file].href).then(gltf => {
     const m = { lods: [[], [], []], wheels: [[], []], driver: [], sign: [], steer: [], x: gltf.scene.userData };
-    gltf.scene.traverse(o => { if (!o.isMesh) return; const [, group, lod, mat] = o.name.match(/^([a-z]+)(\d?)_(\w+)$/) || []; const part = { geometry: o.geometry, mat }; if (mat === 'plate') part.map = o.material.map;
+    gltf.scene.updateMatrixWorld(true); const v = new THREE.Vector3(), done = new Set();
+    gltf.scene.traverse(o => { if (!o.isMesh) return; const at = o.geometry.attributes.position, flat = new Float32Array(at.count * 3), again = done.has(o.geometry); done.add(o.geometry);   // (two levels can share one shape)   // (a compressed file keeps its corners as whole numbers and the measure in its node: here they become metres again)
+      for (let i = 0; i < at.count; i++) v.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld).toArray(flat, i * 3); if (!again) { o.geometry.setAttribute('position', new THREE.BufferAttribute(flat, 3)); o.geometry.computeBoundingSphere(); }
+      const [, group, lod, mat] = o.name.match(/^([a-z]+)(\d?)_(\w+)$/) || []; const part = { geometry: o.geometry, mat }; if (mat === 'plate') part.map = o.material.map;
       if (group === 'body') m.lods[+lod].push(part); else if (group === 'wheel') m.wheels[+lod].push(part); else if (m[group]) m[group].push(part); });
     m.mid = (m.x.axles[0] + m.x.axles[1]) / 2; m.mirrored = m.driver.map(d => ({ ...d, mat: 'trimD' })); return m; }));
   return loading.get(file);
@@ -40,6 +54,7 @@ const COAT = shader => {
     varying vec3 vObj; float carDirt = 0.0;
     float carNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec4 h = fract(sin(vec4(dot(i, vec2(12.9898, 78.233)), dot(i + vec2(1, 0), vec2(12.9898, 78.233)), dot(i + vec2(0, 1), vec2(12.9898, 78.233)), dot(i + vec2(1, 1), vec2(12.9898, 78.233)))) * 43758.5453); return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }`)
     .replace('#include <color_fragment>', `#include <color_fragment>
+    diffuseColor.rgb *= 0.45 + 0.55 * smoothstep(0.1, 0.48, vObj.y);
     carDirt = smoothstep(0.66, 0.2, vObj.y) * (0.3 + 0.5 * carNoise(vObj.zy * 7.0) * carNoise(vObj.zy * 23.0 + 3.0)) * 0.8; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.115, 0.095), carDirt);`)
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.95, carDirt);')
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -51,11 +66,11 @@ const COAT = shader => {
 /** The materials of all vehicles. skin: what the style does to each (the 'code' style marks them). */
 export function vehicleMaterials(skin = m => m) {
   const lamp = (color, emissive, k, more = {}) => { const m = new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: k, vertexColors: true, roughness: 0.2, ...more }); m.onBeforeCompile = GLOW; m.customProgramCacheKey = () => 'vehicle-lamp'; return m; };
-  const fine = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.1 }); fine.onBeforeCompile = COAT; fine.customProgramCacheKey = () => 'vehicle-coat';
-  const plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.3 }); plain.onBeforeCompile = LIT; plain.customProgramCacheKey = () => 'vehicle-lit';
+  const fine = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.82, clearcoat: 1, clearcoatRoughness: 0.025, envMapIntensity: 1.25 });   // a metallic base under lacquer, as the car one drives has fine.onBeforeCompile = COAT; fine.customProgramCacheKey = () => 'vehicle-coat';
+  const plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.6 }); plain.onBeforeCompile = LIT; plain.customProgramCacheKey = () => 'vehicle-lit';
   const M = { fine, plain,
-    glass: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.03, metalness: 0.92, transparent: true, depthWrite: false, envMapIntensity: 1.25 }),   // each pane and lens has its own tint and clearness, in its corners' colours
-    chrome: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.27, metalness: 1 }), trimD: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: '#a9c9c4', vertexColors: true, roughness: 0.02, metalness: 0.9, clearcoat: 1, clearcoatRoughness: 0, transparent: true, depthWrite: false, envMapIntensity: 1.7 }),   // each pane and lens has its own tint and clearness, in its corners' colours
+    chrome: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 1, envMapIntensity: 1.3 }), trimD: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.1 }),
     lampF: lamp('#f2f5f7', '#fff0cf', 5, { metalness: 0.55, roughness: 0.12 }), lampB: lamp('#9c1512', '#ff2a18', 2.6) };
   M.plate = new THREE.MeshStandardMaterial({ roughness: 0.5 });
   for (const k of ['trim', 'chrome', 'lampF', 'lampB', 'plate']) Object.assign(M[k], { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });   // seals, shut lines and lenses lie a few millimetres over the paint: far off that is less than the depth buffer tells apart
@@ -93,8 +108,15 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
   }
   return { group, add, materials: M, get ready() { return ready; }, models,
     /** Fetches the shapes, once, when the street is already on screen. */
-    load() { if (started) return; started = true; const files = [...new Set(Object.values(KINDS).filter(k => k.share || k.parks).map(k => k.file))];
-      return Promise.all(files.map(f => loadVehicle(f).then(m => { models[f] = m; }))).then(() => { ready = true; }).catch(error => console.warn('The vehicles stay plain:', error?.message || error)); },
+    load(warm = null) { if (started) return; started = true; const files = [...new Set(Object.values(KINDS).filter(k => k.share || k.parks).map(k => k.file))];
+      return Promise.all(files.map(f => loadVehicle(f).then(m => { models[f] = m; }))).then(async () => {
+        if (warm) {                                                        // one of each material, drawn as the fleet draws them, so that their programs are made before the first car and not in its frame
+          const g = new THREE.Group(), m = models[files[0]], seen = new Set(), one = (part, material) => { if (seen.has(material)) return; seen.add(material); const i = new THREE.InstancedMesh(part.geometry, material, 1);
+            i.setMatrixAt(0, B.identity()); if (['paint', 'lampF', 'lampB'].includes(part.mat)) i.setColorAt(0, color.set('#ffffff')); i.castShadow = part.mat === 'paint' || part.mat === 'trim'; i.receiveShadow = true; g.add(i); };
+          for (const part of [...m.lods[0], ...m.wheels[0], ...m.mirrored]) { one(part, part.mat === 'paint' ? M.fine : part.map ? plateOf(part) : M[part.mat]); if (part.mat === 'paint') one(part, M.plain); }
+          await warm(g).catch(() => {}); for (const i of g.children) i.dispose();
+        }
+        ready = true; }).catch(error => console.warn('The vehicles stay plain:', error?.message || error)); },
     /** The cars that stand in a town (the list scatter.js made), each given a kind that fits its bay and a paint. */
     park(items = []) { parked = items.map(c => { const h = Math.abs(Math.sin(c.x * 12.9898 + c.z * 78.233) * 43758.5453) % 1, kind = c.kind || kindFor(h, c.bay || 'sedan'), at = new THREE.Matrix4();
       q.setFromAxisAngle(up, c.rot || 0); if (c.up) q.premultiply(tilt.setFromUnitVectors(up, v.set(c.up[0], c.up[1], c.up[2]))); at.compose(p.set(c.x, c.y - 0.015, c.z), q, s.set(1, 1, 1));
