@@ -9,6 +9,9 @@ import { farFade } from './style/far-fade.js';
 // A typed array that grows as it is written to (see ColourBatch below for why). It doubles while it is small; past that it is kept in pieces, because
 // copying what is there into a larger one took longer than a frame each time. `a` and `n` are the piece being written.
 const PIECE = 1 << 17;
+const UNIT = [0, 0, 1, 1], ONES = [1, 1, 1], UA = [0, 0], UB = [0, 0], UC = [0, 0], T3 = [0, 0, 0], FACE = [0, 0, 0, 0], C0 = [0, 0, 0], C1 = [0, 0, 0], C2 = [0, 0, 0], C3 = [0, 0, 0], CORNERS = [C0, C1, C2, C3];
+// The faces of a box: the signs of four corners along its length, height and depth, then which two of its sizes the face spans (0 length, 1 height, 2 depth)
+const FACES = [[-1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1, 0, 1], [1, -1, -1, -1, -1, -1, -1, 1, -1, 1, 1, -1, 0, 1], [1, -1, 1, 1, -1, -1, 1, 1, -1, 1, 1, 1, 2, 1], [-1, -1, -1, -1, -1, 1, -1, 1, 1, -1, 1, -1, 2, 1], [-1, 1, 1, 1, 1, 1, 1, 1, -1, -1, 1, -1, 0, 2], [-1, -1, -1, 1, -1, -1, 1, -1, 1, -1, -1, 1, 0, 2]];   // work arrays of Batch.quad and Batch.box
 class Grow {
   constructor(Type, n = 4096) { this.Type = Type; this.a = new Type(n); this.n = 0; this.full = []; this.before = 0; }
   get size() { return this.before + this.n; }
@@ -55,26 +58,26 @@ export class Batch {
     const P = p.pos, U = p.uv; P.room(9); U.room(6); let n = P.n, m = U.n; const pa = P.a, ua2 = U.a;
     pa[n++] = a[0]; pa[n++] = a[1]; pa[n++] = a[2]; pa[n++] = b[0]; pa[n++] = b[1]; pa[n++] = b[2]; pa[n++] = c[0]; pa[n++] = c[1]; pa[n++] = c[2]; P.n = n;
     ua2[m++] = ua[0]; ua2[m++] = ua[1]; ua2[m++] = ub[0]; ua2[m++] = ub[1]; ua2[m++] = uc[0]; ua2[m++] = uc[1]; U.n = m;
-    if (p.col) { const t = tint || [1, 1, 1], C = p.col; C.room(9); const ca = C.a; let k = C.n; ca[k++] = t[0]; ca[k++] = t[0]; ca[k++] = t[0]; ca[k++] = t[1]; ca[k++] = t[1]; ca[k++] = t[1]; ca[k++] = t[2]; ca[k++] = t[2]; ca[k++] = t[2]; C.n = k; }
+    if (p.col) { const t = tint || ONES, C = p.col; C.room(9); const ca = C.a; let k = C.n; ca[k++] = t[0]; ca[k++] = t[0]; ca[k++] = t[0]; ca[k++] = t[1]; ca[k++] = t[1]; ca[k++] = t[1]; ca[k++] = t[2]; ca[k++] = t[2]; ca[k++] = t[2]; C.n = k; }
   }
   // a→b→c→d goes once round. uv is [u0, v0, u1, v1] (a is (u0,v0), c is (u1,v1))
-  quad(key, a, b, c, d, uv = [0, 0, 1, 1], tint = null) {
-    const [u0, v0, u1, v1] = uv;
-    this.tri(key, a, b, c, [u0, v0], [u1, v0], [u1, v1], tint && [tint[0], tint[1], tint[2]]);
-    this.tri(key, a, c, d, [u0, v0], [u1, v1], [u0, v1], tint && [tint[0], tint[2], tint[3]]);
+  quad(key, a, b, c, d, uv = UNIT, tint = null) {
+    const u0 = uv[0], v0 = uv[1], u1 = uv[2], v1 = uv[3], t = tint ? T3 : null;   // (tri() copies what it is given: the same few arrays serve every call, where each quad made eight of its own — over a gigabyte of them for a square of midtown)
+    UA[0] = u0; UA[1] = v0; UB[0] = u1; UB[1] = v0; UC[0] = u1; UC[1] = v1; if (t) { t[0] = tint[0]; t[1] = tint[1]; t[2] = tint[2]; }
+    this.tri(key, a, b, c, UA, UB, UC, t);
+    UA[0] = u0; UA[1] = v0; UB[0] = u1; UB[1] = v1; UC[0] = u0; UC[1] = v1; if (t) { t[0] = tint[0]; t[1] = tint[2]; t[2] = tint[3]; }
+    this.tri(key, a, c, d, UA, UB, UC, t);
   }
   // Oriented box. Centre (x,y,z), half-length hx along (dx,dz), half-height hy, half-depth hz
   box(key, x, y, z, dx, dz, hx, hy, hz, { bottom = false, uvScale = null } = {}) {
     if (key !== 'fine') { const h = hair(); hx += h; hy += h; hz += h; }
-    const px = -dz, pz = dx;
-    const corner = (sx, sy, sz) => [x + dx * hx * sx + px * hz * sz, y + hy * sy, z + dz * hx * sx + pz * hz * sz];
-    const face = (a, b, c, d, w, h) => this.quad(key, a, b, c, d, uvScale ? [0, 0, w / uvScale, h / uvScale] : [0, 1, 1, 0]);
-    face(corner(-1, -1, 1), corner(1, -1, 1), corner(1, 1, 1), corner(-1, 1, 1), hx * 2, hy * 2);
-    face(corner(1, -1, -1), corner(-1, -1, -1), corner(-1, 1, -1), corner(1, 1, -1), hx * 2, hy * 2);
-    face(corner(1, -1, 1), corner(1, -1, -1), corner(1, 1, -1), corner(1, 1, 1), hz * 2, hy * 2);
-    face(corner(-1, -1, -1), corner(-1, -1, 1), corner(-1, 1, 1), corner(-1, 1, -1), hz * 2, hy * 2);
-    face(corner(-1, 1, 1), corner(1, 1, 1), corner(1, 1, -1), corner(-1, 1, -1), hx * 2, hz * 2);
-    if (bottom) face(corner(-1, -1, -1), corner(1, -1, -1), corner(1, -1, 1), corner(-1, -1, 1), hx * 2, hz * 2);
+    const ax = dx * hx, az = dz * hx, bx = -dz * hz, bz = dx * hz;
+    for (let f = 0, n = bottom ? 6 : 5; f < n; f++) {                    // (four corners and one uv serve every face, with no function made for the box: see quad)
+      const q = FACES[f];
+      for (let k = 0; k < 4; k++) { const o = CORNERS[k], sx = q[k * 3], sy = q[k * 3 + 1], sz = q[k * 3 + 2]; o[0] = x + ax * sx + bx * sz; o[1] = y + hy * sy; o[2] = z + az * sx + bz * sz; }
+      if (uvScale) { FACE[0] = 0; FACE[1] = 0; FACE[2] = (q[12] ? hz : hx) * 2 / uvScale; FACE[3] = (q[13] === 1 ? hy : hz) * 2 / uvScale; } else { FACE[0] = 0; FACE[1] = 1; FACE[2] = 1; FACE[3] = 0; }
+      this.quad(key, C0, C1, C2, C3, FACE);
+    }
   }
   // prism (stands in for a cylinder)
   prism(key, x, y0, y1, z, radius, sides = 8, topRadius = radius) {

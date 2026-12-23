@@ -1,8 +1,20 @@
 // A town's shapes are numbers twice: on the graphics card, which draws them, and on the page, which made them. The page's copy of the big ones (walls, small
 // details, the town round about: 0.6 GB and more for a square of midtown) is let go once the card has them; nothing reads it afterwards but saving a GLB, and
 // for that it is read back from the card (restore) and let go again.
+import { Box3, Sphere, Vector3 } from 'three';
 const seen = new WeakSet();
 const HEAVY = /^(Fine detail|c\|colours|Town round about|w\|)/, MIN = 65536;
+// The box and the ball round a shape, read straight from its numbers (three.js reads them one corner at a time through a vector: slow, and garbage by the 100 MB).
+function bounds(g, a) {
+  if (g.boundingSphere && g.boundingBox) return;
+  const p = a.array; if (a.itemSize !== 3 || a.normalized || !p.length) { if (!g.boundingSphere) g.computeBoundingSphere(); if (!g.boundingBox) g.computeBoundingBox(); return; }
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < p.length; i += 3) { const x = p[i], y = p[i + 1], z = p[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2; let far = 0;
+  for (let i = 0; i < p.length; i += 3) { const x = p[i] - cx, y = p[i + 1] - cy, z = p[i + 2] - cz, d = x * x + y * y + z * z; if (d > far) far = d; }
+  if (!g.boundingBox) g.boundingBox = new Box3(new Vector3(x0, y0, z0), new Vector3(x1, y1, z1));
+  if (!g.boundingSphere) g.boundingSphere = new Sphere(new Vector3(cx, cy, cz), Math.sqrt(far));
+}
 /** Marks the heavy shapes under the roots: each array is dropped when it has been sent to the graphics card. gl: the renderer's context. */
 export function lighten(gl, ...roots) {
   for (const root of roots) root.traverse(o => {
@@ -13,7 +25,7 @@ export function lighten(gl, ...roots) {
       if (!a || !a.isBufferAttribute || a.isInterleavedBufferAttribute || !a.array || a.array.byteLength < MIN) continue;
       const target = name === 'index' ? gl.ELEMENT_ARRAY_BUFFER : gl.ARRAY_BUFFER, binding = name === 'index' ? gl.ELEMENT_ARRAY_BUFFER_BINDING : gl.ARRAY_BUFFER_BINDING;
       a.onUpload(function () {                                            // (three.js calls this with the buffer still bound)
-        if (name === 'position') { if (!g.boundingSphere) g.computeBoundingSphere(); if (!g.boundingBox) g.computeBoundingBox(); }
+        if (name === 'position') bounds(g, this);
         this.sent = { buffer: gl.getParameter(binding), target, make: this.array.constructor, length: this.array.length }; this.array = null; });
     }
   });
