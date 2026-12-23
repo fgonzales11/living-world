@@ -1,6 +1,7 @@
 import { finish } from './steps.js';
 import { OVER } from './style/depth.js';
 import { farFade } from './style/far-fade.js';
+import { paneVertex, paneVertexMain, paneFragment } from './style/pane-sky.js';
 import {facesStreet,serviceTrim} from './street-front.js';
 import {chilledCase} from './chilled-case.js';
 import {paneLight} from './style/pane-light.js';
@@ -2392,13 +2393,16 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
     const glassClear = glass.clone(); glassClear.map = clear; glassClear.name = 'Window glass'; const glassFar = glass.clone();
     if(detail) for(const pane of [glass,glassClear,glassFar]){
-      pane.customProgramCacheKey=()=> 'street-glazing-v5'+(pane===glassClear?'clear':'');
+      pane.customProgramCacheKey=()=> 'street-glazing-v6'+(pane===glassClear?'clear':'');
       pane.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,glazing.uniforms);
-        shader.fragmentShader='uniform sampler2D uStreet,uSurvey; uniform vec3 uSurveyInfo; uniform float uSurveyWeight; uniform mat4 uStreetProject; uniform vec4 uStreetPlane,uStreetBounds; uniform float uStreetOn;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+        shader.vertexShader=paneVertex+shader.vertexShader.replace('#include <project_vertex>',paneVertexMain);
+        shader.fragmentShader=paneFragment+'uniform sampler2D uStreet,uSurvey; uniform vec3 uSurveyInfo; uniform float uSurveyWeight; uniform mat4 uStreetProject; uniform vec4 uStreetPlane,uStreetBounds; uniform float uStreetOn;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
 // Schlick reflection of a sky gradient. Use view direction so the highlight moves with the camera.
 vec3 eyeDir=normalize(vViewPosition);
 vec3 ray=inverseTransformDirection(reflect(-eyeDir,normal),viewMatrix);
+vec2 belly=(vMapUv-.5)*.05;
+ray=normalize(ray+vLean+vec3(vBelly.x*belly.x,belly.y,vBelly.y*belly.x));
 float incidence=clamp(abs(dot(normal,eyeDir)),0.,1.);
 float grazing=pow(1.-incidence,5.);
 ${pane===glassClear?`
@@ -2407,16 +2411,15 @@ ${pane===glassClear?`
   diffuseColor.a=diffuseColor.a*.52+.105*border;
   outgoingLight*=mix(vec3(1.),vec3(.41,.65,.61),border);
 `:''}
-float skyWeight=smoothstep(-.08,.4,ray.y);
 float dayLight=clamp(length(reflectedLight.indirectDiffuse + reflectedLight.directDiffuse)*.26,0.,1.);
-vec3 skyLight=mix(vec3(.055,.061,.066),vec3(.46,.56,.68),skyWeight)*dayLight;
+vec3 skyLight=acrossTheWay(ray,dayLight);
 // The outer gasket shades the room through the glass. Use pane UVs,
 // independent of the atlas used to render the interior behind it.
 vec2 gasket=min(vMapUv,1.-vMapUv);
 float seal=(1.-smoothstep(.004,.047,min(gasket.x,gasket.y)))*(1.-smoothstep(18.,60.,length(vViewPosition)));
 diffuseColor.a=mix(diffuseColor.a,.81,seal);
 outgoingLight=mix(outgoingLight,vec3(.018,.024,.03)*dayLight,seal);
-float reflected=.07+.7*grazing;
+float reflected=.13+.7*grazing;
 ${paneLight}
 if(uStreetOn>0.){
   vec3 site=cameraPosition-inverseTransformDirection(eyeDir,viewMatrix)*length(vViewPosition);
