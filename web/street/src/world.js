@@ -303,7 +303,7 @@ export function* townSteps(scene, preset, options = {}) {
     if (spills) environment.add(spills);
   }
   yield 'glows';
-  const nearLife = options.life === false ? null : (yield* grassSteps(scene, preset, surface, ground, lightField)) ?? buildNearGrass(surface, preset, { scene });
+  const nearLife = options.life === false ? null : (yield* grassSteps(scene, preset, surface, ground, lightField, trees)) ?? buildNearGrass(surface, preset, { scene });
   const birds = options.life === false || mood.night || mood.precipitation ? null : buildBirds(scene.size);
   if (nearLife) environment.add(nearLife);
   if (birds) environment.add(birds);

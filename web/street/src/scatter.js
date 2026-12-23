@@ -871,7 +871,7 @@ export function* buildLotEdges(scene, preset, surface, lots = []) {
   }
   group.userData.mappedHedge=mappedHedge;
   // Hedges do not sway. Sway grows with height above the base, but a hedge carries the ground height itself, so the higher up a hill, the more it would writhe
-  const hedge = new THREE.MeshStandardMaterial({ map: foliageTexture(), color: cloud ? (snowy ? '#8d9a8c' : '#3a4a28') : '#5f8250', roughness: 1, side: THREE.DoubleSide });
+  const hedge = new THREE.MeshStandardMaterial({ map: foliageTexture(), color: cloud ? (snowy ? '#8d9a8c' : '#4f6436') : '#5f8250', roughness: 1, side: THREE.DoubleSide });
   const hedgeSnow = new THREE.MeshStandardMaterial({ color: '#eef2f5', roughness: 0.9, side: THREE.DoubleSide });
   const hedgeCards = new THREE.MeshStandardMaterial({ map: leafCardTexture(), color: snowy ? '#b9c9bd' : '#7fa56a', alphaTest: 0.45, roughness: 1, side: THREE.DoubleSide });
   { const details = fine.meshes(); if (details.length) group.add(...details); }
