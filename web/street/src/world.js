@@ -428,7 +428,7 @@ export function* townSteps(scene, preset, options = {}) {
   if(preset.architecturalDetail)groundContact(ground);
   yield 'contact';
   const visibility=preset.architecturalDetail?yield* wallSteps(city,THREE):null;
-  return { walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setLight, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, fogDensity: mood.fogDensity, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
+  return { roadGraph: graphNow, walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setLight, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, fogDensity: mood.fogDensity, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
 }
 
 /** Frees what a town holds on the graphics card. after: the town that has taken its place, if it was built before this one went; what the two share is left alone. */

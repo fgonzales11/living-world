@@ -7,8 +7,8 @@ import { makeWalker } from './walker.js';
 import { keepClear } from './style/code-look.js';
 
 const LIGHT = '#dfe9f2', CHARCOAL = '#3d4147', SILVER = '#8b9299';
-const glow = (color, k) => new THREE.MeshStandardMaterial({ color: '#14171a', emissive: color, emissiveIntensity: k, roughness: 0.5 });
-const guard = root => { const seen = new Set(); root.traverse(o => { if (o.isMesh && !seen.has(o.material)) { seen.add(o.material); keepClear(o.material); } }); return root; };
+export const glow = (color, k) => new THREE.MeshStandardMaterial({ color: '#14171a', emissive: color, emissiveIntensity: k, roughness: 0.5 });
+export const guard = root => { const seen = new Set(); root.traverse(o => { if (o.isMesh && !seen.has(o.material)) { seen.add(o.material); keepClear(o.material); } }); return root; };
 
 function helmet() {
   const g = new THREE.Group(), add = (geometry, material, x, y, z, sx = 1, sy = 1, sz = 1) => { const m = new THREE.Mesh(geometry, material); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; g.add(m); return m; };
@@ -45,7 +45,11 @@ export function makeRider() {
   return { ...body, helmetOn(on) { lid.visible = on; curls.visible = !on; } };
 }
 
-export function makeMoth() {
+/** Whoever walks in the other styles, with a helmet for the motorcycle. */
+export function makeHelmeted(options = {}) { let lid; const body = makeWalker({ ...options, dress({ head }) { lid = helmet(); lid.visible = false; head.add(lid); } }); return { ...body, helmetOn(on) { lid.visible = on; } }; }
+
+/** clear: marked so that nothing is written over it in the 'code' style. */
+export function makeMoth({ clear = true } = {}) {
   const group = new THREE.Group(), std = (color, roughness = 0.5, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
   const black = std('#0c0d0f', 0.3), silver = std(SILVER, 0.32, 0.5), disc = std('#17191c', 0.45), dark = std('#1b1d20', 0.75), steel = std('#8f989c', 0.36, 0.7), tyre = std('#0f1012', 0.92), saddle = std('#24262a', 0.85), box = std('#121316', 0.5), ring = glow(LIGHT, 2.4), lampOn = glow('#fff0cf', 7), tail = glow('#ff4a2a', 3.2);
   const put = (parent, geometry, material, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geometry, material); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; parent.add(m); return m; };
@@ -67,6 +71,6 @@ export function makeMoth() {
   for (const s of [-1, 1]) { rod(fork, [s * 0.085, R - 0.86, 0.34], [s * 0.085, 0.12, -0.02], 0.022, steel); rod(fork, [0, 0.13, -0.02], [s * 0.3, 0.2, -0.06], 0.014, dark); rod(fork, [s * 0.3, 0.2, -0.06], [s * 0.42, 0.19, -0.1], 0.021, saddle); put(fork, new THREE.BoxGeometry(0.1, 0.1, 0.05), dark, s * 0.075, 0.02, 0.11); put(fork, new THREE.BoxGeometry(0.076, 0.076, 0.02), lampOn, s * 0.075, 0.02, 0.137); }
   put(fork, block(0.12, 0.03, 0.36, 0.014), black, 0, R - 0.86 + 0.37, 0.33, 0.1);
   const stand = rod(group, [0.1, 0.34, -0.1], [0.25, 0.02, -0.16], 0.013, steel), lid = helmet(); lid.position.set(-0.3, 1.04, 0.3); lid.rotation.set(0.5, 0.4, 0.3); group.add(lid);
-  guard(group); group.name = 'Moth';
+  if (clear) guard(group); group.name = 'Moth';
   return { group, parked(on) { stand.visible = lid.visible = on; }, update(distance, steer) { rear.rotation.x += distance / R; front.rotation.x += distance / R; fork.rotation.y = -steer * 0.42; } };
 }

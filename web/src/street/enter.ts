@@ -5,7 +5,7 @@
  *   street.html?at=48.8570,2.3590&name=Paris     where to stand: latitude, longitude
  *   &size=500                                    the side of the square built at a time, in metres (100 to 1000)
  *   &hour=18.5&weather=rain&season=autumn        the light and the weather to start in
- *   &basemap=matrix                              the streets of the Matrix basemap: a wet night written over in code, and a motorcycle
+ *   &basemap=matrix                              the streets of the Matrix basemap: a wet night written over in code, begun on a motorcycle
  *
  * A town is a square, but the walk does not end at its edge: near it, the square around where one is going is fetched and built, and one walks on.
  * Inside the map (ui/enter.ts opens this page in a frame) it tells the map where the walker is, so that going back lands there.
@@ -45,12 +45,20 @@ const mine = new WeakSet<object>();
 class Empty extends Error {}
 async function town(ask: Ask): Promise<Town> { const raw = await readTown(ask); if (!raw) throw new Empty('Nothing is mapped here'); mine.add(raw); (raw as { origin?: [number, number] }).origin = [0, 0]; return raw; }
 
-// ---------------------------------------------------------------- the motorcycle of the Matrix streets: what the keys do, and a button for the same
+// ---------------------------------------------------------------- what one rides: a button for each, one to get on and off, and what the keys do
 if (start.matrix) document.body.classList.add('matrix');
-const HINT = { riding: ['Get off', 'W A S D to ride, Shift for more speed, Space to brake'], walking: ['Get on', 'W A S D to walk, Shift to run, Space to jump'], near: ['Get on', 'Your motorcycle is here'] } as const;
-function rideButton(ride: { on: boolean; toggle(): void; onRide: (s: keyof typeof HINT) => void }) {
-  const show = (s: keyof typeof HINT) => { el('ride').replaceChildren(HINT[s][0], Object.assign(document.createElement('kbd'), { textContent: 'F' })); el('keys').textContent = HINT[s][1]; };
-  el('ride').hidden = el('keys').hidden = false; el('ride').onclick = () => { ride.toggle(); el('view').querySelector('canvas')?.focus(); }; ride.onRide = show; show(ride.on ? 'riding' : 'walking');
+type Kind = 'motorcycle' | 'car' | 'horse'; type Ridden = 'riding' | 'walking' | 'near' | 'tight';
+interface Ride { on: boolean; kind: Kind; bike: object | null; toggle(): void; choose(kind: Kind): boolean; onRide: (what: Ridden, kind: Kind) => void }
+const RIDES: Record<Kind, [label: string, keys: string]> = { motorcycle: ['Motorcycle', 'W A S D to ride, Shift for more speed, Space to brake'], car: ['Car', 'W A S D to drive, Shift for more speed, Space to brake'], horse: ['Horse', 'W A S D to ride, Shift to gallop, Space to jump'] };
+function rideButton(ride: Ride) {
+  const back = (act: () => void) => () => { act(); el('view').querySelector('canvas')?.focus(); }, key = (k: string) => Object.assign(document.createElement('kbd'), { textContent: k });
+  const buttons = (Object.keys(RIDES) as Kind[]).map((kind, i) => { const b = document.createElement('button'); b.type = 'button'; b.append(RIDES[kind][0], key(String(i + 1))); b.onclick = back(() => ride.choose(kind)); return { kind, b }; });
+  const show = (what: Ridden, kind: Kind) => {
+    const on = ride.on; for (const { kind: k, b } of buttons) b.setAttribute('aria-pressed', String(on && k === ride.kind));
+    el('ride').hidden = !ride.bike; el('ride').replaceChildren(on ? 'Get off' : 'Get on', key('F'));
+    el('keys').textContent = what === 'tight' ? `There is no room for the ${kind} here` : what === 'near' ? `Your ${kind} is here` : on ? RIDES[kind][1] : 'W A S D to walk, Shift to run, Space to jump';
+  };
+  el('rides').replaceChildren(...buttons.map(({ b }) => b)); el('rides').hidden = el('keys').hidden = false; el('ride').onclick = back(() => ride.toggle()); ride.onRide = show; show(ride.on ? 'riding' : 'walking', ride.kind);
 }
 
 let current: { game: any; state: any } | null = null;
@@ -70,7 +78,7 @@ g.HAKONIWA_START = {
       return hits.map((h) => ({ name: [h.name, h.where].filter(Boolean).join(', '), lat: h.lat, lon: h.lon }));
     },
   },
-  onTown(at: { game: any; state: any }) { current = at; unveil(); if (at.game.ride) rideButton(at.game.ride); },
+  onTown(at: { game: any; state: any }) { current = at; unveil(); rideButton(at.game.ride); },
 };
 
 // ---------------------------------------------------------------- walking on, and telling the map where one is
@@ -97,7 +105,7 @@ async function bring(mine: Ahead, name: string, size: number, f: ReturnType<type
 }
 async function walkOn() {
   const w = where(); if (!w || !mine.has(w.raw) || swapping) return;
-  const game = current!.game, h = half(w.raw), riding = Boolean(game.ride?.on), going = game.going as [number, number], left = runway(w.x, w.z, going, h);
+  const game = current!.game, h = half(w.raw), riding = Boolean(game.ride.on), going = game.going as [number, number], left = runway(w.x, w.z, going, h);
   if (ahead && ahead.from !== w.raw) ahead = null;
   // it was asked for where one was going then: turned round since, one would be out of it
   if (ahead && leftIn(w.x - ahead.at[0], w.z - ahead.at[1], h) < Math.min(25, h * 0.15)) ahead = null;
@@ -106,7 +114,7 @@ async function walkOn() {
     if (at) { ahead = { from: w.raw, at }; void bring(ahead, w.raw.name, w.raw.size, w.f, w.raw.center); }
   }
   const pending = ahead !== null && ahead.built === undefined; game.hurry = pending && left < Math.max(90, Math.hypot(going[0], going[1]) * 7);
-  if (game.ride) game.ride.limit = pending ? easeOff(left) : Infinity;
+  game.ride.limit = pending ? easeOff(left) : Infinity;
   if (!ahead?.raw || !ahead.shift || pending) return;
   if (ahead.built ? fits(w.x, w.z, w.x + ahead.shift[0], w.z + ahead.shift[1], h) : leftIn(w.x, w.z, h) < Math.min(18, h * 0.12)) {
     const next = ahead; ahead = null; swapping = true; try { await g.hakoniwa.enter(next.raw, next.shift); } finally { swapping = false; }
