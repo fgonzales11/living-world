@@ -118,6 +118,7 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
       (held.get(turn.junction) || held.set(turn.junction, new Set()).get(turn.junction)).add(c); c.from = l; }
     // whatever stands in its way: other cars, the one who plays, people, and a tram or a lowered gate where it crosses a line
     const things = []; for (const o of cars) if (o !== c && hyp(o.x - c.x, o.z - c.z) < reach + 8) things.push([o, o.long, o.half]); if (me && hyp(me.x - c.x, me.z - c.z) < reach + 8) things.push([me, me.long, me.half]);
+    for (const o of town.standing || []) if (hyp(o.x - c.x, o.z - c.z) < reach + 8) things.push([o, o.long, o.half]);   // cars that stand along the kerb (kerb-parking.js): solid, as all else is
     for (const p of people) if (hyp(p.x - c.x, p.z - c.z) < reach + 4) things.push([p, 0, 0.2]);
     const trains = (town.movers || []).filter(m => !m.off && Math.min(hyp(m.ax - c.x, m.az - c.z), hyp(m.bx - c.x, m.bz - c.z)) < 60), gates = town.gates || [];
     // the height of its own way at a distance ahead, followed from where it is, so that a bridge over it and the road beneath it stay apart
@@ -209,7 +210,7 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
       for (let i = cars.length - 1; i >= 0; i--) if (!drive(cars[i], dt, me)) drop(cars, i); for (const p of people) walk(p, dt, me); },
     /** Whether someone stands in the way at (x, z). from: where one is now; one may always move away from whoever one touches. */
     blocks(x, z, y, from, body = 0.3) {
-      for (const [list, long, half] of [[cars, 0, 0], [people, 0.02, 0.02]]) for (const o of list) { if (Math.abs(o.x - x) > 4 || Math.abs(o.z - z) > 4 || (y != null && (y > o.y + 1.5 || y < o.y - 2))) continue; const sin = Math.sin(o.heading), cos = Math.cos(o.heading), away = (px, pz) => hyp(Math.max(0, Math.abs((px - o.x) * sin + (pz - o.z) * cos) - (o.long || long)), Math.max(0, Math.abs((px - o.x) * cos - (pz - o.z) * sin) - (o.half || half)));
+      for (const [list, long, half] of [[cars, 0, 0], [people, 0.02, 0.02], [town.standing || [], 0, 0]]) for (const o of list) { if (Math.abs(o.x - x) > 4 || Math.abs(o.z - z) > 4 || (y != null && (y > o.y + 1.5 || y < o.y - 2))) continue; const sin = Math.sin(o.heading), cos = Math.cos(o.heading), away = (px, pz) => hyp(Math.max(0, Math.abs((px - o.x) * sin + (pz - o.z) * cos) - (o.long || long)), Math.max(0, Math.abs((px - o.x) * cos - (pz - o.z) * sin) - (o.half || half)));
         if (away(x, z) < body && !(from && away(from.x, from.z) < body && hyp(x - o.x, z - o.z) >= hyp(from.x - o.x, from.z - o.z))) return true; }
       return false; } };
 }

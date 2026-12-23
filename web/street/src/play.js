@@ -938,7 +938,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     ride: { get on() { return riding; }, get kind() { return kind; }, kinds: Object.keys(RIDES), get speed() { return ride.v; }, /** no faster than this under power, for a stretch that is not built yet */ set limit(v) { slowTo = v; }, get bike() { return mount?.group || null; }, toggle: toggleRide, choose: chooseRide, set onRide(f) { onRide = f; } },
     /** The people and cars about: share is how much of the usual number there is, 0 for none. */
     people: { stats: peopleStats, get folk() { return life.folk; }, get player() { return walker; }, get drawing() { return { ...renderer.info.memory, ...renderer.info.render }; } },
-    life: { get cars() { return life.sim.cars; }, get fleet() { return life.fleet; }, get people() { return life.sim.people; }, get lanes() { return life.sim.lanes; }, get walks() { return life.sim.walks; }, get share() { return life.sim.share; }, set share(v) { life.sim.share = v; }, group: life.group, animals: life.animals },
+    life: { get cars() { return life.sim.cars; }, get fleet() { return life.fleet; }, get kerb() { return life.kerb; }, get people() { return life.sim.people; }, get lanes() { return life.sim.lanes; }, get walks() { return life.sim.walks; }, get share() { return life.sim.share; }, set share(v) { life.sim.share = v; }, group: life.group, animals: life.animals },
     /** Where the thumb is on the stick, and a button held: 'Space' jumps, or stops the motorcycle. */
     setStick(x, y) { stick.x = x; stick.y = y; },
     press(code, down) { if (!down) return void keys.delete(code); if (code === 'Space') jumpRequested = true; keys.add(code); },

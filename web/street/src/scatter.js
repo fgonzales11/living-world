@@ -1847,6 +1847,8 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
       { geometry: box(0.4, 0.5, 0.004), color: '#e3e3df', matrix: M(1.3, 1.2, cz + 0.016) });
     put('Rubbish points', mergeColored(parts), rubbish); for (const p of rubbish) solids.as('rubbish_point').circle(p.x, p.z, 0.8, 0.7); }
   for (const p of [...speedSigns, ...crossSigns, ...hydrants]) solids.as('sign').circle(p.x, p.z, 0.08);
+  group.userData.noParking = [...busStops.map(p => ({ x: p.x, z: p.z, r: 12 })), ...hydrants.map(p => ({ x: p.x, z: p.z, r: 3 })),                   // where no car is left at the kerb (kerb-parking.js): bus stops, hydrants, the ways into car parks
+    ...(surface.parkings || []).flatMap(q => { const out = []; for (let u = -q.along / 2; u <= q.along / 2 + 0.01; u += 2) out.push({ x: q.x0 + q.dx * u, z: q.z0 + q.dz * u, r: 2.5 }); return out; })];
   // Everything that stands on the ground gets a soft dark patch under it
   // Parks. A park on the map is only an outline of grass; what makes it a park is what stands in it: benches round the edge looking in, and in the
   // bigger ones a swing, a slide and a sandpit. Each piece is put only where the ground is the park's own grass and nothing else stands.
