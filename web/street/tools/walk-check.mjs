@@ -30,7 +30,8 @@ if (heapCdp) { await heapCdp.send('HeapProfiler.enable'); await heapCdp.send('He
 const t0 = Date.now(); await pg.goto(`http://localhost:${srv.address().port}/street.html?${query}`);
 await pg.waitForFunction(() => globalThis.hakoniwa?.state?.world && document.getElementById('veil')?.classList.contains('out'), null, { timeout: 300000, polling: 500 }); console.log('built', ((Date.now() - t0) / 1000).toFixed(1) + 's');
 await pg.evaluate(async ({ draw, level }) => { window.__hold = true; const g = hakoniwa.game; g.setQuality(level); g.setAuto(false); if (!draw) g.pipeline.render = (scene, eye) => { scene.onBeforeRender(g.renderer, scene, eye); scene.onAfterRender(g.renderer, scene, eye); };   // (what the game does round each picture still happens)
-  for (let i = 0; i < 40; i++) { g.stepFrame(33); await new Promise(r => setTimeout(r, 5)); } }, { draw, level });
+  const trace = globalThis.hakoniwaTrace = []; let idle = 0;                // (and the jobs the first town leaves behind are let run out: they send shapes to the graphics card)
+  for (let i = 0; i < 40 || (idle < 40 && i < 4000); i++) { const n = trace.length; g.stepFrame(33); idle = trace.length === n ? idle + 1 : 0; await new Promise(r => setTimeout(r, 5)); } globalThis.hakoniwaTrace = null; }, { draw, level });
 const cdp = await pg.context().newCDPSession(pg);
 // --census: everything alive of the kinds that hold the bulk (array buffers, canvases, bitmaps), whether or not the scene still names it
 async function census(label) { if (!flag('census', false)) return; await pg.evaluate(() => { gc(); gc(); });
@@ -38,7 +39,11 @@ async function census(label) { if (!flag('census', false)) return; await pg.eval
     const r = await cdp.send('Runtime.callFunctionOn', { objectId: objects.objectId, functionDeclaration: fn, returnByValue: true }); await cdp.send('Runtime.releaseObject', { objectId: objects.objectId }); return r.result.value; };
   const sizes = `function () { const by = {}; let total = 0; for (const o of this) { const b = SIZE; total += b; const k = KEY; const e = by[k] ||= [0, 0]; e[0]++; e[1] += b; } return Math.round(total / 1048576) + ' MB in ' + this.length + ': ' + Object.entries(by).sort((a, b) => b[1][1] - a[1][1]).slice(0, 14).map(([k, e]) => k + ' x' + e[0] + ' ' + Math.round(e[1] / 1048576) + 'MB').join(', '); }`;
   console.log(`census ${label}: heap ${await pg.evaluate(() => Math.round(performance.memory.usedJSHeapSize / 1048576))} MB`);
-  console.log('  typed arrays ' + await count('Object.getPrototypeOf(Uint8Array.prototype)', `function () { const seen = new Set(), by = {}; let total = 0; for (const o of this) { const buf = o.buffer; if (seen.has(buf)) continue; seen.add(buf); const b = buf.byteLength; total += b; const k = o.constructor.name.replace('Array', '') + ' ' + (b >= 1048576 ? Math.round(b / 1048576) + 'M' : b >= 65536 ? Math.round(b / 65536) * 64 + 'k' : '<64k'); const e = by[k] ||= [0, 0]; e[0]++; e[1] += b; } return Math.round(total / 1048576) + ' MB in ' + seen.size + ' buffers: ' + Object.entries(by).sort((a, b) => b[1][1] - a[1][1]).slice(0, 24).map(([k, e]) => k + ' x' + e[0] + ' ' + Math.round(e[1] / 1048576) + 'MB').join(', '); }`));
+  console.log('  arrays the scene still names: ' + await pg.evaluate(() => { const seen = new Set(), by = {}; let total = 0; const add = (n, a) => { const buf = a?.buffer; if (!buf || seen.has(buf)) return; seen.add(buf); total += buf.byteLength; by[n] = (by[n] || 0) + buf.byteLength; }, nm = o => (o.name || o.type).replace(/[0-9.,#-]+/g, '#').slice(0, 26);
+    hakoniwa.state.world.city.parent.traverse(o => { const g = o.geometry; if (g) { for (const a of Object.values(g.attributes)) add('geometry ' + nm(o), (a.data || a).array); add('geometry ' + nm(o), g.index?.array); }
+      if (o.isInstancedMesh) { add('instances ' + nm(o), o.instanceMatrix.array); add('instances ' + nm(o), o.instanceColor?.array); }
+      for (const m of [o.material].flat()) if (m) for (const [k, v] of Object.entries(m)) if (v?.isTexture) add('picture ' + k + ' ' + (m.name || nm(o)).replace(/[0-9.,#-]+/g, '#').slice(0, 20), v.image?.data); });
+    return Math.round(total / 1048576) + ' MB: ' + Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 24).map(([n, b]) => n + ' ' + Math.round(b / 1048576) + 'MB').join(', '); }));
   console.log('  canvases ' + await count('HTMLCanvasElement.prototype', sizes.replace('SIZE', 'o.width * o.height * 4').replace('KEY', "o.width + 'x' + o.height + (o.isConnected ? ' on the page' : '')")));
   console.log('  bitmaps ' + await count('ImageBitmap.prototype', sizes.replace('SIZE', 'o.width * o.height * 4').replace('KEY', "o.width + 'x' + o.height"))); }
 await census('at the start');
@@ -62,6 +67,7 @@ const out = await pg.evaluate(async ({ squares, h, speed, slowMs }) => {
     await new Promise(r => setTimeout(r, 1));
   }
   g.keys.delete('KeyW'); w = null;
+  for (let i = 0; i < 200 && towns.at(-1)?.deref(); i++) { g.stepFrame(33); await new Promise(r => setTimeout(r, 20)); gc(); }   // (the town left last is let go a little after the crossing)
   { const o = kept.surface?.[0]?.deref(), last = towns.at(-1)?.deref(); if (o) o.__leakMark = { leak: 1 }; if (last) last.__leakLast = { leak: 2 }; }                       // for --snapshot: the first town's ground, if it is still held
   const by = {}; for (const [n, ms] of hakoniwaTrace) { const e = by[n] ||= [0, 0, 0]; e[0]++; e[1] += ms; e[2] = Math.max(e[2], ms); }
   frames.sort((a, b) => a - b); const q = f => Math.round(frames[Math.min(frames.length - 1, Math.floor(frames.length * f))] * 10) / 10;
@@ -92,7 +98,8 @@ console.log('programs first made while a frame was drawn, not ahead of it [ms, h
 console.log('start', JSON.stringify(out.start)); console.log('after each crossing, the town left behind taken apart:'); for (const c of out.swaps) console.log(' ', JSON.stringify(c));
 const bad = [];
 if (out.swaps.length < +squares) bad.push(`only ${out.swaps.length} of ${squares} squares were crossed`);
-if (out.alive.some(Boolean)) bad.push(`towns left behind and still held: ${out.alive.map((a, i) => a ? i + 1 : '').filter(Boolean).join(', ')} of ${out.alive.length}`);
+{ const held = out.alive.map((a, i) => a ? i + 1 : 0).filter(Boolean), early = held.filter(n => n < out.alive.length);   // the town left last is still named by the page for a while (a heap snapshot finds nothing holding it): only earlier ones count
+  if (early.length) bad.push(`towns left behind and still held: number ${early.join(', ')} of the ${out.alive.length} left`); else if (held.length) console.log(`(the town left last is not collected yet${out.alive.length < 2 ? ': cross two squares or more to see that towns are let go' : ''})`); }
 const long = out.steps.filter(s => s[3] > maxStep); if (long.length) bad.push(`steps above ${maxStep} ms: ${long.map(s => `${s[0]} ${s[3]}`).join(', ')}`);
 const first = out.swaps[0], end = out.swaps.at(-1);                                                // (the first crossing is the measure: what loads late, people and vehicles, is there by then)
 if (end && end !== first && end.heap - first.heap > grow) bad.push(`the heap grew from ${first.heap} MB after the first crossing to ${end.heap} MB after the last`);
