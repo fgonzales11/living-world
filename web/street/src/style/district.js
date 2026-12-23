@@ -92,7 +92,7 @@ export function windowWalls(material,night,measure){
       float openRoom=step(.64+.14*row-.13*office,room);
       float intensity=.27+.34*fract(31.7*block.z);
       float visibleRoom=mix((.27+.13*office)*coverage,pane*openRoom,resolved);
-      totalEmissiveRadiance+=kelvin*visibleRoom*evening*intensity*(1.-smoothstep(310.,810.,gl_FragCoord.z/gl_FragCoord.w));
+      totalEmissiveRadiance+=kelvin*visibleRoom*evening*intensity*(1.-smoothstep(310.,810.,1./gl_FragCoord.w));
     `);
   };
   material.customProgramCacheKey=()=>'window-walls'+measure;
