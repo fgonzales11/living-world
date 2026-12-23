@@ -1104,6 +1104,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
         for(const side of [-1,1])solids.as('vehicle').segment(x-4.1*dx-.57*side*dz,z-4.1*dz+.57*side*dx,x+4.1*dx-.57*side*dz,z+4.1*dz+.57*side*dx,.68,3.24);
       }
       group.add(contactShadows(buses.map(p=>({...p,rx:5.68,rz:1.99})),'Terminal contact'));
+      group.userData.buses=buses.map(b=>({...b,y:b.y??surface.groundAt(b.x,b.z,null),rot:b.rot+Math.PI/2,kind:'bus'}));   // (vehicles.js draws these as modelled buses once its files are there)
     }
   }
 
