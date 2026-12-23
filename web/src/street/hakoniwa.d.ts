@@ -8,6 +8,9 @@ declare module '*/street/src/geo.js' {
   export function ringArea(ring: Pt[]): number;
   export function centroid(ring: Pt[]): Pt;
   export function pointInPolygon(x: number, z: number, rings: Pt[][]): boolean;
+  export class Grid { constructor(size: number, cell: number); size: number; cell: number; n: number; data: Uint8Array; at(x: number, z: number): number; }
+  export function fillPolygon(grid: Grid, rings: Pt[][], value: number): void;
+  export function strokeLine(grid: Grid, points: Pt[], width: number, value: number): void;
 }
 declare module '*/street/src/mvt.js' {
   export interface Feature { type: 1 | 2 | 3; props: Record<string, any>; geom: any[] }

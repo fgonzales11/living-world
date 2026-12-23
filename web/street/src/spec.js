@@ -30,6 +30,8 @@ function buildRoads(raw, preset) {
     if (r.layer > 0 && r.brunnel !== 'bridge' && (kind === 'footpath' || kind === 'steps' || kind === 'promenade')) continue;   // a walkway on an upper level (a deck, a floor inside a building) is not on the ground either
     let style = preset.roads[kind], width = style.width;
     if (kind === 'alley' && (r.service === 'parking_aisle' || r.service === 'driveway')) width = Math.min(width, 2.8);
+    // A motorway has no pavements, and a slip road one lane: drawn as wide as an avenue, the ramps of an interchange lay over one another, each at its own height.
+    let walks = style.sidewalk; if (kind === 'arterial' && (r.class === 'motorway' || r.service === 'link')) { walks = 0; width = Math.min(width, r.service === 'link' ? 5.5 : r.oneway ? 10.5 : width); }
     // Match the whole local segment, never a crossing road. Vector tiles
     // may reverse the point order or clip a way at a tile boundary.
     const bay=(r.class==='service'||r.class==='minor')&&r.brunnel!=='bridge'&&
@@ -42,8 +44,21 @@ function buildRoads(raw, preset) {
       const dot=(u-x)*(c-a)+(v-z)*(d-b);
       if(bay.oneway&&dot)busDirection=Math.sign(dot)*bay.oneway;
     }
-    roads.push({ points: r.points, kind, width, ...(bay?{busOnly:true,busDirection}:{}), sidewalk: style.sidewalk, bridge: r.brunnel === 'bridge', oneway: Boolean(r.oneway), ...(r.subclass === 'tram' ? { tram: true } : {}) });   // a tramway runs in the street: rails set flush in the road, no ballast, no crossing gates
+    roads.push({ points: r.points, kind, width, ...(bay?{busOnly:true,busDirection}:{}), sidewalk: walks, bridge: r.brunnel === 'bridge', ...(r.layer ? { layer: r.layer } : {}), oneway: Boolean(r.oneway), ...(r.subclass === 'tram' ? { tram: true } : {}) });   // a tramway runs in the street: rails set flush in the road, no ballast, no crossing gates
   }
+  return inStreet(roads);
+}
+
+// Light rail that runs in the street (San Francisco's J line on Church Street) is a tramway, whatever the map calls it: as a railway with a bed of its own it was graded into
+// the carriageway, and every crossing got a ledge. A line counts as a whole, so that its rails do not change halfway: in the street for a third of its length.
+function inStreet(roads) {
+  const rails = roads.filter(r => r.kind === 'rail' && !r.tram && !r.bridge), drives = roads.filter(r => !r.bridge && ['alley', 'lane', 'street', 'arterial'].includes(r.kind));
+  for (const r of rails) { let inside = 0, all = 0;
+    for (const [x, z, dx, dz] of walkPolyline(r.points, 6)) { all++; if (drives.some(d => { for (let i = 1; i < d.points.length; i++) { const p = d.points[i - 1], q = d.points[i], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L > 0.5 && Math.abs((q[0] - p[0]) * dx + (q[1] - p[1]) * dz) / L > 0.94 && distToPolyline(x, z, [p, q]) < d.width / 2) return true; } return false; })) inside++; }
+    if (all) { r.flush = inside; r.steps = all; } }
+  // (the map cuts a line into pieces: those that meet end to end are judged together)
+  const left = new Set(rails); for (const r of rails) { if (!left.delete(r)) continue; const line = [r]; for (let i = 0; i < line.length; i++) for (const o of left) if ([line[i].points[0], line[i].points.at(-1)].some(p => [o.points[0], o.points.at(-1)].some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.8))) { left.delete(o); line.push(o); }
+    const part = line.reduce((t, o) => t + (o.flush || 0), 0) / Math.max(1, line.reduce((t, o) => t + (o.steps || 0), 0)); for (const o of line) { delete o.flush; delete o.steps; if (part > 0.33) o.tram = true; } }
   return roads;
 }
 
@@ -128,7 +143,7 @@ function buildAreas(raw, preset) {
   const areas = [], zones = [];
   for (const a of raw.areas) {
     const kind = preset.areaClass[a.class];
-    if (kind) areas.push({ rings: a.rings, kind });
+    if (kind) areas.push({ rings: a.rings, kind, ...(a.class === 'pier' ? { pier: a.floating ? 'float' : a.subclass || 'pier' } : {}) });
     const zone = preset.zoneClass[a.class];
     if (zone) zones.push({ rings: a.rings, kind: zone });
   }
@@ -444,6 +459,7 @@ export function* sceneSteps(raw, preset, options={}) {
     ...(raw.fringe?{fringe:raw.fringe}:{}),
     ...(raw.hung?{hung:raw.hung}:{}),
     terrain: raw.terrain || null,
+    ...(raw.outside ? { outside: raw.outside } : {}),
     horizon: raw.horizon?.tan?.length ? raw.horizon : null,
     railPortals,
     trackHalls,

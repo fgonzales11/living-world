@@ -2,7 +2,11 @@
 // Both the look (world.js) and collision (play.js) use this, so they cannot disagree.
 // Depends on neither the DOM nor three.js.
 import { finish } from './steps.js';
-import { Grid, fillPolygon, strokeLine, distanceField, walkPolyline, polylineLength, pointInPolygon, distToPolyline } from './geo.js';
+import { Grid, fillPolygon, strokeLine, walkPolyline, polylineLength, pointInPolygon, distToPolyline } from './geo.js';
+import { distanceSteps, refine, stillWater, pierCells, pierLevels, keepDry, splitShore } from './waterline.js';
+import { findRaised, raise } from './elevated.js';
+import { footing } from './footing.js';
+import { gradeTracks } from './trackbed.js';
 
 export const C = { LOT: 0, GRASS: 1, WOOD: 2, SAND: 3, PLAZA: 4, CEMETERY: 5, PLAY: 6, FARM: 7,
   RAIL: 9, FOOTPATH: 10, STEPS: 11, SIDEWALK: 12, PROMENADE: 13, ALLEY: 14, LANE: 15, STREET: 16, ARTERIAL: 17,
@@ -38,177 +42,8 @@ export function* easeJunctions(heights, n, step, half, paved, joins) {
     for (const [j, d] of out) { heights[j] += d * share; done.add(j); } rim = out; }
 }
 
-export const buildSurface = (...town) => finish(surfaceSteps(...town));
-export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
-  const size = scene.size, half = size / 2;
-  const grid = new Grid(size, cell), wet = new Grid(size, cell);
-
-  // 1) water (areas, and narrow streams raised from lines)
-  for (const w of scene.water) fillPolygon(wet, w.rings, 1);
-  for (const s of scene.streams) strokeLine(wet, s.points, s.width, 1);
-
-  yield 'surface water';
-  // 1b) find the stretches of road that pass over water. Where a bankside path merely strays into the water area, pull the water back instead
-  const spansOf = new Map();
-  // Water under a bridge that the map marks belongs to that bridge: a road that merely arrives at the bridge's end must not grow a second little bridge of its own beside it
-  const bridged = new Grid(size, cell, Uint8Array);
-  for (const road of scene.roads) if (road.bridge && road.kind !== 'rail') strokeLine(bridged, road.points, road.width + (road.sidewalk || 0) * 2 + 3, 1);
-  scene.roads.forEach((road, roadIndex) => {
-    const length = polylineLength(road.points);
-    if (length < 1) return;
-    const samples = walkPolyline(road.points, 1), spans = [];
-    const isWet = ([x, z]) => Math.abs(x) < half && Math.abs(z) < half && wet.at(x, z) === 1;
-    const isOpenWet = q => isWet(q) && !bridged.at(q[0], q[1]);
-    if (road.bridge) { if (samples.some(isWet)) spans.push([0, length]); }   // a stretch the map marks as a bridge is a bridge all the way
-    else {
-      let start = -1, last = -1;
-      for (const s of samples) {
-        if (isOpenWet(s)) { if (start < 0) start = s[4]; last = s[4]; }
-        else if (start >= 0 && s[4] - last > 3) { spans.push([start, last]); start = -1; }
-      }
-      if (start >= 0) spans.push([start, last]);
-      const narrow = road.kind === 'footpath' || road.kind === 'steps' || road.kind === 'promenade';
-      for (let i = spans.length - 1; i >= 0; i--) {
-        const [s0, s1] = spans[i];
-        if (narrow && s1 - s0 > 22) {
-          strokeLine(wet, samples.filter(s => s[4] >= s0 - 1 && s[4] <= s1 + 1), road.width + 1.5, 0);
-          spans.splice(i, 1);
-        } else { spans[i][0] = Math.max(0, s0 - 2.5); spans[i][1] = Math.min(length, s1 + 2.5); }
-      }
-    }
-    if (spans.length) spansOf.set(roadIndex, { samples, spans });
-  });
-
-  yield 'surface spans';
-  // 2) ground kinds → sidewalks → roads (lowest rank first) → water → buildings
-  for (const a of scene.areas) fillPolygon(grid, a.rings, AREA_CODE[a.kind] ?? C.LOT);
-  let n0 = 0; for (const r of scene.roads) if (r.sidewalk) { if (++n0 % 12 === 0) yield 'surface pavements'; strokeLine(grid, r.points, r.width + r.sidewalk * 2, C.SIDEWALK, v => v < C.SIDEWALK); }
-  // The track bed is wider than the line the map draws: ballast and sleepers reach 2.3 m to either side. A pavement that runs beside the railway, or
-  // the pavement of a road that crosses it, must not be laid over that bed (it used to bury the sleepers up to the edge of a level crossing).
-  for (const r of scene.roads) if (r.kind === 'rail' && !r.bridge && !r.tram) strokeLine(grid, r.points, 5.4, C.RAIL, v => v === C.SIDEWALK);
-  const ordered = scene.roads.map((r, i) => i).sort((a, b) => ROAD_CODE[scene.roads[a].kind] - ROAD_CODE[scene.roads[b].kind]);
-  for (const i of ordered) { if (++n0 % 16 === 0) yield 'surface roads'; const r = scene.roads[i], code = ROAD_CODE[r.kind]; if (r.tram) { strokeLine(grid, r.points, 3, C.FOOTPATH, v => v === 0); continue; } strokeLine(grid, r.points, r.width, code, v => v < code || v === C.SIDEWALK && (code > C.STEPS || code === C.RAIL)); }   // a railway beats the sidewalk of the road beside it (so sidewalk trees do not stand on the track)
-  yield 'surface wet cells'; for (let i = 0; i < grid.data.length; i++) if (wet.data[i]) grid.data[i] = C.WATER;
-  for (const b of scene.buildings) fillPolygon(grid, b.rings, C.BUILDING);
-
-  yield 'surface kinds';
-  // 3) Terrain. The elevation grid is refined to a step-metre spacing, then the ground under water is carved
-  const n = Math.round(size / step) + 1, orig = new Float32Array(n * n), vx0 = c => c * step - half;
-  const dem = scene.terrain;
-  if (dem) {
-    const max = dem.count - 1;
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
-      const u = c / (n - 1) * max, v = r / (n - 1) * max;
-      const c0 = Math.min(max - 1, Math.floor(u)), r0 = Math.min(max - 1, Math.floor(v)), a = u - c0, b = v - r0, i = r0 * dem.count + c0;
-      orig[r * n + c] = dem.heights[i] * (1 - a) * (1 - b) + dem.heights[i + 1] * a * (1 - b) + dem.heights[i + dem.count] * (1 - a) * b + dem.heights[i + dem.count + 1] * a * b;
-    }
-  }
-  // Level every road across its width. Elevation data is coarse, so a road along a hillside used to lean with the hill and wave like a ribbon, with the
-  // pavement and kerb leaning too. A real road is cut into the slope: flat from side to side, rising evenly along its length. Each road takes its height from
-  // its own centre line (smoothed along the road), the pavement is held at the same height, and the ground beside it is eased back to the hill over a few metres.
-  if (dem) {
-    const at0 = (x, z) => { const max = n - 1, u = Math.max(0, Math.min(max, (x + half) / step)), v = Math.max(0, Math.min(max, (z + half) / step)), c = Math.min(max - 1, Math.floor(u)), r = Math.min(max - 1, Math.floor(v)), a = u - c, b = v - r, i = r * n + c; return orig[i] * (1 - a) * (1 - b) + orig[i + 1] * a * (1 - b) + orig[i + n] * (1 - a) * b + orig[i + n + 1] * a * b; };
-    const sumW = new Float32Array(n * n), sumH = new Float32Array(n * n), maxW = new Float32Array(n * n), dBest = new Float32Array(n * n).fill(Infinity), hBest = new Float32Array(n * n), paved = new Uint8Array(n * n);
-    yield 'surface refine';
-    const profiles = scene.roads.map((road, roadIndex) => {
-      if (road.points.length < 2) return null;
-      const narrow = road.kind === 'footpath' || road.kind === 'steps' || road.kind === 'promenade';
-      const xs = [], zs = [], hs = [], ss = [], land = []; let s = 0;
-      for (let k = 0; k < road.points.length - 1; k++) {
-        const [ax, az] = road.points[k], [bx, bz] = road.points[k + 1], len = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(len));
-        for (let j = k ? 1 : 0; j <= m; j++) { const t = j / m, x = ax + (bx - ax) * t, z = az + (bz - az) * t; xs.push(x); zs.push(z); ss.push(s + len * t); hs.push(at0(x, z)); }
-        s += len;
-      }
-      // How steep the land itself is, taken over sixty metres of the street: a street straight up a hill is as steep as the hill (San Francisco has some at
-      // 30%), and held to an ordinary gradient it was dug into the hillside and met the next street metres above or below it. A mound shorter than that is not a hill.
-      for (let k = 0; k < hs.length; k++) { let a = k, b = k; while (a > 0 && ss[k] - ss[a] < 30) a--; while (b < hs.length - 1 && ss[b] - ss[k] < 30) b++; const run = ss[b] - ss[a]; land.push(run > 24 ? Math.min(0.33, Math.abs(hs[b] - hs[a]) / run * 1.1) : 0); }
-      const reach = road.kind === 'steps' ? 2 : narrow ? 4 : 9;                                    // metres of road averaged each side: takes out the bumps but keeps the hill
-      for (let pass = 0; pass < 2; pass++) { const prev = hs.slice(); for (let k = 0; k < hs.length; k++) { let sum = 0, count = 0; for (let j = Math.max(0, k - reach); j <= Math.min(hs.length - 1, k + reach); j++) { sum += prev[j]; count++; } hs[k] = sum / count; } }
-      return { road, roadIndex, narrow, xs, zs, hs, ss, land, over: spansOf.get(roadIndex)?.spans || [] };
-    });
-    // Roads are levelled together, as one network. Where two roads meet or cross they must be at one height, and no road may be steeper than a road
-    // can be. Taken one at a time they disagreed: a lane met a main road a metre above or below it, and where the elevation data has a mound or a pit
-    // (a building's podium, a cutting, an error) the road climbed over it like a ramp. Now, in turn and several times over: every place where roads
-    // touch is set to their common height, then each road is eased to a gradient cars and people can manage. The ground beside is then eased to the road.
-    // (Steps may be as steep as the hill. A bridge is not ground and is left out.)
-    yield 'surface profiles';
-    const joins = [];                                                    // where roads meet: [x, z, how far round it the paving belongs to the meeting]
-    { const cellOf = (x, z) => Math.round(x / 2) + ',' + Math.round(z / 2), ties = new Map();
-      for (const p of profiles) if (p) for (let k = 0; k < p.xs.length; k++) { if (p.over.some(([s0, s1]) => p.ss[k] > s0 - 1 && p.ss[k] < s1 + 1)) continue; const key = cellOf(p.xs[k], p.zs[k]); (ties.get(key) || ties.set(key, []).get(key)).push([p, k]); }
-      const shared = [...ties.values()].filter(list => list.some(([p]) => p !== list[0][0]));
-      // A road that ends at the kerb of a wider road joins it too, though its centre line stops short of the other's (a side road ended eight metres above the
-      // main road it opens onto, at the top of a bank).
-      { const coarse = new Map(), key8 = (x, z) => Math.floor(x / 8) + ',' + Math.floor(z / 8);
-        for (const p of profiles) if (p) for (let k = 0; k < p.xs.length; k += 2) { if (p.over.some(([s0, s1]) => p.ss[k] > s0 - 1 && p.ss[k] < s1 + 1)) continue; const key = key8(p.xs[k], p.zs[k]); (coarse.get(key) || coarse.set(key, []).get(key)).push([p, k]); }
-        for (const p of profiles) { if (!p || p.over.length) continue;
-          for (const e of [0, p.xs.length - 1]) { let best = null; const x = p.xs[e], z = p.zs[e];
-            for (let gx = -2; gx <= 2; gx++) for (let gz = -2; gz <= 2; gz++) for (const [q, k] of coarse.get((Math.floor(x / 8) + gx) + ',' + (Math.floor(z / 8) + gz)) || []) { if (q === p || q.road.width <= p.road.width) continue; const d = Math.hypot(q.xs[k] - x, q.zs[k] - z); if (d < q.road.width / 2 + (q.road.sidewalk || 0) + 2 && (!best || d < best.d)) best = { d, q, k }; }
-            if (best) shared.push([[p, e], [best.q, best.k]]); } } }
-      for (const list of shared) { const wide = list.filter(([p]) => !p.narrow); if (wide.length < 2 || wide.every(([p]) => p === wide[0][0])) continue;
-        const [p, k] = wide[0]; joins.push([p.xs[k], p.zs[k], Math.max(...wide.map(([q]) => q.road.width / 2 + (q.road.sidewalk || 0)))]); }
-      for (let round = 0; round < 14; round++) {
-        yield 'surface rounds';
-        if (round < 11) for (const list of shared) { let sum = 0, weight = 0; for (const [p, k] of list) { const w = p.road.width * p.road.width; sum += p.hs[k] * w; weight += w; } const h = sum / weight; for (const [p, k] of list) p.hs[k] = h; }
-        let eased = 0; for (const p of profiles) { if (!p || p.road.kind === 'steps') continue; if (++eased % 40 === 0) yield 'surface easing'; const { hs, ss, land } = p, usual = p.road.kind === 'footpath' || p.road.kind === 'promenade' ? 0.25 : p.road.kind === 'lane' || p.road.kind === 'alley' ? 0.15 : 0.09, g = land.map(v => Math.max(usual, v));
-          for (let ease = 0; ease < 4; ease++) { const up = hs.slice(), down = hs.slice();
-          for (let k = 1; k < hs.length; k++) { up[k] = Math.min(up[k], up[k - 1] + g[k] * (ss[k] - ss[k - 1])); down[k] = Math.max(down[k], down[k - 1] - g[k] * (ss[k] - ss[k - 1])); }
-          for (let k = hs.length - 2; k >= 0; k--) { up[k] = Math.min(up[k], up[k + 1] + g[k] * (ss[k + 1] - ss[k])); down[k] = Math.max(down[k], down[k + 1] - g[k] * (ss[k + 1] - ss[k])); }
-          for (let k = 0; k < hs.length; k++) hs[k] = (up[k] + down[k]) / 2; } }
-      } }   // (the last rounds only ease: where the two aims cannot both be met, an even gradient wins over an exact join)
-    for (const p of profiles) { if (!p) continue; yield 'surface level';
-      const { road, narrow, xs, zs, hs, ss, over } = p;
-      const core = road.width / 2 + (road.sidewalk || 0) + 0.8, blend = narrow ? 2.5 : 5, R = core + blend, touched = [];
-      for (let k = 0; k < xs.length; k++) {
-        if (over.some(([s0, s1]) => ss[k] > s0 - 1 && ss[k] < s1 + 1)) continue;                     // a bridge is not ground
-        const c0 = Math.max(0, Math.ceil((xs[k] - R + half) / step)), c1 = Math.min(n - 1, Math.floor((xs[k] + R + half) / step)), r0 = Math.max(0, Math.ceil((zs[k] - R + half) / step)), r1 = Math.min(n - 1, Math.floor((zs[k] + R + half) / step));
-        for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const d = Math.hypot(vx0(c) - xs[k], vx0(r) - zs[k]), i = r * n + c; if (d < R && d < dBest[i]) { if (dBest[i] === Infinity) touched.push(i); dBest[i] = d; hBest[i] = hs[k]; } }
-      }
-      for (const i of touched) {
-        if (!narrow && dBest[i] <= core) paved[i] = 1;
-        const d = dBest[i], t = d <= core ? 1 : 1 - (d - core) / blend, w = t * t * (3 - 2 * t), share = w * w * w * road.width * road.width * (d <= core ? 1000 : 1);   // a road's own surface always beats the eased verge of another road beside it (a lane along the top of a cutting kept falling to the level of the main road below)
-        sumW[i] += share; sumH[i] += share * hBest[i]; if (w > maxW[i]) maxW[i] = w; dBest[i] = Infinity;
-      }
-    }
-    for (let i = 0; i < orig.length; i++) if (sumW[i] > 0) orig[i] += (sumH[i] / sumW[i] - orig[i]) * maxW[i];
-    yield 'surface levelled'; yield* easeJunctions(orig, n, step, half, paved, joins);
-    yield 'surface rim';
-    // Level the plot under every building. A building is built on a levelled site, not on the raw hillside: on a slope its uphill side used to be buried
-    // to the window sills. The ground under the footprint goes to one height (the middle height of its corners), and eases back to the hill over a few
-    // metres around it. Roads keep their own height where the two meet.
-    const tH = new Float32Array(n * n).fill(NaN), tW = new Float32Array(n * n);
-    let plots = 0; for (const b of scene.buildings) {
-      if (++plots % 40 === 0) yield 'surface plot';
-      const ring = b.rings?.[0]; if (!ring || ring.length < 3 || b.style?.hide) continue;
-      const hs = ring.map(([x, z]) => at0(x, z)).sort((p, q) => p - q), base = hs[Math.floor(hs.length / 2)];
-      if (hs[hs.length - 1] - hs[0] < 0.25) continue;                                                   // already level enough
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-      const loop = [...ring, ring[0]];
-      for (let r = Math.max(0, Math.floor((z0 - 2 + half) / step)); r <= Math.min(n - 1, Math.ceil((z1 + 2 + half) / step)); r++) for (let c = Math.max(0, Math.floor((x0 - 2 + half) / step)); c <= Math.min(n - 1, Math.ceil((x1 + 2 + half) / step)); c++) {
-        const x = vx0(c), z = vx0(r); if (pointInPolygon(x, z, [ring]) || distToPolyline(x, z, loop) < 1.6) { tH[r * n + c] = base; tW[r * n + c] = 1; }
-      }
-    }
-    for (const w of [0.75, 0.5, 0.25]) { yield 'surface plots';                                                                  // three rings of ground around each plot, each a step nearer the hill
-      const prevH = tH.slice();
-      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const i = r * n + c; if (!Number.isNaN(prevH[i])) continue; let sum = 0, count = 0;
-        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const rr = r + dr, cc = c + dc; if (rr >= 0 && rr < n && cc >= 0 && cc < n && !Number.isNaN(prevH[rr * n + cc])) { sum += prevH[rr * n + cc]; count++; } }
-        if (count) { tH[i] = sum / count; tW[i] = w; } }
-    }
-    for (let i = 0; i < orig.length; i++) if (tW[i] > 0) orig[i] += (tH[i] - orig[i]) * tW[i] * (1 - maxW[i]);
-  }
-  const vx = c => c * step - half;
-  yield 'surface field'; const inWater = distanceField(wet, v => v === 0);                    // distance from the bank, inside the water
-  yield 'surface bank';
-  const wetV = new Uint8Array(n * n), din = new Float32Array(n * n);
-  for (let r = 0; r < n; r++) { if (r % 24 === 0) yield 'surface rows'; for (let c = 0; c < n; c++) {
-    const x = vx(c), z = vx(r);
-    let hit = 0, deep = 0;
-    for (const [dx, dz] of [[0, 0], [0.75, 0], [-0.75, 0], [0, 0.75], [0, -0.75]]) {
-      if (Math.abs(x + dx) >= half || Math.abs(z + dz) >= half) continue;
-      const i = wet.index(x + dx, z + dz);
-      if (wet.data[i]) { hit = 1; deep = Math.max(deep, inWater[i]); }
-    }
-    wetV[r * n + c] = hit; din[r * n + c] = deep;
-  } }
+// The level of the water in a town, from the heights of the ground at and beside it.
+function* waterLevels(orig, n, step, wetV, din, scene, vx0) {
   // water level: the minimum of the nearby elevations, smoothed inside the water only
   const reach = Math.max(1, Math.round(6 / step));
   const minPass = (src, stride, limit) => {
@@ -253,11 +88,194 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
         for (let q = 0; q < body.length; q++) { const i = body[q], r = Math.floor(i / n), c = i % n; low = Math.min(low, level[i]);
           for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const rr = r + dr, cc = c + dc; if (rr < 0 || rr >= n || cc < 0 || cc >= n) continue; const j = rr * n + cc; if (wetV[j] && !seen[j] && near(j)) { seen[j] = 1; body.push(j); } } }
         for (const i of body) level[i] = low; } } }
+  return level;
+}
+
+export const buildSurface = (...town) => finish(surfaceSteps(...town));
+export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
+  const size = scene.size, half = size / 2;
+  const grid = new Grid(size, cell), wet = new Grid(size, cell);
+
+  // 1) water (areas, and narrow streams raised from lines)
+  for (const w of scene.water) fillPolygon(wet, w.rings, 1);
+  for (const s of scene.streams) strokeLine(wet, s.points, s.width, 1);
+  const pier = pierCells(scene, wet);                                   // what is built out into the water stands above it (waterline.js)
+  const raised = yield* findRaised(scene);                              // and what passes over other roads, above them (elevated.js)
+
+  yield 'surface water';
+  // 1b) find the stretches of road that pass over water. Where a bankside path merely strays into the water area, pull the water back instead
+  const spansOf = new Map();
+  // Water under a bridge that the map marks belongs to that bridge: a road that merely arrives at the bridge's end must not grow a second little bridge of its own beside it
+  const bridged = new Grid(size, cell, Uint8Array);
+  for (const road of scene.roads) if (road.bridge && road.kind !== 'rail') strokeLine(bridged, road.points, road.width + (road.sidewalk || 0) * 2 + 3, 1);
+  scene.roads.forEach((road, roadIndex) => {
+    const length = polylineLength(road.points);
+    if (length < 1 || road.raised) return;
+    const samples = walkPolyline(road.points, 1), spans = [];
+    const isWet = ([x, z]) => Math.abs(x) < half && Math.abs(z) < half && wet.at(x, z) === 1;
+    const isOpenWet = q => isWet(q) && !bridged.at(q[0], q[1]);
+    if (road.bridge) { if (samples.some(isWet)) spans.push([0, length]); }   // a stretch the map marks as a bridge is a bridge all the way
+    else {
+      let start = -1, last = -1;
+      for (const s of samples) {
+        if (isOpenWet(s)) { if (start < 0) start = s[4]; last = s[4]; }
+        else if (start >= 0 && s[4] - last > 3) { spans.push([start, last]); start = -1; }
+      }
+      if (start >= 0) spans.push([start, last]);
+      const narrow = road.kind === 'footpath' || road.kind === 'steps' || road.kind === 'promenade';
+      for (let i = spans.length - 1; i >= 0; i--) {
+        const [s0, s1] = spans[i];
+        // (a path that only strays into the water runs along its bank; one with water to both sides is a jetty, and gets a deck like a bridge)
+        const stray = narrow && s1 - s0 > 22 && samples.filter(s => s[4] >= s0 && s[4] <= s1 && [-4, 4].every(o => wet.at(s[0] - s[3] * o, s[1] + s[2] * o))).length < (s1 - s0) * 0.5;
+        if (stray) {
+          strokeLine(wet, samples.filter(s => s[4] >= s0 - 1 && s[4] <= s1 + 1), road.width + 1.5, 0);
+          spans.splice(i, 1);
+        } else { spans[i][0] = Math.max(0, s0 - 2.5); spans[i][1] = Math.min(length, s1 + 2.5); }
+      }
+    }
+    if (spans.length) spansOf.set(roadIndex, { samples, spans });
+  });
+
+  yield 'surface spans';
+  // 2) ground kinds → sidewalks → roads (lowest rank first) → water → buildings
+  for (const a of scene.areas) fillPolygon(grid, a.rings, AREA_CODE[a.kind] ?? C.LOT);
+  let n0 = 0; for (const r of scene.roads) if (r.sidewalk && !r.raised) { if (++n0 % 12 === 0) yield 'surface pavements'; strokeLine(grid, r.points, r.width + r.sidewalk * 2, C.SIDEWALK, v => v < C.SIDEWALK); }
+  // The track bed is wider than the line the map draws: ballast and sleepers reach 2.3 m to either side. A pavement that runs beside the railway, or
+  // the pavement of a road that crosses it, must not be laid over that bed (it used to bury the sleepers up to the edge of a level crossing).
+  for (const r of scene.roads) if (r.kind === 'rail' && !r.bridge && !r.tram && !r.raised) strokeLine(grid, r.points, 5.4, C.RAIL, v => v === C.SIDEWALK);
+  const ordered = scene.roads.map((r, i) => i).sort((a, b) => ROAD_CODE[scene.roads[a].kind] - ROAD_CODE[scene.roads[b].kind]);
+  for (const i of ordered) { if (++n0 % 16 === 0) yield 'surface roads'; const r = scene.roads[i], code = ROAD_CODE[r.kind]; if (r.raised) continue; if (r.tram) { strokeLine(grid, r.points, 3, C.FOOTPATH, v => v === 0); continue; } strokeLine(grid, r.points, r.width, code, v => v < code || v === C.SIDEWALK && (code > C.STEPS || code === C.RAIL)); }   // a railway beats the sidewalk of the road beside it (so sidewalk trees do not stand on the track)
+  yield 'surface wet cells'; for (let i = 0; i < grid.data.length; i++) if (wet.data[i]) grid.data[i] = C.WATER;
+  for (const b of scene.buildings) fillPolygon(grid, b.rings, C.BUILDING);
+
+  yield 'surface kinds';
+  // 3) Terrain. The elevation grid is refined to a step-metre spacing, then the ground under water is carved
+  const n = Math.round(size / step) + 1, vx0 = c => c * step - half, vx = vx0, dem = scene.terrain, orig = dem ? refine(dem.heights, dem.count, n) : new Float32Array(n * n);
+  // How high the water lies, before anything is built beside it
+  yield 'surface field'; const inWater = yield* distanceSteps(wet, v => v === 0);                    // distance from the bank, inside the water
+  yield 'surface bank';
+  const wetV = new Uint8Array(n * n), din = new Float32Array(n * n);
+  for (let r = 0; r < n; r++) { if (r % 24 === 0) yield 'surface rows'; for (let c = 0; c < n; c++) {
+    const x = vx(c), z = vx(r);
+    let hit = 0, deep = 0;
+    for (const [dx, dz] of [[0, 0], [0.75, 0], [-0.75, 0], [0, 0.75], [0, -0.75]]) {
+      if (Math.abs(x + dx) >= half || Math.abs(z + dz) >= half) continue;
+      const i = wet.index(x + dx, z + dz);
+      if (wet.data[i]) { hit = 1; deep = Math.max(deep, inWater[i]); }
+    }
+    wetV[r * n + c] = hit; din[r * n + c] = deep;
+  } }
+  const ocean = scene.water.some(w => w.kind === 'ocean'), survey = dem?.water ? refine(dem.water, dem.count, n) : null, level = yield* waterLevels(survey ? orig.map((h, i) => (wetV[i] && !Number.isNaN(survey[i]) ? survey[i] : h)) : orig, n, step, wetV, din, scene, vx0);
+  yield* stillWater(scene, { n, step, half, wetV, din, level, survey, orig });
+  const waterY = new Float32Array(n * n).fill(NaN); for (let i = 0; i < n * n; i++) if (wetV[i]) waterY[i] = level[i] - preset.water.drop;
+  const pierTop = pier ? yield* pierLevels(pier, wet, { n, step, half, orig, waterY }) : null; if (pierTop) for (let i = 0; i < n * n; i++) if (!Number.isNaN(pierTop[i])) orig[i] = pierTop[i];
+  const HARD = v => v === C.LOT || v === C.PLAZA || v === C.PLAY || v === C.RAIL || v >= C.SIDEWALK && v !== C.PROMENADE && v !== C.WATER, classV = i => { const x = Math.max(-half + 0.1, Math.min(half - 0.1, vx(i % n))), z = Math.max(-half + 0.1, Math.min(half - 0.1, vx(Math.floor(i / n)))); return grid.at(x, z); };
+  const hardAt = i => { if (pierTop && !Number.isNaN(pierTop[i])) return true; const v = classV(i); if (v !== C.WATER) return HARD(v); const c = i % n, r = (i - c) / n; for (const [dr, dc] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]]) { const rr = r + dr, cc = c + dc; if (rr >= 0 && cc >= 0 && rr < n && cc < n && !wetV[rr * n + cc] && HARD(classV(rr * n + cc))) return true; } return false; };
+  if (dem) yield* keepDry(orig, { n, wetV, waterY, sea: ocean, hardAt });
+  const natural = orig.slice();                                         // the land as it lies, before streets and plots are cut into it
+  // Level every road across its width. Elevation data is coarse, so a road along a hillside used to lean with the hill and wave like a ribbon, with the
+  // pavement and kerb leaning too. A real road is cut into the slope: flat from side to side, rising evenly along its length. Each road takes its height from
+  // its own centre line (smoothed along the road), the pavement is held at the same height, and the ground beside it is eased back to the hill over a few metres.
+  const paved = new Uint8Array(n * n); let levelled = scene.roads.map(() => null);
+  if (dem) {
+    const at0In = (f, x, z) => { const c = Math.max(0, Math.min(n - 1, Math.round((x + half) / step))), r = Math.max(0, Math.min(n - 1, Math.round((z + half) / step))); let v = f[r * n + c]; for (let d = 0; d < 8 && Number.isNaN(v); d++) { const rr = r + [0, 0, 1, -1, 1, 1, -1, -1][d], cc = c + [1, -1, 0, 0, 1, -1, 1, -1][d]; if (rr >= 0 && cc >= 0 && rr < n && cc < n) v = f[rr * n + cc]; } return v; };
+    const at0 = (x, z) => { const max = n - 1, u = Math.max(0, Math.min(max, (x + half) / step)), v = Math.max(0, Math.min(max, (z + half) / step)), c = Math.min(max - 1, Math.floor(u)), r = Math.min(max - 1, Math.floor(v)), a = u - c, b = v - r, i = r * n + c; return orig[i] * (1 - a) * (1 - b) + orig[i + 1] * a * (1 - b) + orig[i + n] * (1 - a) * b + orig[i + n + 1] * a * b; };
+    const sumW = new Float32Array(n * n), sumH = new Float32Array(n * n), maxW = new Float32Array(n * n), dBest = new Float32Array(n * n).fill(Infinity), hBest = new Float32Array(n * n);
+    yield 'surface refine';
+    const profiles = scene.roads.map((road, roadIndex) => {
+      if (road.points.length < 2 || road.raised) return null;
+      const narrow = road.kind === 'footpath' || road.kind === 'steps' || road.kind === 'promenade';
+      const xs = [], zs = [], hs = [], ss = [], land = []; let s = 0;
+      for (let k = 0; k < road.points.length - 1; k++) {
+        const [ax, az] = road.points[k], [bx, bz] = road.points[k + 1], len = Math.hypot(bx - ax, bz - az), m = Math.max(1, Math.ceil(len));
+        for (let j = k ? 1 : 0; j <= m; j++) { const t = j / m, x = ax + (bx - ax) * t, z = az + (bz - az) * t; xs.push(x); zs.push(z); ss.push(s + len * t); hs.push(at0(x, z)); }
+        s += len;
+      }
+      // How steep the land itself is, taken over sixty metres of the street: a street straight up a hill is as steep as the hill (San Francisco has some at
+      // 30%), and held to an ordinary gradient it was dug into the hillside and met the next street metres above or below it. A mound shorter than that is not a hill.
+      for (let k = 0; k < hs.length; k++) { let a = k, b = k; while (a > 0 && ss[k] - ss[a] < 30) a--; while (b < hs.length - 1 && ss[b] - ss[k] < 30) b++; const run = ss[b] - ss[a]; land.push(run > 24 ? Math.min(0.33, Math.abs(hs[b] - hs[a]) / run * 1.1) : 0); }
+      const reach = road.kind === 'steps' ? 2 : narrow ? 4 : 9;                                    // metres of road averaged each side: takes out the bumps but keeps the hill
+      for (let pass = 0; pass < 2; pass++) { const prev = hs.slice(); for (let k = 0; k < hs.length; k++) { let sum = 0, count = 0; for (let j = Math.max(0, k - reach); j <= Math.min(hs.length - 1, k + reach); j++) { sum += prev[j]; count++; } hs[k] = sum / count; } }
+      return { road, roadIndex, narrow, xs, zs, hs, ss, land, over: spansOf.get(roadIndex)?.spans || [] };
+    });
+    levelled = profiles;
+    // Roads are levelled together, as one network. Where two roads meet or cross they must be at one height, and no road may be steeper than a road
+    // can be. Taken one at a time they disagreed: a lane met a main road a metre above or below it, and where the elevation data has a mound or a pit
+    // (a building's podium, a cutting, an error) the road climbed over it like a ramp. Now, in turn and several times over: every place where roads
+    // touch is set to their common height, then each road is eased to a gradient cars and people can manage. The ground beside is then eased to the road.
+    // (Steps may be as steep as the hill. A bridge is not ground and is left out.)
+    yield 'surface profiles';
+    const joins = [];                                                    // where roads meet: [x, z, how far round it the paving belongs to the meeting]
+    { const cellOf = (x, z) => Math.round(x / 2) + ',' + Math.round(z / 2), ties = new Map();
+      for (const p of profiles) if (p) for (let k = 0; k < p.xs.length; k++) { if (p.over.some(([s0, s1]) => p.ss[k] > s0 - 1 && p.ss[k] < s1 + 1)) continue; const key = cellOf(p.xs[k], p.zs[k]); (ties.get(key) || ties.set(key, []).get(key)).push([p, k]); }
+      const inRoad = [], shared = [...ties.values()].filter(list => list.some(([p]) => p !== list[0][0]));
+      // A road that ends at the kerb of a wider road joins it too, though its centre line stops short of the other's (a side road ended eight metres above the
+      // main road it opens onto, at the top of a bank).
+      { const coarse = new Map(), key8 = (x, z) => Math.floor(x / 8) + ',' + Math.floor(z / 8);
+        for (const p of profiles) if (p) for (let k = 0; k < p.xs.length; k += 2) { if (p.over.some(([s0, s1]) => p.ss[k] > s0 - 1 && p.ss[k] < s1 + 1)) continue; const key = key8(p.xs[k], p.zs[k]); (coarse.get(key) || coarse.set(key, []).get(key)).push([p, k]); }
+        for (const p of profiles) { if (!p || p.over.length) continue;
+          for (const e of [0, p.xs.length - 1]) { let best = null; const x = p.xs[e], z = p.zs[e];
+            for (let gx = -2; gx <= 2; gx++) for (let gz = -2; gz <= 2; gz++) for (const [q, k] of coarse.get((Math.floor(x / 8) + gx) + ',' + (Math.floor(z / 8) + gz)) || []) { if (q === p || q.road.width <= p.road.width) continue; const d = Math.hypot(q.xs[k] - x, q.zs[k] - z); if (d < q.road.width / 2 + (q.road.sidewalk || 0) + 2 && (!best || d < best.d)) best = { d, q, k }; }
+            if (best) shared.push([[p, e], [best.q, best.k]]); } }
+        // A path that runs along or across a wider road lies in that road's surface as long as it is within it
+        for (const p of profiles) { if (!p || !p.narrow || p.road.kind === 'steps') continue; for (let k = 0; k < p.xs.length; k++) { const x = p.xs[k], z = p.zs[k], X = Math.floor(x / 8), Z = Math.floor(z / 8); let best = null; for (let gx = -2; gx <= 2; gx++) for (let gz = -2; gz <= 2; gz++) for (const [q, j] of coarse.get((X + gx) + ',' + (Z + gz)) || []) { if (q.narrow) continue; const d = Math.hypot(q.xs[j] - x, q.zs[j] - z) - q.road.width / 2 - (q.road.sidewalk || 0); if (d < 1.4 && (!best || d < best.d)) best = { d, q, j }; } if (best) inRoad.push([p, k, best.q, best.j]); } } }
+      for (const list of shared) { const wide = list.filter(([p]) => !p.narrow); if (wide.length < 2 || wide.every(([p]) => p === wide[0][0])) continue;
+        const [p, k] = wide[0]; joins.push([p.xs[k], p.zs[k], Math.max(...wide.map(([q]) => q.road.width / 2 + (q.road.sidewalk || 0)))]); }
+      for (let round = 0; round < 14; round++) {
+        yield 'surface rounds';
+        if (round < 11) for (const list of shared) { let sum = 0, weight = 0; for (const [p, k] of list) { const w = p.road.width * p.road.width; sum += p.hs[k] * w; weight += w; } const h = sum / weight; for (const [p, k] of list) p.hs[k] = h; }
+        for (const [p, k, q, j] of inRoad) p.hs[k] = q.hs[j];
+        let eased = 0; for (const p of profiles) { if (!p || p.road.kind === 'steps') continue; if (++eased % 40 === 0) yield 'surface easing'; const { hs, ss, land } = p, usual = p.road.kind === 'footpath' || p.road.kind === 'promenade' ? 0.25 : p.road.kind === 'lane' || p.road.kind === 'alley' ? 0.15 : 0.09, g = land.map(v => Math.max(usual, v));
+          for (let ease = 0; ease < 4; ease++) { const up = hs.slice(), down = hs.slice();
+          for (let k = 1; k < hs.length; k++) { up[k] = Math.min(up[k], up[k - 1] + g[k] * (ss[k] - ss[k - 1])); down[k] = Math.max(down[k], down[k - 1] - g[k] * (ss[k] - ss[k - 1])); }
+          for (let k = hs.length - 2; k >= 0; k--) { up[k] = Math.min(up[k], up[k + 1] + g[k] * (ss[k + 1] - ss[k])); down[k] = Math.max(down[k], down[k + 1] - g[k] * (ss[k + 1] - ss[k])); }
+          for (let k = 0; k < hs.length; k++) hs[k] = (up[k] + down[k]) / 2; } }
+      } }   // (the last rounds only ease: where the two aims cannot both be met, an even gradient wins over an exact join)
+    for (const p of profiles) { if (!p) continue; yield 'surface level';
+      const { road, narrow, xs, zs, hs, ss, over } = p;
+      const edge = road.width / 2 + (road.sidewalk || 0), core = edge + 1.9, blend = narrow ? 2 : 4, R = core + blend, touched = [];   // (1.9 m: every corner of the 2 m cells that the pavement's edge runs through; with less, the kerb line leaned with the hill)
+      for (let k = 0; k < xs.length; k++) {
+        if (over.some(([s0, s1]) => ss[k] > s0 - 1 && ss[k] < s1 + 1)) continue;                     // a bridge is not ground
+        const c0 = Math.max(0, Math.ceil((xs[k] - R + half) / step)), c1 = Math.min(n - 1, Math.floor((xs[k] + R + half) / step)), r0 = Math.max(0, Math.ceil((zs[k] - R + half) / step)), r1 = Math.min(n - 1, Math.floor((zs[k] + R + half) / step));
+        for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const d = Math.hypot(vx0(c) - xs[k], vx0(r) - zs[k]), i = r * n + c; if (d < R && d < dBest[i]) { if (dBest[i] === Infinity) touched.push(i); dBest[i] = d; hBest[i] = hs[k]; } }
+      }
+      for (const i of touched) {
+        if (!narrow && dBest[i] <= edge + 0.8 && (road.kind !== 'rail' || road.tram)) paved[i] = 1;
+        const d = dBest[i], t = d <= core ? 1 : 1 - (d - core) / blend, w = t * t * (3 - 2 * t), share = w * w * w * road.width * road.width * (d <= edge ? 1000 : d <= core ? 1000 * (1 - 0.8 * (d - edge) / 1.9) ** 4 : 1);   // a road's own surface always beats the eased verge of another road beside it (a lane along the top of a cutting kept falling to the level of the main road below)
+        sumW[i] += share; sumH[i] += share * hBest[i]; if (w > maxW[i]) maxW[i] = w; dBest[i] = Infinity;
+      }
+    }
+    for (let i = 0; i < orig.length; i++) if (sumW[i] > 0) orig[i] += (sumH[i] / sumW[i] - orig[i]) * maxW[i];
+    yield 'surface levelled'; yield* easeJunctions(orig, n, step, half, paved, joins);
+    yield 'surface rim';
+    // Level the plot under every building. A building is built on a levelled site, not on the raw hillside: on a slope its uphill side used to be buried
+    // to the window sills. The ground under the footprint goes to one height (the middle height of its corners), and eases back to the hill over a few
+    // metres around it. Roads keep their own height where the two meet.
+    const tH = new Float32Array(n * n).fill(NaN), tW = new Float32Array(n * n);
+    let plots = 0; for (const b of scene.buildings) {
+      if (++plots % 40 === 0) yield 'surface plot';
+      const ring = b.rings?.[0]; if (!ring || ring.length < 3 || b.style?.hide) continue;
+      const hs = ring.map(([x, z]) => at0(x, z)).sort((p, q) => p - q), foot = footing({ heightAt: at0, wet, waterAt: (x, z) => at0In(waterY, x, z), half, pierAt: pier && ((x, z) => pier.at(x, z)) }, ring, scene.roads[b.road]); if (foot.deck === 'piles' || foot.deck === 'hull') continue;
+      if (hs[hs.length - 1] - hs[0] < 0.25 && Math.abs(hs[0] - foot.base) < 0.25) continue;             // already level enough
+      const base = foot.base;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      const loop = [...ring, ring[0]];
+      for (let r = Math.max(0, Math.floor((z0 - 2 + half) / step)); r <= Math.min(n - 1, Math.ceil((z1 + 2 + half) / step)); r++) for (let c = Math.max(0, Math.floor((x0 - 2 + half) / step)); c <= Math.min(n - 1, Math.ceil((x1 + 2 + half) / step)); c++) {
+        const x = vx0(c), z = vx0(r); if (pointInPolygon(x, z, [ring]) || distToPolyline(x, z, loop) < 1.6) { const k = r * n + c; tH[k] = Math.max(orig[k] - 2.5, Math.min(orig[k] + 1.5, base)); tW[k] = 1; }
+      }
+    }
+    for (const w of [0.75, 0.5, 0.25]) { yield 'surface plots';                                                                  // three rings of ground around each plot, each a step nearer the hill
+      const prevH = tH.slice();
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const i = r * n + c; if (!Number.isNaN(prevH[i])) continue; let sum = 0, count = 0;
+        for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const rr = r + dr, cc = c + dc; if (rr >= 0 && rr < n && cc >= 0 && cc < n && !Number.isNaN(prevH[rr * n + cc])) { sum += prevH[rr * n + cc]; count++; } }
+        if (count) { tH[i] = sum / count; tW[i] = w; } }
+    }
+    for (let i = 0; i < orig.length; i++) if (tW[i] > 0) orig[i] += (tH[i] - orig[i]) * tW[i] * (1 - maxW[i]);
+  }
   yield 'surface broad';
-  const heights = orig.slice(), waterLevel = new Float32Array(n * n).fill(NaN);
-  const drop = preset.water.drop, depth = preset.water.depth;
+  const heights = orig.slice(), waterLevel = waterY;
+  const depth = preset.water.depth;
   for (let i = 0; i < n * n; i++) if (wetV[i]) {
-    waterLevel[i] = level[i] - drop;
     // The bed is shallow for the first metre and a half from the bank and only then goes down: a narrow canal stays a shallow trough, so the ground
     // beside it is not dragged far below the water level (the 2 m ground mesh cannot make a steep bank)
     heights[i] = Math.min(orig[i], waterLevel[i] - 0.3 - depth * Math.min(1, Math.max(0, din[i] - 1.5) / 3));
@@ -311,7 +329,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
     if (top > -Infinity) heights[i] = Math.max(heights[i], top + 0.18);
   }
   yield 'surface shore';
-  // smooth the step at the bank (ground under roads and buildings is not moved)
+  // smooth the step at the bank (ground under roads and buildings, and a built-up shore, is not moved)
   const ring = new Uint8Array(n * n);                                   // 1: first row on land at the water's edge, 2: second row
   for (let level2 = 1; level2 <= 2; level2++) for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
     const i = r * n + c;
@@ -325,7 +343,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
     const prev = heights.slice();
     for (let r = 1; r < n - 1; r++) for (let c = 1; c < n - 1; c++) {
       const i = r * n + c;
-      if (!ring[i] || fixed(i)) continue;
+      if (!ring[i] || fixed(i) || hardAt(i)) continue;
       const avg = (prev[i] * 2 + prev[i - 1] + prev[i + 1] + prev[i - n] + prev[i + n]) / 6;
       heights[i] = Math.max(avg, orig[i] - (ring[i] === 1 ? 2.2 : 0.6), heights[i] - 99);
     }
@@ -360,37 +378,9 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
     const tl = field[i], tr = field[i + 1], bl = field[i + n], br = field[i + n + 1];
     return a + b <= 1 ? tl + (tr - tl) * a + (bl - tl) * b : br + (bl - br) * (1 - a) + (tr - br) * (1 - b);
   };
-  // The track bed is graded, as a railway is built: across the bed the ground has one height (that of the centre line, smoothed along the line), so
-  // that sleepers and ballast lie on it everywhere. (The ground kept its natural cross slope before, and on a 2 m grid it stood through the bed in
-  // places: sleepers and rails sank out of sight on a hillside, and showed in patches.) Full within 2.6 m of the centre line, eased back by 5.8 m.
-  { const bestD = new Float32Array(n * n).fill(1e9), bestH = new Float32Array(n * n);
-    for (const rail of scene.roads) { if (rail.kind !== 'rail' || rail.bridge || rail.tram || rail.points.length < 2) continue;
-      const P = [];
-      for (let i = 0; i + 1 < rail.points.length; i++) { const p = rail.points[i], q = rail.points[i + 1], L = Math.hypot(q[0] - p[0], q[1] - p[1]), m = Math.max(1, Math.ceil(L / 2));
-        for (let k = i ? 1 : 0; k <= m; k++) P.push([p[0] + (q[0] - p[0]) * k / m, p[1] + (q[1] - p[1]) * k / m]); }
-      const raw = P.map(([x, z]) => sample(heights, x, z)), H = raw.map((_, i) => { let sum = 0, cnt = 0; for (let k = Math.max(0, i - 4); k <= Math.min(raw.length - 1, i + 4); k++) { sum += raw[k]; cnt++; } return sum / cnt; });
-      for (let i = 0; i + 1 < P.length; i++) { const [ax, az] = P[i], [bx, bz] = P[i + 1], ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez || 1, R = 6;
-        for (let r = Math.max(0, Math.floor((Math.min(az, bz) - R + half) / step)); r <= Math.min(n - 1, Math.ceil((Math.max(az, bz) + R + half) / step)); r++) for (let c = Math.max(0, Math.floor((Math.min(ax, bx) - R + half) / step)); c <= Math.min(n - 1, Math.ceil((Math.max(ax, bx) + R + half) / step)); c++) {
-          const x = c * step - half, z = r * step - half, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2)), d = Math.hypot(x - ax - ex * t, z - az - ez * t), k = r * n + c;
-          if (d < bestD[k]) { bestD[k] = d; bestH[k] = H[i] + (H[i + 1] - H[i]) * t; } } } }
-    for (let k = 0; k < n * n; k++) { if (bestD[k] > 5.8 || !Number.isNaN(waterLevel[k])) continue;
-      let w = 1 - Math.max(0, Math.min(1, (bestD[k] - 2.6) / 3.2)); w = w * w * (3 - 2 * w); heights[k] = heights[k] * (1 - w) + bestH[k] * w; } }
-  // Level crossings. Where a road crosses the railway on the ground, the road, its pavements and the track bed are one level surface, as they are
-  // built. (Each used to keep its own height: the ground stood up to half a metre proud beside the road, so the track dived under it and the
-  // crossing sat on a hump.) The ground is set to the height of the crossing point across the width of the road, and eased back over six metres.
-  { const ease = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
-    for (const rail of scene.roads) { if (rail.kind !== 'rail' || rail.bridge || rail.tram) continue;
-      for (const road of scene.roads) { if (road.kind === 'rail' || road.bridge || road.kind === 'steps') continue;
-        for (let i = 0; i + 1 < rail.points.length; i++) for (let j = 0; j + 1 < road.points.length; j++) { const p = rail.points[i], q = rail.points[i + 1], a = road.points[j], b = road.points[j + 1];
-          const d = (q[0] - p[0]) * (b[1] - a[1]) - (q[1] - p[1]) * (b[0] - a[0]); if (Math.abs(d) < 1e-9) continue;
-          const t = ((a[0] - p[0]) * (b[1] - a[1]) - (a[1] - p[1]) * (b[0] - a[0])) / d, u = ((a[0] - p[0]) * (q[1] - p[1]) - (a[1] - p[1]) * (q[0] - p[0])) / d; if (t < 0 || t > 1 || u < 0 || u > 1) continue;
-          const X = p[0] + (q[0] - p[0]) * t, Z = p[1] + (q[1] - p[1]) * t, len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, tx = (q[0] - p[0]) / len, tz = (q[1] - p[1]) / len;
-          if (Math.abs(X) > half - 2 || Math.abs(Z) > half - 2) continue;
-          const H = sample(heights, X, Z), hw = road.width / 2 + (road.sidewalk || 0) + 1, R = hw + 7;
-          for (let r = Math.max(0, Math.floor((Z - R + half) / step)); r <= Math.min(n - 1, Math.ceil((Z + R + half) / step)); r++) for (let c = Math.max(0, Math.floor((X - R + half) / step)); c <= Math.min(n - 1, Math.ceil((X + R + half) / step)); c++) {
-            const x = c * step - half - X, z = r * step - half - Z, al = Math.abs(x * tx + z * tz), ac = Math.abs(-x * tz + z * tx), w = (1 - ease((al - hw) / 6)) * (1 - ease((ac - 2.8) / 4)); if (w <= 0) continue;
-            const k = r * n + c; if (!Number.isNaN(waterLevel[k])) continue; heights[k] = heights[k] * (1 - w) + H * w; } } } } }
-  const heightAt = (x, z) => sample(heights, x, z);
+  yield* gradeTracks(scene.roads, heights, { n, step, half, sample, fixed: i => !Number.isNaN(waterLevel[i]), paved });
+  const { land, split } = yield* splitShore({ n, step, half, heights, wetV, waterLevel, wet, hardAt, pierTop });
+  const heightAt = (x, z) => { const c = Math.max(0, Math.min(n - 2, Math.floor((x + half) / step))), r = Math.max(0, Math.min(n - 2, Math.floor((z + half) / step))); return split[r * n + c] && !wet.at(x, z) ? sample(land, x, z) : sample(heights, x, z); };
   const originalAt = (x, z) => sample(orig, x, z);
 
   // 4) Bridges. A deck over each stretch of road that passes over water
@@ -452,6 +442,10 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
       strokeDeck(points, width, bridges.length);
     }
   }
+  // The roads that pass over others (elevated.js)
+  yield* raise(raised, levelled, heightAt, (x, z) => (wet.at(x, z) ? sample(sheet, x, z) : NaN), size);
+  for (const p of [...raised].sort((a, b) => (a.road.layer || 0) - (b.road.layer || 0))) { yield 'surface raised'; const last = p.hs.length - 1, points = []; for (let k = 0; k <= last; k++) if (k === 0 || k === last || k % 3 === 0 || Math.abs(p.hs[k + 1] - 2 * p.hs[k] + p.hs[k - 1]) > 0.02) points.push([p.xs[k], p.zs[k], p.hs[k]]);
+    const width = p.road.width + (p.road.sidewalk || 0) * 2; bridges.push({ points, width, kind: p.road.kind, road: p.i, raised: true, join: p.join }); strokeDeck(points, width, bridges.length); }
   // Decks over the railway and over roads. A footway the map marks as a bridge (a pedestrian deck, a footbridge, the stairs up to one) that passes over
   // a track or a carriageway is built above the ground: the pieces that touch one another form one deck at one level, high enough to clear what is
   // beneath; a piece comes down to the ground only at an end where nothing else joins it, and a flight of steps runs straight between its two ends.
@@ -654,6 +648,6 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
 
   const waterAt = (x, z) => sample(sheet, x, z);                        // water level around here (NaN if there is no water)
   return { size, half, cell, grid, wet, deck, deck2, decks, block, solids, bridges, deckHeight, waterAt, roomy, nearestFree, addPlatform,
-    terrain: { n, step, heights, original: orig, waterLevel, sheet, wetV },
+    terrain: { n, step, heights, land, split, natural, original: orig, waterLevel, sheet, wetV }, pierAt: pier ? (x, z) => pier.at(x, z) : null,
     heightAt, originalAt, groundAt, canWalk, spawn, classAt: (x, z) => grid.at(x, z), cell, grid, stepOfHeights: step, railAt: (x, z) => railZone.at(x, z) === 1, underViaduct: (x, z) => viaductZone.at(x, z) === 1 };
 }
