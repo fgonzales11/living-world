@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { glow, guard, makeMoth } from './rider.js';
-import { makeRoadster } from './vehicles.js';
+import { makeConcept } from './vehicles.js';
+import { SEATS } from './walker.js';
 import { makeBike } from './bike.js';
 import { keepClear } from './style/code-look.js';
 
@@ -101,4 +102,4 @@ export function makeJuniper({ clear = false } = {}) {
     } };
 }
 /** One mount of a kind. side: the side traffic keeps to; code: for the 'code' style. */
-export const makeMount = (kind, { code = false, side = 'right' } = {}) => kind === 'car' ? makeRoadster(makePebble({ clear: code, dark: code, side }), { dark: code, side, skin: code ? keepClear : m => m }) : kind === 'horse' ? makeJuniper({ clear: code }) : makeBike({ clear: code, dark: code });
+export const makeMount = (kind, { code = false, side = 'right' } = {}) => kind === 'car' ? makeConcept(makePebble({ clear: code, dark: code, side }), { dark: code, skin: code ? keepClear : m => m, seats: SEATS }) : kind === 'horse' ? makeJuniper({ clear: code }) : makeBike({ clear: code, dark: code });

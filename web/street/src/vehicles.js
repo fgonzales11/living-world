@@ -1,16 +1,16 @@
 // The vehicles of the street as modelled shapes (models/vehicles/*.glb, made by tools/make-vehicles.py): the moving ones of traffic.js, the parked ones of
-// scatter.js and the car one drives oneself. One fleet draws them all: each kind in three levels of detail chosen by distance, each level a handful of
+// scatter.js; and the car one drives oneself, which is a model of its own. One fleet draws them all: each kind in three levels of detail chosen by distance, each level a handful of
 // instanced shapes by material (paint that takes the instance's colour, glass, bright metal, dark trim, lamps), and four wheels that turn and steer.
 // Nothing here is needed for the street to work: until the files are there, and if they fail, street-life.js and scatter.js draw their plain shapes.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { quality } from './style/quality.js';
 import { KINDS, kindFor, paintFor } from './vehicle-kinds.js';
 
 const FILES = {
   sedan: new URL('../models/vehicles/sedan.glb', import.meta.url), hatch: new URL('../models/vehicles/hatch.glb', import.meta.url), suv: new URL('../models/vehicles/suv.glb', import.meta.url),
   van: new URL('../models/vehicles/van.glb', import.meta.url), pickup: new URL('../models/vehicles/pickup.glb', import.meta.url), bus: new URL('../models/vehicles/bus.glb', import.meta.url),
-  roadster: new URL('../models/vehicles/roadster.glb', import.meta.url),
 };
 const loading = new Map();
 /** A file's shapes: { lods: [parts, parts, parts], wheels: [parts, parts], driver, sign, steer, x: its measures }, a part being { geometry, mat }. */
@@ -107,20 +107,25 @@ export function drawCar(fleet, c, dt, { night = 0, code = false, side = 'right' 
   fleet.add(c.kind in KINDS ? c.kind : 'sedan', stand.compose(sp.set(c.x, c.y, c.z), sq.setFromEuler(se.set(c.pitch, c.heading, 0)), one), tint.set(o.paint), o);
 }
 
+/** How one sits in the concept car: low and leaning back, in the middle, hands on a wheel close before the chest. It takes the place of SEATS.car (walker.js) once the car is there. */
+export const CONCEPT_SEAT = { x: 0, y: 0.25, z: 0.45, apart: 0.09, in: 0.04, hip: -1.42, knee: 0.5, foot: 0.25, shoulder: -1.0, arms: -0.1, elbow: -0.75, chest: -0.42, head: 0.3 };
 /**
- * The car one drives oneself, in place of the plain one (mounts.js) once its shapes are there: an open two-seater of no make. plain: the mount to stand in for
- * meanwhile, whose calls it answers to. The seat is where SEATS.car (walker.js) puts the driver: 0.57 up, 0.44 behind the middle, 0.37 to the side.
+ * The car one drives oneself, in place of the plain one (mounts.js) once its shapes are there: the Khronos "Car Concept" (CC-BY 4.0; see ASSETS.md and
+ * tools/make-concept-car.mjs), a low glazed car with one seat in the middle at the front. plain: the mount to stand in for meanwhile, whose calls it answers to.
+ * seats: SEATS of walker.js, whose `car` is rewritten for this car when it has come.
  */
-export function makeRoadster(plain, { dark = false, side = 'right', skin = m => m } = {}) {
-  const group = new THREE.Group(), hand = side === 'right' ? 1 : -1, wheels = []; let rim = null; group.add(plain.group); group.name = 'Roadster';
-  loadVehicle('roadster').then(m => {
-    const M = vehicleMaterials(skin), body = new THREE.Group(), paint = new THREE.Color(dark ? '#0b0c0e' : '#7c1518'); M.fine.color = paint; M.plain.color = paint; body.position.z = -0.06; body.scale.x = hand;   // (mirrored where one sits on the right)
-    const mesh = (parent, part) => { const o = new THREE.Mesh(part.geometry, part.mat === 'paint' ? M.fine : M[part.mat]); o.castShadow = part.mat === 'paint' || part.mat === 'trim'; o.receiveShadow = part.mat !== 'glass'; if (part.mat === 'glass') o.renderOrder = 3; parent.add(o); return o; };
-    for (const part of m.lods[0]) mesh(body, part);
-    for (const [i, z] of m.x.axles.entries()) for (const s of [1, -1]) { const steer = new THREE.Group(), w = new THREE.Group(); steer.position.set(s * m.x.track, m.x.R, z); steer.rotation.y = s > 0 ? 0 : Math.PI; steer.add(w); body.add(steer); for (const part of m.wheels[0]) mesh(w, part); wheels.push({ steer, w, s, front: !i, R: m.x.R }); }
-    if (m.steer.length && m.x.steer) { const col = new THREE.Group(); col.position.set(...m.x.steer.slice(0, 3)); col.rotation.x = m.x.steer[3]; rim = new THREE.Group(); col.add(rim); body.add(col); for (const part of m.steer) mesh(rim, part); }
-    group.remove(plain.group); group.add(body);
+export function makeConcept(plain, { dark = false, skin = m => m, seats = null } = {}) {
+  const group = new THREE.Group(), wheels = []; let rim = null, seatX = plain.seatX || 0; group.add(plain.group); group.name = 'Concept car';
+  new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL('../models/vehicles/concept.glb', import.meta.url).href).then(gltf => {
+    const x = gltf.scene.userData, W = x.wheels, mid = (W.WheelFrontL.at[2] + W.WheelRearL.at[2]) / 2, car = new THREE.Group(), named = name => gltf.scene.children.find(o => o.name === name), seen = new Set(); car.position.z = -mid;
+    gltf.scene.traverse(o => { if (!o.isMesh) return; const m = o.material, glass = m.name === 'Glass'; o.castShadow = !glass; o.receiveShadow = !glass; if (glass) o.renderOrder = 3; if (seen.has(m)) return; seen.add(m);
+      if (glass) Object.assign(m, { transparent: true, opacity: 0.5, depthWrite: false, metalness: 0.9, roughness: 0.04, envMapIntensity: 1.3 }), m.color.set('#6f7d86');
+      if (m.name === 'Headlight') m.emissiveIntensity = 5; if (m.name === 'Brakelight') m.emissiveIntensity = 2.6; if (m.name === 'Signallight') m.emissiveIntensity = 0.25;
+      if (dark && /^Paint 1/.test(m.name)) m.color.set('#0b0c0e'); if (dark && /^Interior 3/.test(m.name)) m.color.set('#8b9299'); skin(m); });
+    car.add(named('body'), ...['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'].map(name => { const steer = new THREE.Group(), w = named(name), fixed = named(name + '_fixed'); steer.position.fromArray(W[name].at); w.position.set(0, 0, 0); steer.add(w); if (fixed) { fixed.position.set(0, 0, 0); steer.add(fixed); }
+      wheels.push({ steer, w, front: /Front/.test(name), R: W[name].R }); return steer; }));
+    rim = named('steer'); if (rim) car.add(rim); group.remove(plain.group); group.add(car); seatX = 0; if (seats) Object.assign(seats.car, CONCEPT_SEAT);
   }).catch(error => console.warn('The car stays plain:', error?.message || error));
-  return { group, seatX: hand * 0.37, parked() {}, update(distance, turn, ...more) { if (!wheels.length) return plain.update(distance, turn, ...more);
-    for (const { steer, w, s, front, R } of wheels) { w.rotation.x += s * distance / R; if (front) steer.rotation.y = (s > 0 ? 0 : Math.PI) - turn * 0.45 * hand; } if (rim) rim.rotation.z = -turn * 1.4 * hand; } };
+  return { group, get seatX() { return seatX; }, parked() {}, update(distance, turn, ...more) { if (!wheels.length) return plain.update(distance, turn, ...more);
+    for (const { steer, w, front, R } of wheels) { w.rotation.x += distance / R; if (front) steer.rotation.y = -turn * 0.45; } if (rim) rim.rotation.z = turn * 1.4; } };
 }

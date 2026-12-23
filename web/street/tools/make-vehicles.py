@@ -469,17 +469,6 @@ def designs():
     D['bus'] = dict(L=Lb, W=2.52, H=3.02, w=w, R=0.48, tw=0.3, clear=0.3, belt=1.05, axles=[h - 2.5, -h + 3.1], track=w - 0.01, floor=0.42, stations=s, cabin=(h - 0.5, -h + 0.6), seat=[0.62, 0.95, h - 1.5], rows=[], bf=0.985, ro=0.955, ri=0.9, d6=0.3, d7=0.1, beltcr=0.2, railcr=0.5, steel=True, gap=0.07, rake=0.3,
                     front=dict(lamp=(0.72, 1.14, 0.62, 0.78), rise=0, skew=0.1, grilles=[(0.5, 0.5, 0.45, 0.6, 3)], plate=0.75), rear=dict(lamp=(0.9, 1.12, 0.8, 1.25), skew=0.1, plate=0.7, dark=(0.8, 1.6, 2.5)),
                     shut=[], strips=[[(-h + 0.3, 0.42), (h - 0.3, 0.42)]], mirror=(h - 0.35, 2.3), bigmirror=True, wipers=[((0.5, 1.12), (0.15, 1.9)), ((-0.5, 1.12), (-0.85, 1.9))], doors=[h - 0.6, -0.3], extra=bus_extra, far=0.45)
-    # the open car one drives oneself: two seats, a screen in a frame, a roll hoop behind each seat
-    r = car(4.1, 1.78, 1.26, 2.5, 0.33, 0.225, 0.15, 0.7, 0.72, 0.22, -0.9, 0.86, deck=-1.0, belt=0.84, hood=0.8, seaty=0.48, back=False, doors=2, open=True, cabend=-0.78, nodriver=True, bright=True, fo=0.78)
-    k = next(i for i, s in enumerate(r['stations']) if s[5]); hd = r['stations'][k]; cl = hd[2]
-    r['stations'][k:k + 2] = [st(0.22, 0.89, cl, 0.85, 1.25, 1, cr=0.9, seg='pillar', d6=0.07, d7=0.03), st(0.17, 0.89, cl, 0.85, 1.25, 1, cr=0.9, seg='open5', d6=0.07, d7=0.03), st(0.1, 0.89, cl, 0.85, 0.86, 0, cr=0.9, crfrom=5, seg='open'), st(-0.85, 0.89, cl, 0.86, 0.87, 0, cr=0.8, seg='body')]
-    r['rows'] = []; r.pop('fin'); r['exhaust'] = [-0.5, 0.5]; r['seat'][2] = -0.38; r['swheel'] = (0.26, 0.93)
-    def hoops(S, lod, surf):
-        out = []
-        if lod < 2:
-            for s in (1, -1): out.append(torus(0.17, 0.022, (s * S['seat'][0], 0.9, -0.84), 'chrome', SILVER, (0, 0, 0), 14 if lod == 0 else 8, 6 if lod == 0 else 4, (1, 1.35, 1)))
-        return out
-    r['extra'] = hoops; D['roadster'] = r
     return D
 
 if __name__ == '__main__':

@@ -9,7 +9,6 @@ export const KINDS = {
   taxi: { file: 'sedan', long: 2.36, half: 0.92, axle: 1.39, share: 8, parks: 0, sign: true, paint: '#e2b21c' },
   bus: { file: 'bus', long: 5.3, half: 1.26, axle: 2.5, share: 4, parks: 0, paints: ['#c8372d', '#2f6db3', '#e9ecee', '#2e8a57'] },
   kei: { file: 'hatch', long: 1.72, half: 0.75, axle: 1.09, share: 0, parks: 100, fits: 'kei', scale: 0.85 },
-  roadster: { file: 'roadster', long: 2.05, half: 0.89, axle: 1.25, share: 0, parks: 0 },
 };
 /** What cars are painted, as often as one sees it: mostly white, black, grey and silver, some blue and red. */
 export const PAINTS = ['#eef0f1', '#eef0f1', '#eef0f1', '#e4e6e8', '#0e0f11', '#0e0f11', '#16181b', '#5d6266', '#5d6266', '#8f9498', '#b9bdc1', '#b9bdc1', '#c9ccce', '#2a3138', '#1f3f6e', '#27598f', '#8c1d1f', '#a8282a', '#3d4a42', '#6b5a48'];

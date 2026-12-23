@@ -7,7 +7,7 @@ const [,, out, cars = '[{"kind":"sedan"}]', view = '[[4,1.6,5],[0,0.6,0]]', w = 
 const T = { '.html': 'text/html', '.js': 'text/javascript', '.glb': 'model/gltf-binary' };
 const page = `<!doctype html><body style="margin:0"><script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script><script type="module">
 import * as THREE from 'three'; import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'; import { Sky } from 'three/addons/objects/Sky.js';
-import { createFleet, makeRoadster } from '/web/street/src/vehicles.js'; import { quality } from '/web/street/src/style/quality.js'; import { paintFor } from '/web/street/src/vehicle-kinds.js';
+import { createFleet, makeConcept } from '/web/street/src/vehicles.js'; import { quality } from '/web/street/src/style/quality.js'; import { paintFor } from '/web/street/src/vehicle-kinds.js';
 const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(${w}, ${h}); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.45; r.shadowMap.enabled = true; document.body.append(r.domElement);
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(40, ${w} / ${h}, 0.1, 500), [eye, to] = ${view}; cam.position.set(...eye); cam.lookAt(...to); cam.updateMatrixWorld();
 const sky = new Sky(); sky.scale.setScalar(1000); sky.material.uniforms.sunPosition.value.set(0.4, 0.5, 0.3); const pm = new THREE.PMREMGenerator(r), es = new THREE.Scene(); es.add(sky); scene.environment = pm.fromScene(es).texture; scene.add(sky);
@@ -15,7 +15,7 @@ const sun = new THREE.DirectionalLight('#fff4e0', 2.2); sun.position.set(8, 10, 
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.MeshStandardMaterial({ color: '#4a4c4f', roughness: 0.9 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 quality.near = ${near}; const fleet = createFleet(); scene.add(fleet.group); await fleet.load(); const cars = ${cars};
 fleet.begin(cam); cars.forEach((c, i) => { if (c.kind === 'ride') return; const m = new THREE.Matrix4().makeRotationY(c.rot || 0).setPosition(c.x || 0, 0, c.z || 0); fleet.add(c.kind, m, new THREE.Color(c.paint || paintFor(c.kind, i * 0.173)), { lod: null, steer: c.steer || 0, head: c.head || 0, brake: c.brake ?? 0.05, driver: c.driver || 0, spin: 0.4 }); }); fleet.end();
-for (const c of cars) if (c.kind === 'ride') { const m = makeRoadster({ group: new THREE.Group(), update() {} }, c); m.group.position.set(c.x || 0, 0, c.z || 0); m.group.rotation.y = c.rot || 0; scene.add(m.group); await new Promise(r => setTimeout(r, 600)); m.update(0.3, c.steer || 0); }
+for (const c of cars) if (c.kind === 'ride') { const m = makeConcept({ group: new THREE.Group(), update() {} }, c); m.group.position.set(c.x || 0, 0, c.z || 0); m.group.rotation.y = c.rot || 0; scene.add(m.group); await new Promise(r => setTimeout(r, 2500)); m.update(0.3, c.steer || 0); }
 r.render(scene, cam); r.render(scene, cam); window.done = { tris: r.info.render.triangles, calls: r.info.render.calls };
 </script>`;
 const srv = http.createServer((q, r) => { const u = decodeURIComponent(q.url.split('?')[0]); if (u === '/') { r.writeHead(200, { 'Content-Type': 'text/html' }); return r.end(page); } const p = path.join(root, u); if (!fs.existsSync(p)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': T[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(r); }).listen(0);
