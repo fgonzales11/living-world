@@ -5,7 +5,7 @@ import { finish } from './steps.js';
 import { Grid, fillPolygon, strokeLine, walkPolyline, polylineLength, pointInPolygon, distToPolyline } from './geo.js';
 import { distanceSteps, refine, stillWater, pierCells, pierLevels, keepDry, splitShore } from './waterline.js';
 import { findRaised, metres, raise } from './elevated.js';
-import { shareClimb } from './approach.js';
+import { shareClimb } from './climb.js';
 import { findFlights, planFlights } from './flights.js';
 import { footing } from './footing.js';
 import { gradeTracks } from './trackbed.js';
@@ -248,7 +248,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
           for (let k = 0; k < hs.length; k++) hs[k] = (up[k] + down[k]) / 2; } }
       } };   // (the last rounds only ease: where the two aims cannot both be met, an even gradient wins over an exact join)
       yield* settle(14);
-      // A flyover without room to climb has the roads it runs into lifted, and the road beneath it let down (approach.js)
+      // A flyover without room to climb has the roads it runs into lifted, and the road beneath it let down (climb.js)
       const waterNear = (x, z) => { let best = NaN; for (let r = Math.max(0, Math.round((z + half) / step) - 8); r <= Math.min(n - 1, Math.round((z + half) / step) + 8); r += 2) for (let c = Math.max(0, Math.round((x + half) / step) - 8); c <= Math.min(n - 1, Math.round((x + half) / step) + 8); c += 2) if (wetV[r * n + c] && !(best >= waterY[r * n + c])) best = waterY[r * n + c]; return best; };
       for (let pass = 0; pass < 3; pass++) { const moved = yield* shareClimb(raised, profiles, shared, waterNear, { n, step, half }, at0, inHouse); if (!moved) break; for (let i = 0; i < n * n; i++) if (moved[i] && !wetV[i]) orig[i] += moved[i]; yield* settle(6); }
       for (const p of profiles) if (p?.narrow && p.road.kind !== 'steps') { const runs = planFlights(p); if (runs.length) stairs.push({ p, runs }); } }

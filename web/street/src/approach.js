@@ -1,83 +1,237 @@
-// Where a flyover has no room to climb. The map says that one road passes over another and where its bridge begins; often that is so near the crossing that the way
-// up would be as steep as a roof. Real roads begin to climb long before the bridge, and the road below dips. So, first (climbOut, while the town is planned) the flyover
-// takes over as much of the road it runs into as it needs, as far as the next junction. Then (shareClimb, while the ground is made) the road beneath is let down into a
-// cutting, and the junction where the way up begins is lifted a little. Only what is still missing after that is taken from the room between the two (elevated.js).
-// Depends on neither the DOM nor three.js.
-import { caps, connect, findRaised, landOf, metres, room, STEEP, WALK } from './elevated.js';
-const SPREAD = { rail: 0.03, arterial: 0.045, street: 0.06, lane: 0.08, alley: 0.09 };   // how fast lift and dip fade along a road
-const LIFT = 1.2, DIP = 1.8;                                               // metres at most
+import { C } from './surface.js';
+import { rng } from './geo.js';
 
-/** How high each point of the raised stretches has to be (p.least): over what passes beneath, and so much less from there on towards the ends. dip(p, dug): what the roads beneath go down. */
-function* needs(order, profiles, byRoad, waterNear, dip = null) {
-  for (const p of order) p.least = new Float32Array(p.xs.length).fill(-Infinity);
-  const down = p => { const G = STEEP[p.road.kind] ?? 0.12, v = p.least; for (let k = 1; k < v.length; k++) v[k] = Math.max(v[k], v[k - 1] - G * (p.ss[k] - p.ss[k - 1])); for (let k = v.length - 2; k >= 0; k--) v[k] = Math.max(v[k], v[k + 1] - G * (p.ss[k + 1] - p.ss[k])); };
-  for (const p of order) { yield 'climb needs'; const dug = new Map();
-    for (const { k, q, j } of p.under) { const g = profiles[q], o = byRoad.get(q); if (!g && !o) continue; const J = g ? Math.min(g.xs.length - 1, j) : j, gap = room((g || o).road, p.road) - 0.35;
-      let need = (g ? g.hs[J] : Math.max(o.least[j], o.on[0] ?? -Infinity, o.on[1] ?? -Infinity)) + gap; if (need === -Infinity) continue;
-      const short = need - p.cap[k]; if (dip && g && short > 0.05 && !p.free.some(Boolean) && (!WALK.has(p.road.kind) || WALK.has(g.road.kind))) { let b = Math.min(DIP, short * (WALK.has(g.road.kind) ? 0.7 : g.road.kind === 'rail' ? 0.15 : 0.6)); const w = waterNear(g.xs[J], g.zs[J]); if (!Number.isNaN(w)) b = Math.min(b, Math.max(0, g.hs[J] - w - 0.8)); if (b > 0.05) { need -= b; if (!(dug.get(g)?.[1] >= b)) dug.set(g, [J, b]); } }
-      p.least[k] = Math.max(p.least[k], need); }
-    dip?.(p, dug); }
-  for (let round = 0; round < 8; round++) { yield 'climb back'; for (const p of order) { down(p); for (const [k, q, kk] of p.joints) q.least[kk] = Math.max(q.least[kk], p.least[k]); } }
-}
-
-/** Lets a flyover begin further out: the road on the ground that it runs into, or the part of it that is needed, becomes part of the flyover (approach: true). Changes roads. */
-export function* climbOut(roads, terrain, size) {
-  const land = landOf(terrain, size);
-  const smooth = (hs, R = 9) => hs.map((_, k) => { let sum = 0, n = 0; for (let j = Math.max(0, k - R); j <= Math.min(hs.length - 1, k + R); j++) { sum += hs[j]; n++; } return sum / n; });
-  for (let round = 0; round < 5; round++) { const list = yield* findRaised({ roads, terrain, size }); if (!list.length) return;
-    const byRoad = new Map(list.map(p => [p.i, p])), order = [...list].sort((a, b) => (a.road.layer || 0) - (b.road.layer || 0)), profiles = roads.map(r => { if (r.raised || r.points.length < 2) return null; const l = metres(r.points); return { road: r, ...l, hs: smooth(l.xs.map((x, k) => land(x, l.zs[k]))) }; });
-    yield 'climb profiles'; yield* connect(order, profiles, (g, k) => g.hs[k], land, size / 2); yield* caps(order); yield* needs(order, profiles, byRoad);
-    const cuts = new Map(); for (const p of order) for (const e of [0, 1]) { if (!p.at[e]) continue; const k = e ? p.xs.length - 1 : 0, up = p.least[k] - p.on[e], X = p.xs[k], Z = p.zs[k]; if (!(up > 0.12)) continue; yield 'climb out';
-      const foot = WALK.has(p.road.kind), meets = profiles.filter(g => g && (foot || !WALK.has(g.road.kind)) && X > g.box[0] && Z > g.box[1] && X < g.box[2] && Z < g.box[3] && g.xs.some((x, j) => Math.hypot(x - X, g.zs[j] - Z) < 1)), start = g => (Math.hypot(g.xs[0] - X, g.zs[0] - Z) < 1 ? 1 : Math.hypot(g.xs.at(-1) - X, g.zs.at(-1) - Z) < 1 ? -1 : 0);
-      // (on into the one road it becomes; into all of them only where a motorway or a railway divides. A crossroads stays on the ground)
-      if (!meets.length || meets.some(g => !start(g) || foot && (!WALK.has(g.road.kind) || meets.length > 1)) || meets.length > 1 && meets.some(g => g.road.sidewalk || g.road.kind !== 'arterial' && g.road.kind !== 'rail')) continue;
-      for (const g of meets) { const dir = start(g), n = g.xs.length, want = up / ((STEEP[g.road.kind] ?? 0.12) * 0.9) + 3; let far = 0;
-        const others = profiles.filter(o => o && o !== g && !meets.includes(o) && o.box[0] < g.box[2] && o.box[2] > g.box[0] && o.box[1] < g.box[3] && o.box[3] > g.box[1]);
-        for (let s = 0; s < n; s++) { const j = dir > 0 ? s : n - 1 - s, x = g.xs[j], z = g.zs[j], along = Math.abs(g.ss[j] - g.ss[dir > 0 ? 0 : n - 1]), left = up - along * (STEEP[g.road.kind] ?? 0.12);
-          if (along > 2.5 && left > 0.4 && others.some(o => { const r = WALK.has(o.road.kind) ? 0.8 : 1 + o.road.width * 0.25; for (let i = 0; i < o.xs.length; i++) { const dx = o.xs[i] - x, dz = o.zs[i] - z; if (dx * dx + dz * dz < r * r) { far = -Math.max(0, along - o.road.width / 2 - (o.road.sidewalk || 0) - 1); return true; } } return false; })) break;
-          far = along; if (along >= want) break; }
-        const reach = Math.abs(far); if (reach < 4) continue; const old = cuts.get(g); if (!old) cuts.set(g, [[dir, reach]]); else if (!old.some(c => c[0] === dir)) old.push([dir, reach]); else for (const c of old) if (c[0] === dir) c[1] = Math.max(c[1], reach); } }
-    if (!cuts.size) return;
-    for (const [g, list] of cuts) { const r = g.road, L = g.length, layer = Math.max(1, r.layer || 0), part = (a, b) => { const q = [cut(g, a)]; let s = 0; for (let i = 0; i < r.points.length; i++) { if (i) s += Math.hypot(r.points[i][0] - r.points[i - 1][0], r.points[i][1] - r.points[i - 1][1]); if (s > a + 0.3 && s < b - 0.3) q.push(r.points[i]); } q.push(cut(g, b)); return q; };
-      let a = 0, b = L; for (const [dir, reach] of list) if (dir > 0) a = Math.max(a, reach); else b = Math.min(b, L - reach);
-      if (b - a < 5) { Object.assign(r, { bridge: true, approach: true, layer }); continue; }
-      const whole = r.points.slice(), from = part(0, a), to = part(b, L), rest = part(a, b); if (a > 0) roads.push({ ...r, points: from, bridge: true, approach: true, layer }); if (b < L) roads.push({ ...r, points: to, bridge: true, approach: true, layer }); r.points = rest; r.whole ||= whole; }
+// Width of the clear walk, width of the improved ground and maximum setback.
+// "shop" includes mapped ground-floor tenants of offices and apartments.
+const finishes={
+  house:[1.25,5.6,5.8], townhouse:[1.28,4.8,3.6],
+  apartment:[2.08,8.6,6], office:[2.32,11,6.6], public:[2.8,13,7],
+  shop:[1.76,12,6.2], tower:[3.2,14,7], warehouse:[3,10,6]
+};
+export function planApproaches(scene,surface,lots){
+  const plans=new Map(), byCell=new Map();
+  const {grid,half}=surface,green=new Set(scene.groundHints?.green),paved=new Set(scene.groundHints?.paved);
+  const stride=Math.ceil(scene.size/4);
+  const hint=(x,z)=>Math.floor((x+half)/4)+stride*Math.floor((z+half)/4);
+  const clear=(x,z)=>{
+    if(Math.abs(x)>=half-.3||Math.abs(z)>=half-.3||grid.at(x,z)!==C.LOT)return false;
+    return !(green.has(hint(x,z)) || surface.wet.at(x,z)||surface.deck.at(x,z)||surface.railAt(x,z)||
+      surface.cycleAt?.(x,z)||surface.parkAt?.(x,z)||surface.forecourtAt?.(x,z));
+  };
+  for(const lot of lots){
+    const b=scene.buildings[lot.index],f=lot.front,type=lot.use||lot.kind;
+    if(!f||!b||!Object.hasOwn(finishes,type)||b.minHeight>0||b.style?.hide||surface.courtBuildings?.has(b))continue;
+    const [walk,width,max]=finishes[type];
+    const dx=lot.entry[0]-f.x,dz=lot.entry[1]-f.z,shift=f.dx*dx+f.dz*dz;
+    const x=f.x+shift*f.dx,z=f.z+shift*f.dz;
+    const halfWidth=Math.min(width*.5,f.len*.5-Math.abs(shift)-.03);
+    if(halfWidth<walk*.5)continue;
+    const origin=surface.heightAt(x+.26*f.nx,z+.26*f.nz);
+    const reach=(u,limit)=>{
+      const px=x+u*f.dx,pz=z+u*f.dz;
+      let d=0;
+      for(let i=1;i<=Math.floor(limit*4);i++){
+        const q=i*.25, ax=px+q*f.nx,az=pz+q*f.nz;
+        if(!clear(ax,az)||Math.abs(surface.heightAt(ax,az)-origin)>.19+q*.15)break;
+        d=q;
+      }
+      return d;
+    };
+    const depth=Math.min(...[-1,0,1].map(a=>reach(a*walk*.46,max)));
+    if(depth<.75)continue;
+    const apron=Math.min(depth, type==='house'?4.25:type==='townhouse'?3:4.75);
+    // Stop the sides independently at irregular boundaries, rather than
+    // paving the bounding box of a whole parcel or the road beyond it.
+    const bins=Math.ceil(halfWidth/.45),step=halfWidth/bins,bands=[];
+    for(let k=-bins;k<bins;k++){
+      const left=k*step,right=left+step;
+      const d=Math.min(reach(left+.03,apron),reach(right-.03,apron));
+      if(d<.5)continue;
+      const last=bands.at(-1);
+      if(last&&last.depth===d&&Math.abs(last.right-left)<.01)last.right=right;
+      else bands.push({left,right,depth:d});
+    }
+    const seed=lot.seed>>>0,solid=paved.has(hint(x+f.nx,z+f.nz));
+    const a={x,z,f,type,walk,halfWidth,depth,apron,bands,seed,solid};
+    plans.set(b,a);
+    lot.approach=a;
+    // Coarse spatial hash followed by an exact point test on rotated edges.
+    const r=halfWidth+depth+.6;
+    for(let j=Math.floor((z-r)/8);j<=Math.floor((z+r)/8);j++)
+      for(let i=Math.floor((x-r)/8);i<=Math.floor((x+r)/8);i++){
+      const id=j*65536+i,prev=byCell.get(id);
+      if(prev)prev.push(a);else byCell.set(id,[a]);
+    }
   }
-}
-function cut(g, s) { let k = 1; while (k < g.ss.length - 1 && g.ss[k] < s) k++; const t = (s - g.ss[k - 1]) / ((g.ss[k] - g.ss[k - 1]) || 1); return [g.xs[k - 1] + (g.xs[k] - g.xs[k - 1]) * t, g.zs[k - 1] + (g.zs[k] - g.zs[k - 1]) * t]; }
-
-/** Spreads given heights ([road, point, metres]) along the roads on the ground and over their junctions. Returns road -> how much at each of its points. */
-export function* spread(sources, shared, flat) {
-  const f = new Map(), of = p => f.get(p) || f.set(p, new Float32Array(p.xs.length)).get(p), ties = new Map(); for (const list of shared) for (const [p] of list) (ties.get(p) || ties.set(p, []).get(p)).push(list);
-  for (const [p, k, h] of sources) { const v = of(p); for (let j = 0; j < v.length; j++) if (Math.abs(p.ss[j] - p.ss[k]) <= flat) v[j] = Math.max(v[j], h); }
-  let live = new Set(f.keys()); for (let round = 0; round < 14 && live.size; round++) { yield 'climb spread'; const next = new Set();
-    for (const p of live) { const v = of(p), g = SPREAD[p.road.kind] ?? 0.12; for (let k = 1; k < v.length; k++) v[k] = Math.max(v[k], v[k - 1] - g * (p.ss[k] - p.ss[k - 1])); for (let k = v.length - 2; k >= 0; k--) v[k] = Math.max(v[k], v[k + 1] - g * (p.ss[k + 1] - p.ss[k]));
-      for (const list of ties.get(p) || []) { let top = 0; for (const [q, k] of list) if (q === p) top = Math.max(top, v[k]); if (top > 0.03) for (const [q, k] of list) if (q !== p) { const w = of(q); if (w[k] < top - 0.02) { w[k] = top; next.add(q); } } } }
-    live = next; }
-  return f;
-}
-
-/** The same as land: as much as the road over its width, and less beside it, one metre in five. What lies next to the road (a path, the other carriageway, the plots) goes up and down with it. */
-function* bank(along, { n, step, half }, out = new Float32Array(n * n)) {
-  let count = 0; for (const [p, v] of along) { const core = p.road.width / 2 + (p.road.sidewalk || 0) + 2; for (let k = 0; k < v.length; k += 2) { if (v[k] < 0.03) continue; if (++count % 60 === 0) yield 'climb bank'; const R = core + v[k] / 0.2, x = p.xs[k], z = p.zs[k];
-    for (let r = Math.max(0, Math.ceil((z - R + half) / step)); r <= Math.min(n - 1, Math.floor((z + R + half) / step)); r++) for (let c = Math.max(0, Math.ceil((x - R + half) / step)); c <= Math.min(n - 1, Math.floor((x + R + half) / step)); c++) { const h = v[k] - 0.2 * Math.max(0, Math.hypot(c * step - half - x, r * step - half - z) - core), i = r * n + c; if (h > out[i]) out[i] = h; } } }
-  return out;
+  surface.approaches=plans;
+  surface.approachAt=(x,z)=>{
+    const choices=byCell.get(Math.floor(z/8)*65536+Math.floor(x/8));
+    if(!choices)return false;
+    for(const a of choices){
+      const {f}=a,u=(x-a.x)*f.dx+(z-a.z)*f.dz,d=(x-a.x)*f.nx+(z-a.z)*f.nz;
+      if(d<0)continue;
+      if(Math.abs(u)<=a.walk/2 && d<=a.depth)return true;
+      for(const b of a.bands)if(u>=b.left&&u<=b.right&&d<=b.depth)return true;
+    }
+    return false;
+  };
+  return plans;
 }
 
-/**
- * Changes the heights of the roads on the ground (profiles[i].hs) where a flyover needs it. shared: the points at which they meet; waterNear(x, z): the level of water close by, or NaN;
- * grid: { n, step, half } of the ground. Returns by how much the ground itself goes up or down with them, or null where nothing is needed.
- */
-export function* shareClimb(list, profiles, shared, waterNear, grid, land, inHouse) {
-  if (!list.length || !profiles.some(Boolean)) return null;
-  const byRoad = new Map(list.map(p => [p.i, p])), order = [...list].sort((a, b) => (a.road.layer || 0) - (b.road.layer || 0));
-  yield* connect(order, profiles, (g, k) => g.hs[k], land, grid.half, inHouse); yield* caps(order);
-  const lifts = [], dips = [];
-  yield* needs(order, profiles, byRoad, waterNear, (p, dug) => { for (const [g, [J, b]] of dug) dips.push([g, J, b, p.road.width / 2 + (p.road.sidewalk || 0) + 2]); });
-  for (const p of order) for (const e of [0, 1]) if (p.at[e] && !WALK.has(p.road.kind)) { const k = e ? p.xs.length - 1 : 0, up = Math.min(LIFT, p.least[k] - p.on[e]); if (up > 0.05) lifts.push([...p.at[e], up]); }
-  if (!lifts.length && !dips.length) return null;
-  const up = yield* bank(yield* spread(lifts, shared, 1.5), grid), low = new Float32Array(grid.n ** 2); for (const [g, J, b, wide] of dips) yield* bank(yield* spread([[g, J, b]], shared, wide), grid, low);
-  for (let i = 0; i < up.length; i++) up[i] -= low[i];
-  const { n, step, half } = grid; for (const p of profiles) if (p) { yield 'climb roads'; for (let k = 0; k < p.xs.length; k++) { const u = Math.max(0, Math.min(n - 1.001, (p.xs[k] + half) / step)), v = Math.max(0, Math.min(n - 1.001, (p.zs[k] + half) / step)), c = Math.floor(u), r = Math.floor(v), a = u - c, b = v - r, i = r * n + c; p.hs[k] += (up[i] * (1 - a) + up[i + 1] * a) * (1 - b) + (up[i + n] * (1 - a) + up[i + n + 1] * a) * b; } }
-  return up;
+const palette={
+  house:['#9c9589','#797877','#a09481'],townhouse:['#837264','#766a62','#957863'],
+  apartment:['#998c7e','#82786c','#817779'],office:['#999a96','#888c90','#797d81'],
+  public:['#a49e97','#9b9c99','#aba197'],tower:['#787d80','#888880','#74797c'],
+  shop:['#916f57','#847468','#777577','#8d806a','#927e72'],warehouse:['#898886','#78787b','#797a7b']
+};
+
+// Shared tiles. The local axis is the actual front wall, including on
+// skewed plots; the scale and joint widths do not follow the camera.
+function tileSheet(type,variant){
+  const c=document.createElement('canvas');
+  c.width=c.height=512;
+  const g=c.getContext('2d'),colour=palette[type][variant],rand=rng(1557+variant);
+  const n=type==='shop'?16:type==='apartment'?12:type==='warehouse'?3:8;
+  const rows=type==='apartment'||type==='shop'?n:n*2;
+  const w=512/n,h=512/rows;
+  g.fillStyle='#514e49';g.fillRect(0,0,512,512);
+  for(let j=0;j<rows;j++)for(let i=0;i<n;i++){
+    const x=i*w,y=j*h;
+    g.fillStyle=colour;g.fillRect(x+.55,y+.55,w-1.1,h-1.1);
+    g.fillStyle=rand()<.52?'rgba(23,16,13,.12)':'rgba(255,244,227,.13)';
+    g.globalAlpha=rand();g.fillRect(x+.7,y+.7,w-1.4,h-1.4);g.globalAlpha=1;
+    g.fillStyle='rgba(255,249,236,.26)';g.fillRect(x+.8,y+.8,w-1.6,.96);
+    g.fillRect(x+.8,y+.8,.96,h-1.6);
+    g.fillStyle='rgba(31,25,21,.22)';g.fillRect(x+1,y+h-1.75,w-1,1.1);
+  }
+  const data=g.getImageData(0,0,512,512);
+  for(let i=0;i<data.data.length;i+=4){
+    const v=(rand()+rand()-1)*15;
+    for(let j=0;j<3;j++)data.data[i+j]+=v;
+  }
+  g.putImageData(data,0,0);return c;
+}
+
+export function approachPainter(){
+  const cache=new Map();
+  return (ctx,a,pattern,scale)=>{
+    const {x,z,f,type,seed,halfWidth:w,walk,depth,apron,bands}=a;
+    const home=type==='house'||type==='townhouse',variant=(seed>>>7)%palette[type].length;
+    const key=type+variant;
+    if(!cache.has(key))cache.set(key,tileSheet(type,variant));
+    const stone=ctx.createPattern(cache.get(key),'repeat');
+    stone.setTransform(new DOMMatrix().scale((type==='shop'?4:4.8)/512));
+    ctx.save();ctx.transform(f.dx,f.dz,f.nx,f.nz,x,z);
+    ctx.beginPath();
+    for(const b of bands)ctx.rect(b.left,0,b.right-b.left+.003,b.depth);
+    ctx.rect(-walk/2,0,walk,depth);ctx.clip();
+    function rect(col,u,d,width,len){ctx.fillStyle=col;ctx.fillRect(u,d,width,len);}
+    if(home){
+      const ballast=pattern(ctx,'lot',a.solid?'#9e9992':'#847f73',a.solid?2.1:.92);
+      rect(ballast,-w,0,2*w,apron);
+      const joint=a.solid?.018:.056;
+      const n=Math.max(1,Math.round(depth/.58)),length=depth/n;
+      rect('#605e57',-walk*.5,0,walk,depth);
+      for(let j=0;j<n;j++){
+        const gap=joint*.5;
+        rect(j%3===1?'#afa99d':'#b8b3aa',-walk*.5+gap,j*length+gap,walk-joint,length-joint);
+        rect('rgba(244,241,224,.62)',-walk*.5+gap,j*length+gap,walk-joint,.022);
+      }
+      for(const side of [-1,1])rect('#74726b',side*walk/2-.035,0,.07,apron);
+    }else{
+      rect(stone,-w,0,2*w,depth);
+      const border='rgba(29,29,27,.36)';
+      const inset=type==='shop'&&seed%3===1?.036:type==='warehouse'?0:.078;
+      if(seed%3!==2)for(const side of [-1,1])rect(border,walk*side*.5-inset,0,inset*2,depth);
+      rect(border,-w,apron-.18,2*w,.18);
+      rect('rgba(245,239,215,.44)',-w,apron-.185,2*w,.017);
+      if(apron>1.8 && (seed%3!==0 || type==='shop')){
+        const d=apron-.29;
+        rect('#605f5c',-w,d,2*w,.112);rect('#2d302f',-w,d+.018,2*w,.075);
+        if(scale>12){
+          ctx.beginPath();ctx.moveTo(-w,d+.055);ctx.lineTo(w,d+.055);ctx.lineCap='butt';
+          ctx.setLineDash([.023,.037]);ctx.lineWidth=.076;ctx.strokeStyle='#888983';ctx.stroke();
+        }
+      }
+    }
+    const shade=ctx.createLinearGradient(0,0,0,Math.min(depth,home?.97:1.52));
+    shade.addColorStop(0,'rgba(23,20,19,.31)');shade.addColorStop(.34,'rgba(38,33,27,.13)');shade.addColorStop(1,'rgba(45,41,37,0)');
+    rect(shade,-w,0,2*w,depth);
+    const worn=ctx.createLinearGradient(-walk*.5,0,walk*.5,0);
+    worn.addColorStop(0,'rgba(245,235,206,0)');worn.addColorStop(.45,'rgba(245,235,206,.135)');worn.addColorStop(1,'rgba(245,235,206,0)');
+    rect(worn,-walk*.5,0,walk,depth);
+    if(a.prop){
+      const {u,d,r}=a.prop;
+      ctx.save();ctx.translate(u,d);ctx.scale(r*1.9,r*1.4);
+      const ao=ctx.createRadialGradient(0,0,.22,0,0,1);
+      ao.addColorStop(0,'rgba(22,18,16,.74)');ao.addColorStop(1,'rgba(22,18,16,0)');
+      rect(ao,-1,-1,2,2);ctx.restore();
+    }
+    ctx.restore();
+  };
+}
+
+// Add only a few deliveries. The doorway and a full-width strip to the
+// street stay free. These pieces use the same distance culling as the mailboxes.
+export function dressApproaches(scene,surface,lots,fine,claimed,onPad,claim){
+  const counts={parcels:0,lockers:0};
+  const cycles=(scene.pois||[]).filter(p=>p.class==='bicycle_parking'||p.class==='bicycle_rental');
+  for(const {approach:a} of lots){
+    if(!a)continue;
+    const {type,f,seed,walk,bands}=a,locker=type==='apartment';
+    if(!locker&&type!=='house'&&type!=='townhouse')continue;
+    if((seed>>>12)%100>=(locker?39:20))continue;
+    const r=locker?.48:.33;
+    const first=(seed&32)?1:-1;
+    const positions=locker?[[2.66,.69]]:[[1.45,.67],[1.12,1.06],[1.77,.71]];
+    place:for(const [offset,d] of positions)for(const sign of [first,-first]){
+      const u=sign*offset;
+      const point=(t,v)=>[a.x+t*f.dx+v*f.nx,a.z+t*f.dz+v*f.nz];
+      const [x,z]=point(u,d),y=surface.heightAt(x,z);
+      if(Math.abs(u)-r<walk/2+.1||claimed(x,z,r)||onPad(x,z,r)||surface.solids.hit(x,z,null,r))continue;
+      if(cycles.some(p=>Math.hypot(x-p.x,z-p.z)<3.5))continue;
+      if(![-r,0,r].every(t=>bands.some(b=>b.left<=u+t&&u+t<=b.right&&b.depth>=d+r)&&
+        [-.28,.28].every(v=>{
+          const [px,pz]=point(u+t,d+v);
+          return Math.abs(y-surface.heightAt(px,pz))<.042&&surface.classAt(px,pz)===C.LOT;
+        })))continue;
+      if(!claim(x,z,r))continue;
+      const box=(col,t,h,v,w,height,depth)=>{
+        const [px,pz]=point(u+t,d+v);
+        fine.box('c|'+col,px,y+h,pz,f.dx,f.dz,w/2,height/2,depth/2);
+      };
+      a.prop={u,d,r};
+      if(locker){
+        counts.lockers++;
+        box('#343739',0,.69,0,.84,1.42,.48);
+        const paint=seed&1?'#858580':'#5e686d';
+        for(const side of [-1,1]){
+          let base=.08;
+          for(const size of side<0?[.56,.39,.32]:[.45,.23,.27,.32]){
+            const t=side*.205;
+            box(paint,t,base+size/2,.249,.393,size-.019,.022);
+            box('#252728',t+.125,base+size*.54,.264,.07,.03,.012);
+            base+=size;
+          }
+        }
+        box('#1e262a',.167,1.195,.264,.21,.15,.015);
+        box('#9ab8b2',.167,1.224,.274,.15,.052,.008);
+        box('#939089',0,1.411,.01,.87,.027,.53);
+      }else{
+        counts.parcels++;
+        const parcel=(t,v,base,w,h,l)=>{
+          box('#b48b5d',t,base+h/2,v,w,h,l);
+          box('#dcc093',t,base+h/2,v+l/2,.054,h,.004);
+          box('#dbc196',t,base+h,v,.054,.005,l);
+          box('#f2ebd7',t-.09,base+h+.002,v,.105,.005,.136);
+          box('#514844',t-.09,base+h+.006,v+.036,.082,.003,.017);
+        };
+        parcel(0,0,-.018,.49,.29,.36);
+        if(seed&4)parcel(.04,-.026,.272,.355,.13,.25);
+      }
+      surface.solids.as('other').circle(x,z,r,locker?1.4:.38);
+      break place;
+    }
+  }
+  return counts;
 }

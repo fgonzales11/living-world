@@ -8,7 +8,7 @@ import { shopName } from './shop-signs.js';
 import { mappedTrade } from './trades.js';
 import { listLandmarks, placeOf } from './landmarks.js';
 import { polygonArea, centroid, orientedBox, pointInPolygon, distToPolyline, distToSegment, hash2, walkPolyline, polylineLength, Grid, fillPolygon } from './geo.js';
-import { climbOut } from './approach.js';
+import { climbOut } from './climb.js';
 
 export const SCENE_FORMAT = 'hakoniwa-scene-v2';
 
