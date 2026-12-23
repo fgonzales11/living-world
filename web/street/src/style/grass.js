@@ -67,11 +67,11 @@ const BLADE = `
         float wide = mix(0.0029, 0.0042, wild) * (0.7 + 0.6 * r2.y) * min(11.0, pow(max(share, 0.004) * uGrass.x, -0.62)); wide = max(wide, away * 0.00052) * min(1.0, up * 1.6);
         wide *= mix(1.0 - t * t * 0.85, 0.42 + 0.85 * smoothstep(0.7, 0.8, t), stalk);
         bladeAt = vec3(xz.x, y - 0.006, xz.y) + vec3(bend.x, 0.0, bend.y) * tall * t * t + vec3(0.0, tall * t * (1.0 - drop * t), 0.0) + S * side * wide;
-        vec3 N = cross(S, T); N *= sign(N.y + 0.0001); objectNormal = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.58) + S * side * 0.35);
+        vec3 N = cross(S, T); N *= sign(N.y + 0.0001); objectNormal = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.46) + S * side * 0.35);
         // its colour is the ground's at its foot, a little its own; the root stands in the shade of its neighbours
-        vec3 tone = lawnColour(w, g, land.a) * (0.72 + 0.56 * r1.y) * rootShade(land.a); float straw = max(step(0.955 - 0.1 * wild, r2.y), stalk) * (1.0 - uLandAt.w);
+        vec3 tone = lawnColour(w, g, land.a) * (0.95 + 0.7 * r1.y) * mix(1.0, 0.8, uLandAt.w) * rootShade(land.a); float straw = max(step(0.955 - 0.1 * wild, r2.y), stalk) * (1.0 - uLandAt.w);
         tone = mix(tone, uDry * vec3(1.5, 1.42, 1.25), straw * 0.7); tone *= mix(vec3(1.0), vec3(1.16, 1.09, 0.82), t * 0.6);
-        float shade = mix(mix(0.3, 0.22, wild), 1.66 + 0.12 * gust * wild, smoothstep(0.0, 0.95, t)); shade = mix(shade, 0.8, smoothstep(0.35, 0.9, away / uLandEye.w) * 0.85);
+        float shade = mix(mix(0.3, 0.22, wild), 1.66 + 0.12 * gust * wild, smoothstep(0.0, 0.95, t)); shade = mix(shade, 0.78, smoothstep(0.35, 0.9, away / uLandEye.w) * 0.85);
         vBlade = vec4(underSky(tone * shade, xz), t * (0.4 + 0.6 * up)); if (uLuxOn > 0.5) vLux = TEX(uLux, xz / uLandAt.x + 0.5).rgb * (0.35 + 0.65 * t); } } }
 `;
 /** Flat things among the blades: clover, daisies, dandelions, and in autumn the leaves that have come down. Each is one square of a small sheet of pictures. */
@@ -182,6 +182,6 @@ export function* grassSteps(scene, preset, surface, ground, lightField = null, t
 
 /** Gives the green beyond the square (foliage.js) the lawn's own colours, so that a park runs on over the square's edge. */
 export function matchBeyond(root, preset) {
-  const carpet = preset.natural && root?.getObjectByName?.('Green beyond'); if (!carpet) return; const t = preset.natural, m = carpet.material, before = m.onBeforeCompile, tone = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), k).lerp(new THREE.Color('#b9c8a6'), 0.12).multiplyScalar(0.7).lerp(new THREE.Color('#1d211c'), t.wet).lerp(new THREE.Color('#e4e9ee'), t.snow);
+  const carpet = preset.natural && root?.getObjectByName?.('Green beyond'); if (!carpet) return; const t = preset.natural, m = carpet.material, before = m.onBeforeCompile, tone = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), k).lerp(new THREE.Color('#b9c8a6'), 0.12).multiplyScalar(0.9).lerp(new THREE.Color('#1d211c'), t.wet).lerp(new THREE.Color('#e4e9ee'), t.snow);
   m.onBeforeCompile = (shader, renderer) => { before.call(m, shader, renderer); if (shader.uniforms.uGrass) shader.uniforms.uGrass.value = tone(t.lush, t.dry, 0.3); if (shader.uniforms.uWood) shader.uniforms.uWood.value = tone(t.deep, t.litter, 0.4); };
 }

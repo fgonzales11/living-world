@@ -142,7 +142,7 @@ export const LAND_COLOUR = `
           bare *= mix(1.0, 0.42 + 1.16 * grain.b, close * (1.0 - 0.45 * soft)); landRelief += vec3(grain.r - 0.5, grain.a, grain.g - 0.5) * looseK * close * (1.0 - 0.8 * uLandAt.w); diffuseColor.rgb = mix(diffuseColor.rgb, bare, max(looseK, lawn)); }
         if (landK > 0.01) { vec3 turf = lawnColour(landW, land.g, land.a); vec4 blades = landDetail(landW / 1.13, 0.0, dx / 1.13, dy / 1.13);
           float under = (1.0 - smoothstep(0.3, 0.95, distance(vec3(vGroundXZ.x, vGroundY, vGroundXZ.y), uLandEye.xyz) / uLandEye.w)) * (1.0 - uLandAt.w) * (0.45 + 0.55 * uLandFine);   // between standing blades it is dark, and the more so the more of them there are
-          turf *= mix(1.0, 0.36 + 1.28 * blades.b, close * (1.0 - 0.75 * uLandAt.w) * (1.0 - 0.45 * under)) * mix(0.68, 1.0, max(uLandAt.w, 0.6 * uLandWet)) * (1.0 - 0.34 * under);   // (a lawn seen whole is half shade: as dark as blades and ground are together)
+          turf *= mix(1.0, 0.36 + 1.28 * blades.b, close * (1.0 - 0.75 * uLandAt.w) * (1.0 - 0.45 * under)) * mix(0.88, 1.0, max(uLandAt.w, uLandWet)) * (1.0 - 0.34 * under);   // (a lawn seen whole is half shade: as dark as blades and ground are together)
           landRelief = mix(landRelief, vec3(blades.r - 0.5, blades.a, blades.g - 0.5) * close * (1.0 - 0.7 * uLandAt.w), landK); diffuseColor.rgb = mix(diffuseColor.rgb, turf, landK); }
         diffuseColor.rgb *= mix(1.0, rootShade(land.a), max(landK, worn));
         landBump = landRelief.xz * (1.0 - smoothstep(6.0, 40.0, away)); }`;
