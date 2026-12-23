@@ -566,13 +566,14 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
   const kerbUnder = id => { const b = decks[id - 1], walk = b.road == null ? 0 : scene.roads[b.road].sidewalk || 0; if (!walk || onDeck[0] < b.width / 2 - walk) return 0; const k = Math.floor(onDeck[1]), t = onDeck[1] - k; return t ? deckKerb(b, k) * (1 - t) + deckKerb(b, k + 1) * t : deckKerb(b, k); };
   // Height underfoot. On a bridge (or entering at the same height) it is the deck; passing underneath it is the ground.
   // The deck height that can be stood on in that cell (NaN if none). Not when passing underneath (far below the deck).
+  const CLIMB = 0.6;                                                    // no one steps up higher than this at once
   const deckFor = (i, x, z, y, h) => {
     let best = NaN, least = Infinity;
     const a = deck.data[i], b = deck2.data[i], more = deckMore.size ? deckMore.get(i) : null;
     for (const id of more ? [a, b, ...more] : a === b ? [a] : [a, b]) {
       if (!id) continue;
       const dy = deckHeight(id, x, z) + kerbUnder(id);
-      if (!(y == null || y >= dy - 1.6 || dy - h < 1.9)) continue;
+      if (!(y == null || y >= dy - CLIMB || (dy - h < 1.9 ? y > h + CLIMB : y >= dy - 1.6))) continue;                                  // (beside a stair or a way up one stands on the ground: only from its foot does one get onto it)
       const past = onDeck[1] === 0 || onDeck[1] === decks[id - 1].points.length - 1 ? 1.5 : 0, off = (y == null ? -dy : Math.abs(dy - y)) + past;       // (just past the end of one piece of a bridge the next one counts)
       if (off < least) { least = off; best = dy; }
     }
@@ -647,7 +648,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
     const i = grid.index(x, z), id = deck.data[i];
     if (block.data[i] && (y == null || y < heightAt(x, z) + 0.85)) return false;
     if ((solids.count || solids.movers.length) && solids.hit(x, z, y)) return false;
-    if ((id || deck2.data[i]) && !Number.isNaN(deckFor(i, x, z, y, heightAt(x, z)))) return true;
+    if (id || deck2.data[i]) { const h = heightAt(x, z); if (!Number.isNaN(deckFor(i, x, z, y, h))) return true; if ([id, deck2.data[i], ...(deckMore.get(i) || [])].some(k => k && deckHeight(k, x, z) - h < 1.9)) return false; }                                              // (the side of a stair: too high to step onto, too low to pass under)
     return maskFor(policy)[i] === 1;
   };
   // Is there room to move here? (most of the 0.7 m around is walkable and you can go 6 m in some direction)
