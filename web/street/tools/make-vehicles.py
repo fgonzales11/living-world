@@ -673,7 +673,7 @@ def car2(L, W, H, wb, R, tw, fo, ny, hc, cowl, header, rear, deck, ty, cl=0.17, 
     S['toplines'] = [[(-hx(cowl), cowl + 0.035), (-hx(fa), (cowl + zn) / 2), (-hx(zn) * 0.93, zn), (0, zn + 0.02), (hx(zn) * 0.93, zn), (hx(fa), (cowl + zn) / 2), (hx(cowl), cowl + 0.035)]] if cowl < h - 0.7 else []
     S['beltline'] = [(z, S['beltf'](z) + 0.003) for z in np.linspace(cowl - 0.32, rear + 0.02, 9)]
     S['mirror'] = (cowl - 0.3, S['beltf'](cowl - 0.3) + 0.02); S['wipers'] = [((0.3, cowl - 0.03), (-0.22, cowl - 0.34)), ((-0.36, cowl - 0.03), (-wf(cowl) * 0.6, cowl - 0.3))]; S['fin'] = rear + 0.22; S['exhaust'] = [-w * 0.55]
-    fy0 = ny - 0.105; nb = cl + 0.07
+    fy0 = ny - 0.105; nb = cl + 0.135
     S['front'] = dict(lamp=[(w * 0.4, fy0), (w * 0.9, fy0 + 0.03), (w * 0.93, fy0 + 0.1), (w * 0.4, fy0 + 0.055)], grilles=[(w * 0.24, w * 0.34, ny - 0.215, fy0 + 0.04), (w * 0.6, w * 0.64, nb + 0.02, nb + 0.085)], plate=(ny - 0.215 + nb + 0.085) / 2, fog=[(w * 0.66, nb + 0.06)], bright=more.get('bright'))
     ry = more.get('lampy', ty - 0.02)
     S['rear'] = dict(lamp=[(w * 0.42, ry - 0.15), (w * 0.93, ry - 0.14), (w * 0.95, ry - 0.045), (w * 0.42, ry - 0.07)], plate=ry - 0.3, dark=(w * 0.72, cl + 0.215, cl + 0.3))
