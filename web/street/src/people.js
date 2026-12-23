@@ -162,6 +162,15 @@ function reachFor(upper, lower, end, target, hint) {
  * ground(x, z, y): the height there; base: the height the body was placed at. The hips go down with the lower foot and the knees bend for the rest.
  * (A difference of more than a step is a wall's foot or a drop, not somewhere to put a foot.)
  */
+/** How far before the middle of the seat the hips of this body must be for its back to touch the back rest and not go through it: the body's own points (as posed, every third), arms and all, at the height of the back rest. */
+function sitBack(rig, fwd, seat, back, lean) {
+  let most = -Infinity; rig.pelvis.getWorldPosition(vc); const size = rig.root.scale.y, hx = vc.x, hz = vc.z, v = va;
+  for (const m of rig.lods[0].children) { if (!m.isSkinnedMesh) continue; const n = m.geometry.attributes.position.count;
+    for (let i = 0; i < n; i += 3) { m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld); const h = v.y - seat; if (h < 0.08 || h > 0.42) continue;
+      const ax = v.x - hx, az = v.z - hz, across = ax * fwd.z - az * fwd.x; if (Math.abs(across) > 0.26 * size) continue;
+      const need = -(ax * fwd.x + az * fwd.z) - back - lean * (h - 0.1); if (need > most) most = need; } }
+  return most > -Infinity ? Math.max(-0.12, Math.min(0.12, most + 0.004)) : undefined;
+}
 function plant(rig, ground, base) {
   rig.root.updateMatrixWorld(true); let need = false;
   for (let i = 0; i < 2; i++) { rig.legs[i][2].getWorldPosition(F[i]); const g = ground(F[i].x, F[i].z, base + 0.3); rise[i] = Number.isFinite(g) && Math.abs(g - base) < 0.32 ? g - base : 0; if (Math.abs(rise[i]) > 0.012) need = true; }
@@ -220,7 +229,7 @@ export function sittingPlaces(city, town) {
   const out = [], ok = (x, z) => Math.max(Math.abs(x), Math.abs(z)) < town.half - 4;          // (who sits where is decided by the bench or the stop and the seat's number: chance, the same in every square)
   city?.traverse(o => {
     for (const b of o.userData.seats || []) { const c = Math.cos(b.rot), s = Math.sin(b.rot);          // one or two on a bench, not on every bench
-      for (const side of [-1, 1]) { const deep = b.deep ?? 0.04, x = b.x + c * side * b.wide * 0.27 - s * deep, z = b.z - s * side * b.wide * 0.27 - c * deep;          /* (deep: how far behind the middle of the seat the hips are, a hand's breadth before the back) */ if (chance(town, b.x, b.z, side + 2) < 0.5 && ok(x, z)) out.push({ x, z, heading: b.rot, kind: 'sit', up: b.up, look: chance(town, b.x, b.z, side + 12) }); } }
+      for (const side of [-1, 1]) { const x = b.x + c * side * b.wide * 0.27, z = b.z - s * side * b.wide * 0.27;          /* (the middle of the seat: how far before the back the hips come to lie is each body's own matter, see sitBack) */ if (chance(town, b.x, b.z, side + 2) < 0.5 && ok(x, z)) out.push({ x, z, heading: b.rot, kind: 'sit', up: b.up, base: b.y, back: b.back ?? 0.2, lean: b.lean || 0, look: chance(town, b.x, b.z, side + 12) }); } }
     for (const p of o.userData.stops || []) { const c = Math.cos(p.rot), s = Math.sin(p.rot);          // beside the pole, looking the way the bus comes
       for (const [lx, lz, k] of [[0.9, -0.2, 1], [1.7, -0.45, 2], [-2.5, -0.3, 3]]) { const x = p.x + c * lx + s * lz, z = p.z - s * lx + c * lz; if (chance(town, p.x, p.z, 20 + k) < 0.6 && ok(x, z) && town.walkable(x, z, null)) out.push({ x, z, heading: p.rot + (chance(town, p.x, p.z, 30 + k) - 0.3) * 0.9, kind: k === 2 ? 'phone' : 'wait', look: chance(town, p.x, p.z, 40 + k) }); } }
   });
@@ -326,11 +335,19 @@ export function createPeople({ lite = false, warm = null } = {}) {
         if (!rig.root.visible) continue; if (d < 70 && dark < 96) shades.setMatrixAt(dark++, spot.compose(va.set(o.x, o.y + 0.03, o.z), turn.setFromAxisAngle(UP, o.heading), wide.set(0.62 * size, 1, (0.62 + 0.3 * s.move) * size)));
         const lod = d < near ? 0 : d < near * 2.2 ? 1 : 2; rig.show(lod); drawn[rig.lod]++; calls += rig.parts[rig.lod] * (rig.lod < 2 && !lite ? 2 : 1);
         sample(s.walk, s.phase, A); if (s.move < 0.995) blend(A, sample(s.idle, s.still, B), 1 - s.move); pose(rig, A);
-        if (o.kind === 'sit') {          // on the seat, feet on the ground: the shins take up what the bench is lower or higher than the chair of the clip
-          rig.root.updateMatrixWorld(true); rig.pelvis.getWorldPosition(vc); rig.root.position.x += o.x - vc.x; rig.root.position.z += o.z - vc.z; rig.root.position.y += o.y + o.up + 0.09 * size - vc.y;          // the hips themselves on the place (the clip's chair is not under the middle of the body)
-          if (d < near) { rig.root.updateMatrixWorld(true); rig.root.getWorldDirection(vh);          // the thighs lie on the seat (the knee no lower than their thickness above it), and the shins go from there to the ground: forward where the seat is low for the legs, never through the slats
-            for (const [thigh, calf, foot] of rig.legs) { calf.getWorldPosition(H); foot.getWorldPosition(T); const shin = H.distanceTo(T), floor = o.y + 0.1 * size, knee = Math.max(o.y + o.up + 0.03 * size, Math.min(Math.max(H.y, o.y + o.up + 0.06 * size), floor + shin)), drop = knee - floor, out = drop < shin ? Math.sqrt(shin * shin - drop * drop) : 0;
-              T.set(H.x + vh.x * out, knee - Math.min(drop, shin), H.z + vh.z * out); H.y = knee + 0.3; H.addScaledVector(vh, 0.3); reachFor(thigh, calf, foot, T, H); } } }
+        if (o.kind === 'sit') {          // on the seat, the back against the back rest, the feet on the ground that is under them: the shins take up what the bench is lower or higher than the chair of the clip
+          const P = o.place || o, base = Number.isFinite(P.base) ? P.base : o.y, seat = base + o.up;          // (the bench stands level on its own ground, which on a slope is not the ground under the sitter)
+          rig.root.updateMatrixWorld(true); rig.pelvis.getWorldPosition(vc); rig.root.position.y += seat + 0.09 * size - vc.y; rig.root.getWorldDirection(vh);
+          if (lod === 0 && rig.lods[0] && s.sat !== size) { s.sat = size; rig.root.updateMatrixWorld(true); s.fore = sitBack(rig, vh, seat, P.back ?? 0.2, P.lean || 0); }          // (measured once on the body itself, so that a thick one sits further forward than a thin one)
+          const fore = s.fore ?? Math.max(-0.12, Math.min(0.12, 0.24 * size - (P.back ?? 0.2) - 0.4 * (P.lean || 0)));          // (from afar: what the bodies measure on the average)
+          rig.root.updateMatrixWorld(true); rig.pelvis.getWorldPosition(vc); rig.root.position.x += o.x + vh.x * fore - vc.x; rig.root.position.z += o.z + vh.z * fore - vc.z;          // the hips themselves on the place (the clip's chair is not under the middle of the body)
+          if (d < near) { rig.root.updateMatrixWorld(true);          // the thighs lie on the seat (the knee no lower than their thickness above it), and the shins go from there to the ground: forward where the seat is low for the legs, never through the slats
+            for (const [thigh, calf, foot] of rig.legs) { calf.getWorldPosition(H); foot.getWorldPosition(T); const shin = H.distanceTo(T); let out = 0.1, floor = base, knee = 0, drop = 0;
+              for (let k = 0; k < 2; k++) { const g = town.ground(H.x + vh.x * out, H.z + vh.z * out, seat); floor = Math.min(seat, Number.isFinite(g) && g > base - 0.6 ? g : base) + 0.1 * size;          /* (ground that rises before the bench lifts the feet, at most to the seat) */ knee = Math.max(seat + 0.03 * size, Math.min(Math.max(H.y, seat + 0.06 * size), floor + shin)); drop = knee - floor; out = drop < shin ? Math.sqrt(shin * shin - drop * drop) : 0; }
+              const fx = H.x + vh.x * out, fz = H.z + vh.z * out; T.set(fx, knee - Math.min(drop, shin), fz); H.y = knee + 0.3; H.addScaledVector(vh, 0.3); reachFor(thigh, calf, foot, T, H);
+              if (drop <= shin + 0.02) { const a = town.ground(fx + vh.x * 0.16, fz + vh.z * 0.16, seat), b = town.ground(fx - vh.x * 0.06, fz - vh.z * 0.06, seat), toe = rig.toes[rig.legs[0][2] === foot ? 0 : 1]; let tilt = Math.atan2(a - b, 0.22); if (!Number.isFinite(tilt) || Math.abs(tilt) > 0.35) tilt = 0;          // the sole lies as the ground lies, and the toes do not dip into it
+                if (toe) { thigh.updateMatrixWorld(true); toe.getWorldPosition(vd); const g = town.ground(vd.x, vd.z, seat), reach = Math.hypot(vd.x - fx, vd.z - fz) || 0.15, low = (Number.isFinite(g) ? g : floor - 0.1 * size) + 0.022 * size - (vd.y + Math.tan(tilt) * reach); if (low > 0) tilt += Math.min(0.5, low / reach); }
+                if (Math.abs(tilt) > 0.02) { rig.root.getWorldQuaternion(qa); turnWorld(foot, qr.setFromAxisAngle(ve.copy(X).applyQuaternion(qa).normalize(), -tilt)); } } } } }
         else if (d < Math.min(near, 25) && seen) plant(rig, town.ground, o.y);
         if (d < 12 && seen) {          // a face that lives: the lids shut for a moment every few seconds, and whoever comes close is looked at for a while
           if ((s.lids -= dt) < -0.13) s.lids = 1.6 + 4 * frac(s.lids * 91.7 + o.look * 13); rig.face.x = s.lids < 0 ? 1 : 0;
