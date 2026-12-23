@@ -4,6 +4,10 @@ import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { glow, guard, makeMoth } from './rider.js';
 import { makeHorse } from './horse.js';
+import { makeConcept } from './vehicles.js';
+import { SEATS } from './walker.js';
+import { makeBike } from './bike.js';
+import { keepClear } from './style/code-look.js';
 
 const std = (color, roughness = 0.6, metalness = 0, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...more });
 const put = (parent, geometry, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { const m = new THREE.Mesh(geometry, material); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.scale.set(sx, sy, sz); m.castShadow = true; parent.add(m); return m; };
@@ -99,4 +103,4 @@ export function makeJuniper({ clear = false } = {}) {
     } };
 }
 /** One mount of a kind. side: the side traffic keeps to; code: for the 'code' style. */
-export const makeMount = (kind, { code = false, side = 'right' } = {}) => kind === 'car' ? makePebble({ clear: code, dark: code, side }) : kind === 'horse' ? (code ? makeJuniper({ clear: true }) : makeHorse(makeJuniper())) : makeMoth({ clear: code });
+export const makeMount = (kind, { code = false, side = 'right' } = {}) => kind === 'car' ? makeConcept(makePebble({ clear: code, dark: code, side }), { dark: code, skin: code ? keepClear : m => m, seats: SEATS }) : kind === 'horse' ? (code ? makeJuniper({ clear: true }) : makeHorse(makeJuniper())) : makeBike({ clear: code, dark: code });

@@ -2,6 +2,7 @@
 // tested without a picture; street-life.js draws them. Cars keep to the lanes of road-graph.js, stop for red lights, level crossings, trams, each other and
 // whoever is being played, and take a junction one at a time. People walk round their block and step aside. Both exist only near the one who plays.
 // Everywhere: x runs east, z south, a heading h goes (sin h, cos h), and the left of a way (dx, dz) is (dz, -dx).
+import { KINDS, kindFor } from './vehicle-kinds.js';
 export const TRAFFIC = { cars: 9, people: 12, carsNear: 38, carsFar: 150, carsGone: 185, peopleNear: 16, peopleFar: 75, peopleGone: 100 };
 /** What a small device is given. */
 export const TRAFFIC_LITE = { ...TRAFFIC, cars: 3, people: 4, carsFar: 90, carsGone: 115, peopleFar: 45, peopleGone: 60 };
@@ -89,7 +90,7 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
   function extend(c) { while (ahead(c) < 70) { const l = c.legs.at(-1); if (l.turn) { c.legs.push(l.lane); continue; } if (!l.next.length) break; c.legs.push(pick(l.next)); } }
   function stand(c, snap) { const f = along(c, c.axle), b = along(c, -c.axle), y = c.y; c.x = (f[0] + b[0]) / 2; c.z = (f[1] + b[1]) / 2; c.heading = headingOf(b, f);
     const yf = town.ground(f[0], f[1], y), yb = town.ground(b[0], b[1], y), to = (yf + yb) / 2, tilt = -Math.atan2(yf - yb, 2 * c.axle), k = snap ? 1 : 0.35; c.y = y == null ? to : y + (to - y) * k; c.pitch = c.pitch == null ? tilt : c.pitch + (tilt - c.pitch) * k; }
-  function newCar(lane, s) { const van = random() < 0.3, c = { id: ++serial, kind: van ? 'van' : 'sedan', tint: random(), long: van ? 2.05 : 2.17, half: 0.9, axle: 1.25, legs: [lane], last: null, s, v: lane.speed * 0.7, y: null, pitch: null, waited: 0, stopped: false, keen: 0.85 + random() * 0.25 }; extend(c); stand(c, true); return c; }
+  function newCar(lane, s) { const kind = kindFor(random()), k = KINDS[kind], c = { id: ++serial, kind, tint: random(), long: k.long, half: k.half, axle: k.axle, legs: [lane], last: null, s, v: lane.speed * 0.7, y: null, pitch: null, waited: 0, stopped: false, keen: 0.85 + random() * 0.25 }; extend(c); stand(c, true); return c; }
   const release = c => { for (const [j, who] of held) if (who.has(c)) { who.delete(c); if (!who.size) held.delete(j); } };
   function lampFor(lane) {                                                 // 'green', 'yellow', 'red', or null where there is no signal
     if (clock - lampAt > 0.2 || lampAt < 0) { lampAt = clock; lamps = new Map(); town.lampStates = town.signals?.() || []; }

@@ -52,3 +52,10 @@ The licence of the source (the people below come from the same library):
 Made by `tools/make-people.py` (Blender as a Python module, numpy, Pillow) from a checkout of the library: the shapes are reduced to three levels of detail
 on 22 bones (fingers and face are baked into hand and head), the pictures to 1024 and 512 pixels as WebP, the clips to loops without their travel. The
 people are generic adults in everyday and business dress: nobody real, no brand, no uniform of a force. The source FBX and TGA files are not kept here.
+
+## Vehicles (models/vehicles/*.glb)
+
+sedan, hatch, suv, van, pickup, bus, roadster: this project's own work, modelled by `tools/make-vehicles.py` in Blender's Python API (generic shapes of no make,
+no logos; number plates carry plain blocks instead of text). Nothing was taken from elsewhere: the Khronos CarConcept sample (CC-BY 4.0) was looked at as a
+reference for quality only and none of its data is shipped. Licence: that of this project. The motorcycle (`src/bike.js`) is built in code, likewise our own design.
+Rebuild with `/home/user/bpyenv/bin/python web/street/tools/make-vehicles.py [kind ...]`; look at them alone with `node web/street/tools/vehicle-shot.mjs out.png '[{"kind":"sedan"}]'`.

@@ -1449,7 +1449,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
       if (!inside(px, pz, 3) || !isRoad(grid.at(px, pz)) || junctions.near(px, pz, 3)) continue;
       const kei = random() < (parked ? 0.6 : 0.3) && dress().japanese;
       // left-hand traffic: drive in the lane on the left of the direction of travel
-      cars[kei ? 'kei' : 'sedan'].push({ x: px, y: surface.groundAt(px, pz, null) + 0.02, z: pz, rot: Math.atan2(dx, dz) + (side * hand() > 0 ? Math.PI : 0), color: P.cars.colors[Math.floor(random() * P.cars.colors.length)] });
+      cars[kei ? 'kei' : 'sedan'].push({ x: px, y: surface.groundAt(px, pz, null) + 0.02, z: pz, rot: Math.atan2(dx, dz) + (side * hand() > 0 ? Math.PI : 0), color: P.cars.colors[Math.floor(random() * P.cars.colors.length)], bay: kei ? 'kei' : 'sedan' });
     }
   }
   // Cars standing in the small parking lots (see ground.js). These do not make time look frozen, as cars stopped on the road would, so they are always there.
@@ -1466,7 +1466,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
       const hf = (hs[6] + hs[8]) / 2, hb = (hs[0] + hs[2]) / 2, hl = (hs[0] + hs[6]) / 2, hr = (hs[2] + hs[8]) / 2, slopeN = (hf - hb) / (2 * (len + 0.25)), slopeD = (hr - hl) / (2 * (wid + 0.2));
       if (Math.abs(slopeN) > 0.14 || Math.abs(slopeD) > 0.1) continue;                                   // too steep to park on
       const up = new THREE.Vector3(-(q.nx * slopeN + q.dx * slopeD), 1, -(q.nz * slopeN + q.dz * slopeD)).normalize();
-      const item = { x, y: (hs[0] + hs[2] + hs[6] + hs[8]) / 4 + 0.015, z, rot: Math.atan2(q.nx, q.nz) + nose, up: [up.x, up.y, up.z], color: tones[(h >>> 12) % tones.length] };
+      const item = { x, y: (hs[0] + hs[2] + hs[6] + hs[8]) / 4 + 0.015, z, rot: Math.atan2(q.nx, q.nz) + nose, up: [up.x, up.y, up.z], color: tones[(h >>> 12) % tones.length], bay: kei ? 'kei' : 'sedan' };
       cars[kei ? 'kei' : 'sedan'].push(item);
       solids.as('parked_car').segment(x - q.nx * (len - wid), z - q.nz * (len - wid), x + q.nx * (len - wid), z + q.nz * (len - wid), wid + 0.05, 1.5);
     }
@@ -1474,7 +1474,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
   // The glass of the cars is its own material: dark and mirror-smooth, so that it carries the sky and the street
   { const carGlass = new THREE.MeshStandardMaterial({ color: '#5f7688', roughness: 0.07, metalness: 0.88, envMapIntensity: 1.3, side: THREE.DoubleSide }), sd = sedan(), kv = keiVan();
     put('Cars sedan', sd.body, cars.sedan, paint); put('Cars kei', kv.body, cars.kei, paint); const plain = list => list.map(c => ({ ...c, color: null }));   // (the glass does not take the car's paint)
-    put('Cars sedan glass', sd.glass, plain(cars.sedan), carGlass); put('Cars kei glass', kv.glass, plain(cars.kei), carGlass); }
+    put('Cars sedan glass', sd.glass, plain(cars.sedan), carGlass); put('Cars kei glass', kv.glass, plain(cars.kei), carGlass); group.userData.parked = [...cars.sedan, ...cars.kei]; }   // (vehicles.js draws them finer once it can)
   // bicycles (in front of buildings)
   vending = vending.filter(v => !driven(v.x, v.z));
   const bikeItems = bikes.filter(([x, z]) => ok(x, z) && !driven(x, z)).map(([x, z, rot]) => ({ x, y: ground(x, z), z, rot, color: ['#d7dadb', '#2f5d86', '#b5443c', '#3d7a5a', '#e2b93b', '#444749'][Math.floor(random() * 6)] }));
