@@ -8,6 +8,7 @@ import { findRaised, metres, raise } from './elevated.js';
 import { shareClimb } from './climb.js';
 import { underDecks } from './underdeck.js';
 import { ledges } from './ledges.js';
+import { stepsFrom } from './stair-treads.js';
 import { findFlights, planFlights } from './flights.js';
 import { footing } from './footing.js';
 import { gradeTracks } from './trackbed.js';
@@ -447,6 +448,8 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
       for (let k = 0; k < 30 && s1 < last; k++) { s1 = Math.min(last, s1 + 1); if (k >= 1 && solid(s1)) break; }
       const pts = samples.filter(s => s[4] >= s0 && s[4] <= s1).filter((s, i, list) => i === 0 || i === list.length - 1 || i % 2 === 0);
       if (pts.length < 2) continue;
+      // (the samples lie a metre apart: the last bit of the way, up to the door or the quay that it leads to, belongs to the bridge as well; without it one dropped off its end)
+      const end = road.points.at(-1), tail = s1 >= last ? Math.hypot(end[0] - samples[last][0], end[1] - samples[last][1]) : 0; if (tail > 0.15) { const q = samples[last]; pts.push([end[0], end[1], q[2], q[3], q[4] + tail]); }
       // Each end matches the ground height there exactly (it joins the road with no step). Only where a road ends in the water is it kept above the water
       const waterAt = p => { const wl = sample(sheet, p[0], p[1]); return wet.at(p[0], p[1]) && !Number.isNaN(wl) ? wl : NaN; };
       // An end that lands on another bridge (a footbridge leaving a road bridge sideways) joins that bridge's deck, not the river bed below it
@@ -454,7 +457,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
         for (let i = 1; i < q.length; i++) { const [ax, az, ay] = q[i - 1], [bx, bz, by] = q[i], dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz, t = l2 ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - az) * dz) / l2)) : 0, d = Math.hypot(p[0] - ax - t * dx, p[1] - az - t * dz); if (d < best) { best = d; y = ay + (by - ay) * t; } }
         return y; };
       const endY = p => { const up = onBridge(p); if (!Number.isNaN(up)) return up; const wl = waterAt(p), h = heightAt(p[0], p[1]); return Number.isNaN(wl) ? h : Math.max(h, wl + 0.5); };
-      const a = pts[0], b = pts.at(-1), ya = endY(a), yb = endY(b), span = s1 - s0;
+      const a = pts[0], b = pts.at(-1), ya = endY(a), yb = endY(b), span = pts.at(-1)[4] - s0;
       // Leave clearance between the water and the underside. If there is not enough, lift the whole bridge into a gentle arch (short bridges are not bowed too much)
       const bow = t => Math.pow(Math.sin(Math.PI * t), 0.7);
       let arch = Math.min(0.7, span * 0.012);
@@ -565,7 +568,9 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
   };
   // The pavement of a bridge lies a kerb above its roadway (on the ground the two are flush, so where the bridge ends on the ground the pavement comes down to it)
   const onDeck = [0, 0], deckKerb = (b, k) => (k === 0 && !b.join?.[0] || k === b.points.length - 1 && !b.join?.[1] ? 0.045 : 0.14);
-  const kerbUnder = id => { const b = decks[id - 1], walk = b.road == null ? 0 : scene.roads[b.road].sidewalk || 0; if (!walk || onDeck[0] < b.width / 2 - walk) return 0; const k = Math.floor(onDeck[1]), t = onDeck[1] - k; return t ? deckKerb(b, k) * (1 - t) + deckKerb(b, k + 1) * t : deckKerb(b, k); };
+  // On the steps of a bridge one stands on the treads, half a step above the line that the deck is laid along
+  const onStairs = (b, at) => { const from = b.steep ??= stepsFrom(b); if (from === Infinity) return false; const k = Math.min(b.points.length - 2, Math.floor(at)), p = b.points[k], q = b.points[k + 1]; return Math.abs(q[2] - p[2]) > from * Math.hypot(q[0] - p[0], q[1] - p[1]); };
+  const kerbUnder = id => { const b = decks[id - 1], walk = b.road == null ? 0 : scene.roads[b.road].sidewalk || 0; if (!walk) return onStairs(b, onDeck[1]) ? 0.07 : 0; if (onDeck[0] < b.width / 2 - walk) return 0; const k = Math.floor(onDeck[1]), t = onDeck[1] - k; return t ? deckKerb(b, k) * (1 - t) + deckKerb(b, k + 1) * t : deckKerb(b, k); };
   // Height underfoot. On a bridge (or entering at the same height) it is the deck; passing underneath it is the ground.
   // The deck height that can be stood on in that cell (NaN if none). Not when passing underneath (far below the deck).
   const CLIMB = 0.6;                                                    // no one steps up higher than this at once

@@ -22,6 +22,7 @@ import { shoreCut } from './quays.js';
 import { lifeTime } from './life.js';
 import { dressWater } from './style/water.js';
 import { lotRnd, mixHex, lotBlobs, urbanField } from './lot.js';
+import { treads, stepsFrom } from './stair-treads.js';
 import { groundPattern, toTexture, waterTexture, rippleNormal } from './textures.js';
 import { findJunctions } from './junctions.js';
 import { landField, LAND_COLOUR, LAND_HEAD, LAND_NORMAL, LAND_ROUGH } from './style/land.js';
@@ -1150,10 +1151,9 @@ export function* buildBridges(scene, preset, surface) {
           if (big && k % 3 === 0) { fine.prism('c|#6f7477', x + px * (lip - side * 0.06), y - thick - 0.3, y + lipLow, z + pz * (lip - side * 0.06), 0.04, 6); } }
       }
       batch.quad('girder', P(ax, az, ay, -w - 0.12, -thick), P(bx, bz, by, -w - 0.12, -thick), P(bx, bz, by, w + 0.12, -thick), P(ax, az, ay, w + 0.12, -thick));
-      // a steep stretch of a deck is a flight of steps: treads on the slope, with a dark nosing line on each
-      if (bridge.deck && Math.abs(by - ay) / len > 0.15) for (let d = 0.16; d < len; d += 0.32) { const t = d / len, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = ay + (by - ay) * t + Math.abs(by - ay) / len * 0.16;
-        batch.box('slab', x, y + top - 0.07, z, dx, dz, 0.16, 0.085, w - 0.1); fine.box('c|#55524c', x - dx * Math.sign(by - ay) * 0.15, y + top + 0.016, z - dz * Math.sign(by - ay) * 0.15, dx, dz, 0.02, 0.004, w - 0.12); }
     }
+    for (const t of treads(real, stepsFrom(bridge))) { const h = t.riser / 2 + 0.02; if (bridge.deck && roofOver(t.x, t.z, t.y) > 0.5) continue;
+      batch.box('slab', t.x, t.y + top + 0.015 - h, t.z, t.dx, t.dz, t.half, h, w - 0.1); if (t.nose) fine.box('c|#55524c', t.x + t.dx * t.nose * (t.half - 0.02), t.y + top + 0.016, t.z + t.dz * t.nose * (t.half - 0.02), t.dx, t.dz, 0.02, 0.004, w - 0.12); }
     if (bridge.deck) {                                                   // a deck stands on slim columns, set where they do not land on a track, a carriageway or a building
       for (let i = 2; i < real.length - 1; i += 4) { let k = i, okAt = -1; for (const o of [0, 1, -1]) { const q = real[i + o]; if (!q) continue; const v = surface.classAt(q[0], q[1]); if (v !== 9 && v !== 30 && v !== 20 && !(v >= 14 && v <= 17) && !surface.railAt?.(q[0], q[1]) && !deckOthers(bridge).some(d => d.points.some((e, m) => m && (() => { const c = d.points[m - 1], ux = e[0] - c[0], uz = e[1] - c[1], l2 = ux * ux + uz * uz, t = l2 ? Math.max(0, Math.min(1, ((q[0] - c[0]) * ux + (q[1] - c[1]) * uz) / l2)) : 0; return Math.hypot(q[0] - c[0] - t * ux, q[1] - c[1] - t * uz) < d.width / 2 + 0.5 && c[2] + (e[2] - c[2]) * t < q[2] - 0.5; })()))) { okAt = i + o; break; } }   /* nor through a lower piece of deck that passes beneath */
         if (okAt < 0) continue; k = okAt; const [x, z, y] = real[k], g = surface.heightAt(x, z); if (y - g < 2.2) continue; const a = real[k - 1], b = real[Math.min(real.length - 1, k + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;

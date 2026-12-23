@@ -7,6 +7,7 @@ import { footing } from '../src/footing.js';
 import { beyondField } from '../src/beyond.js';
 import { shoreCut } from '../src/quays.js';
 import { buildRoadGraph } from '../src/road-graph.js';
+import { treads, stepsFrom } from '../src/stair-treads.js';
 
 const preset = JSON.parse(readFileSync(new URL('../presets/japan-city.json', import.meta.url), 'utf8'));
 const road = (points, cls, more = {}) => ({ points, class: cls, subclass: '', brunnel: '', layer: 0, oneway: 0, service: '', surface: '', ...more });
@@ -59,4 +60,10 @@ for (const terrain of [null, land(() => 5)]) { // one road over another: clear o
   for (let x = Math.ceil(b.points[0][0]); x <= b.points.at(-1)[0]; x++) for (let z = -b.width / 2; z <= b.width / 2; z += 0.5) { const id = surface.deck.at(x, z); if (!id) continue; const over = surface.heightAt(x, z) - surface.deckHeight(id, x, z); assert.ok(over < 0.05, `earth above the deck at ${x},${z}: ${over.toFixed(2)}`); if (over > -1.3) cut++; }
   assert.ok(cut > 40, 'the hill comes up to the deck'); for (const [x, z, y] of [b.points[0], b.points.at(-1)]) assert.ok(Math.abs(surface.heightAt(x, z) - y) < 0.1, 'the bank meets the end of the deck');
 }
-console.log('Heights: flyover, ways up, four levels, steps, hill under a bridge, hillside, footing, shore and beyond passed');
+{ // the steps of a bridge: all of one flight alike, 12 to 16 cm high, none on the level part, none for wheels
+  const arch = [[0, 0, 1], [2, 0, 1.6], [4, 0, 2.2], [5, 2, 2.62], [9, 2, 2.62], [12, 2, 1.9], [15, 2, 1.0]], list = treads(arch, stepsFrom({ kind: 'steps' }));
+  assert.ok(list.every(t => t.riser >= 0.12 && t.riser <= 0.16), 'height of a step'); assert.equal(list.filter(t => t.nose).length, Math.round(1.62 / 0.14) + Math.round(1.62 / 0.14)); assert.ok(list.every(t => t.x < 5 || t.x > 9), 'the middle is level');
+  const tops = list.filter(t => t.x < 5 && t.nose).map(t => t.y); tops.forEach((y, k) => assert.ok(Math.abs(y - 1 - (k + 1) * list[0].riser) < 1e-6)); assert.ok(Math.abs(tops.at(-1) - 2.62) < 1e-6, 'the last step is level with the top');
+  assert.equal(stepsFrom({ kind: 'street' }), Infinity); assert.equal(treads([[0, 0, 1], [20, 0, 2]], stepsFrom({ kind: 'footpath' })).length, 0, 'a ramp stays a ramp');
+}
+console.log('Heights: flyover, ways up, four levels, steps, hill under a bridge, treads, hillside, footing, shore and beyond passed');
