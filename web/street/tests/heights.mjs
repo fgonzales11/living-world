@@ -66,4 +66,16 @@ for (const terrain of [null, land(() => 5)]) { // one road over another: clear o
   const tops = list.filter(t => t.x < 5 && t.nose).map(t => t.y); tops.forEach((y, k) => assert.ok(Math.abs(y - 1 - (k + 1) * list[0].riser) < 1e-6)); assert.ok(Math.abs(tops.at(-1) - 2.62) < 1e-6, 'the last step is level with the top');
   assert.equal(stepsFrom({ kind: 'street' }), Infinity); assert.equal(treads([[0, 0, 1], [20, 0, 2]], stepsFrom({ kind: 'footpath' })).length, 0, 'a ramp stays a ramp');
 }
-console.log('Heights: flyover, ways up, four levels, steps, hill under a bridge, treads, hillside, footing, shore and beyond passed');
+{ // the Caspian: a sea whose whole shore lies 28 m below the others is level with that shore, not with the ocean; behind a dyke the sea stays the sea
+  const square = z0 => [[[-150, z0], [150, z0], [150, 150], [-150, 150], [-150, z0]]], sea = { rings: square(0), class: 'ocean', brunnel: '' };
+  for (const [low, bed] of [[-28, -28], [-12, -12], [-28, -40]]) { const g = land((x, z) => (z > 0 ? 0 : -z / 50)); g.minElevation = low; g.water = g.heights.map(() => bed - low);
+    const { surface } = town({ terrain: g, water: [sea], roads: [road([[0, -140], [0, -5]], 'secondary')] }), level = surface.waterAt(0, 60);
+    assert.ok(level > -2.6 && level < 0.3, `an inland sea at the foot of its town: ${level.toFixed(2)}`); assert.ok(surface.heightAt(60, -8) < 1.6 && surface.heightAt(60, -60) < 1.8, 'no bank in front of the town'); }
+  { const g = land((x, z) => (z > 0 || z < -30 ? 0 : 6)); g.minElevation = -4; g.water = g.heights.map(() => -8); const { surface } = town({ terrain: g, water: [sea] }), level = surface.waterAt(0, 60); assert.ok(level > 2.9 && level < 4, `the sea before a dyke: ${level.toFixed(2)}`); }
+}
+{ // a line jetty with its path on it, whatever the length of the path: level to its end, on the pier itself and not on a bridge down to the water
+  for (let k = 0; k < 24; k++) { const L = 18 + k * 2.13, a = 0.1 * (k % 5), ux = Math.sin(a), uz = Math.cos(a), P = [[0, -20], [ux * L, uz * L]], q = [[-uz * 1.2, ux * 1.2], [ux * L - uz * 1.2, uz * L + ux * 1.2], [ux * L + uz * 1.2, uz * L - ux * 1.2], [uz * 1.2, -ux * 1.2]];
+    const { surface } = town({ terrain: land((x, z) => (z > 0 ? 0 : 2.6)), water: [{ rings: [[[-150, 0], [150, 0], [150, 150], [-150, 150], [-150, 0]]], class: 'lake', brunnel: '' }], areas: [{ rings: [[...q, q[0]]], class: 'pier', subclass: 'pier', layer: 'transportation' }], roads: [road([[0, -20], [0, 0], P[1]], 'path')] });
+    const hs = []; let y = null; for (let d = 4; d < L - 0.6; d++) hs.push(y = surface.groundAt(ux * d, uz * d, y)); assert.ok(Math.max(...hs) - Math.min(...hs) < 0.3, `jetty of ${L.toFixed(1)} m: ${hs.map(v => v.toFixed(1))}`); assert.equal(surface.bridges.length, 0); }
+}
+console.log('Heights: flyover, ways up, four levels, steps, hill under a bridge, treads, inland sea, jetties, hillside, footing, shore and beyond passed');
