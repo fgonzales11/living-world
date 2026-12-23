@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { oneway, pieces, spanOf } from '../web/src/street/raw.ts';
 import { regionOf } from '../web/src/street/region.ts';
-import { easeOff, fits, nextTown, readStart, runway, seasonAt, SIDE_LITE, stickAt, streetWeather } from '../web/src/street/walk.ts';
+import { easeOff, fits, incidentIn, nextTown, readStart, runway, seasonAt, SIDE_LITE, stickAt, streetWeather, WIND } from '../web/src/street/walk.ts';
 import { dress, hand, setDress, trades, words } from '../web/street/src/dress.js';
 // @ts-expect-error plain JavaScript
 import { halve, large } from '../web/street/src/style/slim.js';
@@ -9,9 +9,30 @@ import { halve, large } from '../web/street/src/style/slim.js';
 type Pt = [number, number];
 
 describe('the address of a street', () => {
-  it('reads where, when and how large', () => expect(readStart('?at=48.857,2.359&name=Paris&size=430&hour=18.6&weather=rain&season=autumn')).toEqual({ at: { lat: 48.857, lon: 2.359 }, name: 'Paris', size: 450, hour: 18.5, weather: 'rain', season: 'autumn', matrix: false }));
+  it('reads where, when and how large', () => expect(readStart('?at=48.857,2.359&name=Paris&size=430&hour=18.6&weather=rain&season=autumn')).toEqual({ at: { lat: 48.857, lon: 2.359 }, name: 'Paris', size: 450, hour: 18.5, weather: 'rain', season: 'autumn', matrix: false, wind: null, incident: null }));
   it('asks for a place when there is none, or none on earth', () => { for (const q of ['', '?at=', '?at=paris', '?at=95,10', '?at=10']) expect(readStart(q).at).toBeNull(); });
   it('ignores what it does not know', () => expect(readStart('?at=0,0&weather=frogs&season=x&hour=noon')).toMatchObject({ at: { lat: 0, lon: 0 }, hour: null, weather: null, season: null }));
+});
+
+describe('a windy day and a line brought down', () => {
+  it('reads how hard it blows', () => {
+    expect(readStart('?at=1,2').wind).toBeNull(); expect(readStart('?at=1,2&wind=gale').wind).toBe(WIND.gale); expect(readStart('?at=1,2&wind=1.5').wind).toBe(1.5);
+    expect(readStart('?at=1,2&wind=99').wind).toBe(4); expect(readStart('?at=1,2&wind=storm').wind).toBeNull(); expect(readStart('?at=1,2&wind=gale&basemap=matrix').wind).toBeNull();
+  });
+  it('reads a downed line, which comes with a wind', () => {
+    const s = readStart('?at=38.5788,-122.5797&incident=downed-line&line=38.5788,-122.5800;38.5788,-122.5790');
+    expect(s.incident).toEqual({ kind: 'downed-line', at: { lat: 38.5788, lon: -122.5797 }, line: [{ lat: 38.5788, lon: -122.58 }, { lat: 38.5788, lon: -122.579 }] }); expect(s.wind).toBe(WIND.windy);
+    expect(readStart('?at=38.5788,-122.5797&incident=downed-line&wind=gale').wind).toBe(WIND.gale); expect(readStart('?at=38.5788,-122.5797&incident=downed-line').incident!.line).toBeNull();
+    expect(readStart('?at=38.5788,-122.5797&incident=downed-line&line=x;y').incident!.line).toBeNull();
+    for (const q of ['?incident=downed-line', '?at=1,2&incident=flood', '?at=1,2&incident=downed-line&basemap=matrix']) expect(readStart(q).incident).toBeNull();
+  });
+  it('puts it in the metres of the square it lies in, and in no other', () => {
+    const inc = readStart('?at=38.5788,-122.5797&incident=downed-line&line=38.5788,-122.5800;38.5788,-122.5790').incident;
+    expect(incidentIn(inc, 38.5788, -122.5797, 300)).toEqual({ kind: 'downed-line', at: [0, 0], along: [1, 0] });                       // the line runs east
+    const moved = incidentIn(inc, 38.5797, -122.5797, 300)!; expect(moved.at[0]).toBeCloseTo(0, 1); expect(moved.at[1]).toBeGreaterThan(95); expect(moved.at[1]).toBeLessThan(105);   // a square 100 m to the north: it lies to the south
+    expect(incidentIn(inc, 38.5838, -122.5797, 300)).toBeNull(); expect(incidentIn(null, 38.5788, -122.5797, 300)).toBeNull();
+    expect(incidentIn({ ...inc!, line: null }, 38.5788, -122.5797, 300)!.along).toBeNull();
+  });
 });
 
 describe('a phone or a tablet', () => {

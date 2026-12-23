@@ -7,6 +7,10 @@ import { shade } from './textures.js';
 import { lotWeedField, urbanField } from './lot.js';
 
 export const lifeTime = { value: 0 };
+// How hard it blows, as a multiple of the usual breeze (conditions.wind; 1 unless the look says otherwise). Trees, grass and whatever is carried
+// on the air read it, and all are blown the same way: towards WIND_DIR (x east, z south).
+export const wind = { value: 1 };
+export const WIND_DIR = [0.86, 0.51];
 const h01 = (a, b) => hash2(a, b) / 4294967296;
 
 // Adds wind sway to a material. The higher up, the more it sways. unit: the model's height (1 for a model normalised to 0..1)
@@ -15,8 +19,8 @@ const h01 = (a, b) => hash2(a, b) / 4294967296;
 export const leafMark = { value: 0.2 };
 export function addSway(material, { strength = 0.02, unit = 1, flutter = 0.006 } = {}) {
   material.onBeforeCompile = shader => {
-    shader.uniforms.uLifeTime = lifeTime;
-    shader.vertexShader = 'uniform float uLifeTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    shader.uniforms.uLifeTime = lifeTime; shader.uniforms.uWind = wind;
+    shader.vertexShader = 'uniform float uLifeTime;\nuniform float uWind;\n' + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       {
         #ifdef USE_INSTANCING
           vec3 swayAt = instanceMatrix[3].xyz;
@@ -26,14 +30,16 @@ export function addSway(material, { strength = 0.02, unit = 1, flutter = 0.006 }
         float swayPhase = swayAt.x * 0.31 + swayAt.z * 0.27;
         float swayUp = max(transformed.y / ${unit.toFixed(3)} - 0.22, 0.0);
         float gust = 0.55 + 0.45 * sin(uLifeTime * 0.55 - swayAt.x * 0.045 - swayAt.z * 0.03) + 0.35 * max(0.0, sin(uLifeTime * 0.21 - swayAt.x * 0.012));   // waves of wind crossing the town
-        transformed.x += (sin(uLifeTime * 1.25 + swayPhase) + 0.4 * sin(uLifeTime * 2.7 + swayPhase * 1.7)) * swayUp * gust * ${strength.toFixed(4)};
-        transformed.z += (cos(uLifeTime * 1.05 + swayPhase * 1.3)) * swayUp * gust * ${(strength * 0.7).toFixed(4)};
-        transformed.xz += vec2(sin(uLifeTime * 5.1 + position.y * 23.0 + position.x * 17.0 + swayPhase), cos(uLifeTime * 4.3 + position.z * 19.0 + swayPhase)) * swayUp * ${flutter.toFixed(4)};
+        transformed.x += (sin(uLifeTime * 1.25 + swayPhase) + 0.4 * sin(uLifeTime * 2.7 + swayPhase * 1.7)) * swayUp * gust * uWind * ${strength.toFixed(4)};
+        transformed.z += (cos(uLifeTime * 1.05 + swayPhase * 1.3)) * swayUp * gust * uWind * ${(strength * 0.7).toFixed(4)};
+        // in a strong wind the crown also leans away from it and stays there, the gusts working on top of the lean
+        transformed.xz += vec2(${WIND_DIR[0].toFixed(2)}, ${WIND_DIR[1].toFixed(2)}) * swayUp * swayUp * max(0.0, uWind - 1.0) * (0.6 + 0.4 * gust) * ${(strength * 1.6).toFixed(4)};
+        transformed.xz += vec2(sin(uLifeTime * 5.1 + position.y * 23.0 + position.x * 17.0 + swayPhase), cos(uLifeTime * 4.3 + position.z * 19.0 + swayPhase)) * swayUp * (0.6 + 0.4 * uWind) * ${flutter.toFixed(4)};
       }`);
     // Foliage and grass are marked (a small fourth colour value), so the anime finish does not ink a line round every overlapping leaf
     shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = uLeafMark;').replace('void main', 'uniform float uLeafMark;\nvoid main'); shader.uniforms.uLeafMark = leafMark;
   };
-  material.customProgramCacheKey = () => `sway2|${strength}|${unit}|${flutter}`;
+  material.customProgramCacheKey = () => `sway3|${strength}|${unit}|${flutter}`;
   return material;
 }
 
@@ -181,10 +187,14 @@ export function buildBirds(size, { count = 16 } = {}) {
 export function buildAir(preset,trees=[]) {
   const c = preset.conditions || {}, night = Boolean(preset.mood.night);
   if (preset.mood.precipitation) return null;
-  const kind = night ? (c.season === 'summer' || c.season === 'spring' ? 'firefly' : null) : c.season === 'spring' ? 'petal' : c.season === 'autumn' ? 'leaf' : c.season === 'summer' ? 'seed' : null;
+  // a strong wind tears leaves off whatever the season, while there are leaves, and nothing else is seen in the air for them
+  const blow = c.wind ?? 1, torn = blow >= 2 && c.season !== 'winter';
+  const kind = torn ? 'leaf' : night ? (c.season === 'summer' || c.season === 'spring' ? 'firefly' : null) : c.season === 'spring' ? 'petal' : c.season === 'autumn' ? 'leaf' : c.season === 'summer' ? 'seed' : null;
   if (!kind) return null;
   const spec = { petal: { count: 420, colors: ['#ffd9e6', '#ffc2d6', '#fff0f5'], size: 0.16, fall: 0.55, wind: 1.5 }, leaf: { count: 320, colors: ['#e0a03a', '#c9562a', '#e8c532', '#b5532f'], size: 0.2, fall: 0.8, wind: 1.9 },
     seed: { count: 160, colors: ['#ffffff', '#f4f6e8'], size: 0.09, fall: 0.08, wind: 0.9 }, firefly: { count: 150, colors: ['#d8ff7a', '#f2ff9a'], size: 0.2, fall: 0, wind: 0.15 } }[kind];
+  if (torn) { spec.count = Math.round(spec.count * 1.5); if (c.season !== 'autumn') spec.colors = ['#5d8a3e', '#7a9a48', '#8a8f4a', '#4f7a37']; }
+  if (kind !== 'firefly') spec.wind *= Math.max(0.5, blow * (torn ? 1.6 : 1));
   const box = kind === 'firefly' ? [46, 5, 46] : [60, 22, 60], count = spec.count;
   const base = new Float32Array(count * 3), phase = new Float32Array(count), positions = new Float32Array(count * 3), colors = new Float32Array(count * 3), tone = new THREE.Color();
   for (let i = 0; i < count; i++) { base[i * 3] = Math.random() * box[0]; base[i * 3 + 1] = Math.random() * box[1]; base[i * 3 + 2] = Math.random() * box[2]; phase[i] = Math.random() * 6.283; tone.set(spec.colors[i % spec.colors.length]); colors.set([tone.r, tone.g, tone.b], i * 3); }
@@ -202,7 +212,7 @@ export function buildAir(preset,trees=[]) {
   const bin=(x,z)=>Math.floor(x/8)*65536+Math.floor(z/8);
   if(litter)for(const tree of trees){
     if(kind==='petal'?tree.kind!=='sakura':!['broadleaf','sakura','ginkgo','maple','willow'].includes(tree.kind))continue;
-    for(let i=-1;i<=3;i++)for(let j=-1;j<=2;j++){
+    for(let i=-1;i<=3+(torn?4:0);i++)for(let j=-1;j<=2+(torn?2:0);j++){                // (a strong wind carries them further from the tree)
       const b=bin(tree.x+8*i,tree.z+8*j);
       sources.set(b,Math.max(sources.get(b)??-Infinity,tree.y+tree.height+1.2));
     }

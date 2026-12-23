@@ -20,7 +20,8 @@ import { surfaceSteps, C } from './surface.js';
 import { groundPainter, groundSteps, buildWater, buildBridges, buildKerbs, buildDeckGuards } from './ground.js';
 import { buildRails } from './rails.js';
 import { buildHung } from './hung-bridges.js';
-import { backdropTexture, setWindowLights } from './textures.js';
+import { buildIncident, layIncident } from './incident.js';
+import { backdropTexture } from './textures.js';
 import { claimBridges } from './landmarks.js';
 import { beyondField } from './beyond.js';
 import { cutBeyond } from './style/water.js';
@@ -37,7 +38,7 @@ import { SUN_BIAS, FINE } from './style/shadow-plane.js';
 import { drift } from './style/over-time.js';
 import { greenBeyond } from './style/foliage.js';
 import { grassSteps, matchBeyond } from './style/grass.js';
-import { lifeTime, buildNearGrass, buildBirds, buildAir, buildMist, buildRainbow, buildSkyShow } from './life.js';
+import { lifeTime, wind, buildNearGrass, buildBirds, buildAir, buildMist, buildRainbow, buildSkyShow } from './life.js';
 
 /** Builds the town. (townSteps is the same work, stopping often: see steps.js.) */
 export const buildWorld = (...town) => finish(townSteps(...town));
@@ -62,6 +63,7 @@ export function* townSteps(scene, preset, options = {}) {
   claimBridges(scene, surface);                                          // bridges that a landmark builds itself
   const bridges = yield* buildBridges(scene, preset, surface); yield 'bridges';
   const hung = yield* buildHung(scene, surface);
+  { const lay = layIncident(scene, surface); if (lay) (scene.quiet ||= []).push({ x: lay.at[0], z: lay.at[1], r: 75 }); }   // the street's own poles and wires give way to the line of an incident
   const buildings = yield* buildingSteps(scene, preset, surface, info); yield 'buildings';
   if(preset.architecturalDetail && surface.transit?.bays.length>=3)surface.stationSquare=stationSquare(scene,surface);
   const ground=yield* groundSteps(scene,preset,surface,options,paint); yield 'ground';
@@ -77,7 +79,7 @@ export function* townSteps(scene, preset, options = {}) {
   yield 'kerbs';
   // sky and light (not part of the GLB export)
   let walkSurface=null,paintEdge=null;
-  const mood = preset.mood, environment = new THREE.Group();
+  const mood = preset.mood, environment = new THREE.Group(), blow = preset.conditions?.wind ?? 1;
   environment.name = 'Environment';
   const sky = new THREE.Mesh(new THREE.SphereGeometry(scene.size * 4, 32, 16), new THREE.MeshBasicMaterial({ map: skyTexture(mood.skyTop, mood.skyHorizon, mood.clouds, { cloudColor: mood.cloudColor, stars: mood.night && !mood.precipitation }), side: THREE.BackSide, fog: false, depthWrite: false }));
   sky.name = 'Sky';
@@ -353,6 +355,8 @@ export function* townSteps(scene, preset, options = {}) {
   if (skyShow) environment.add(skyShow);
   const precipitation = buildPrecipitation(mood.precipitation);
   if (precipitation) environment.add(precipitation);
+  const incident = buildIncident(scene, preset, surface);
+  if (incident) environment.add(incident);
 
   yield 'life';
   const flow = water?.userData.flow;
@@ -364,7 +368,7 @@ export function* townSteps(scene, preset, options = {}) {
     if(panes)panes.uSurveyWeight.value=access?.enabled&&detailReach>=1 ? access.strength.value*(dusk?.35:1) : 0;
     paintEdge?.(focus);
     cull(eye || focus); trees.userData.lod?.update(eye || focus); if (eye || focus) lotEdges.userData.leaves?.(eye || focus);
-    lifeTime.value += dt;
+    wind.value = blow; lifeTime.value += dt * (1 + 0.3 * (blow - 1));   // in a wind everything that sways sways faster too
     railway.userData.update?.(dt);
     props.userData.update?.(dt);                                               // traffic signals
     // The original high-resolution textures stop at the square. Keep them
@@ -377,6 +381,7 @@ export function* townSteps(scene, preset, options = {}) {
     if (backdrop && !backdropOn) backdrop.visible = false;
     else if (backdrop && eye) { const up = eye.y - surface.heightAt(eye.x, eye.z), k = 1 - Math.min(1, Math.max(0, (up - 22) / 70)); backdrop.material.opacity = k * k * (3 - 2 * k); backdrop.visible = k > 0.01; }
     precipitation?.userData.update(dt, eye || focus || sky.position);
+    incident?.userData.update(dt, eye || focus);
     nearLife?.userData.update(ground.land ? eye || focus : focus); birds?.userData.update(focus); air?.userData.update(dt, eye || focus || sky.position, surface); mist?.userData.update(dt); rainbow?.userData.update(eye || focus || sky.position); skyShow?.userData.update(eye || focus || sky.position);
     if (flow) { const ripple = water.userData.ripple; ripple.offset.x -= dt * 0.021; ripple.offset.y += dt * 0.047; water.userData.update?.(dt); }   // the water pattern is carried along the flow (ground.js); only the ripples move separately
     if (focus) {
@@ -478,7 +483,7 @@ export function* townSteps(scene, preset, options = {}) {
   if(preset.architecturalDetail)groundContact(ground);
   yield 'contact';
   const visibility=preset.architecturalDetail?yield* wallSteps(city,THREE):null;
-  return { foliage: trees.userData.lod, roadGraph: graphNow, walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setQuality, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, fogDensity: mood.fogDensity, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
+  return { incident: incident?.userData.lay || null, foliage: trees.userData.lod, roadGraph: graphNow, walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setQuality, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, fogDensity: mood.fogDensity, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
 }
 
 /** Frees what a town holds on the graphics card. after: the town that has taken its place, if it was built before this one went; what the two share is left alone. */

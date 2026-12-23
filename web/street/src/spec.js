@@ -466,6 +466,7 @@ export function* sceneSteps(raw, preset, options={}) {
     ...(raw.around?{around:raw.around}:{}),
     ...(raw.far?{far:raw.far}:{}),
     ...(raw.hung?{hung:raw.hung}:{}),
+    ...(raw.incident?{incident:raw.incident}:{}),                              // something that has happened here, to be looked at (incident.js)
     terrain: raw.terrain || null,
     ...(raw.outside ? { outside: raw.outside } : {}),
     horizon: raw.horizon?.tan?.length ? raw.horizon : null,

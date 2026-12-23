@@ -953,8 +953,12 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   function goTo(x, z, up = null) { if (!world || !Number.isFinite(x) || !Number.isFinite(z)) return false; const half = world.scene.size / 2 - 1; x = Math.max(-half, Math.min(half, x)); z = Math.max(-half, Math.min(half, z));
     let at = [x, z]; if (!surface().canWalk(x, z, surface().groundAt(x, z, up), policy)) { const out = surface().nearestFree(x, z, policy); if (out) at = out; }
     player.position.set(at[0], surface().groundAt(at[0], at[1], up), at[1]); velocity = 0; grounded = true; setCamera('follow'); return true; }
-  // face(dx, dz): turn the character to look that way (dx to the east, dz to the south). The camera is left where it is.
-  function face(dx, dz) { if (!Number.isFinite(dx) || !Number.isFinite(dz) || !(dx || dz)) return false; heading = Math.atan2(dx, dz); player.rotation.y = heading;
+  // face(dx, dz): turn the character to look that way (dx to the east, dz to the south). The camera is left where it is, unless view is set: then it
+  // is brought round behind the character, as far back as it was and no further than there is room, so that one sees what the character is turned to.
+  function face(dx, dz, view = false) { if (!Number.isFinite(dx) || !Number.isFinite(dz) || !(dx || dz)) return false; heading = Math.atan2(dx, dz); player.rotation.y = heading;
+    if (view && following && world) { const sin = Math.sin(heading), cos = Math.cos(heading), was = Math.hypot(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
+      const back = Math.min(Math.max(was, 2.5), Math.max(2.5, clearRun(player.position.x, player.position.z, -sin, -cos, 14) - 0.6));
+      camera.position.set(controls.target.x - sin * back, controls.target.y + 1.2 + back * 0.22, controls.target.z - cos * back); wantDistance = camera.position.distanceTo(controls.target); lastDistance = -1; controls.update(); }
     rig.reset({ x: player.position.x, y: player.position.y, z: player.position.z, heading }); return true; }
   const api = { renderer, camera, controls, pipeline, player, canvas, setWorld, goTo, face, background, ready, set hurry(on) { hurry = on; },
     /** The way one is going, as [x, z] in metres a second. */
