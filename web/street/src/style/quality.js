@@ -4,16 +4,17 @@ export const LEVELS = ['low', 'medium', 'high', 'ultra'];
 /**
  * pixels: most screen pixels drawn per CSS pixel; shadow: side of the sun's shadow map; msaa: samples; edges: what is still stepped is evened out in the finished picture (edges.js); detail: reach of small details (1 = as designed);
  * trees: metres to which trees and shrubs are drawn in some form; leaves: metres to which they are drawn leaf by leaf; grass: metres of standing grass;
- * near: metres within which people, animals and vehicles have their finest shape; people, cars, animals: most of each about at once; mirror: reflections drawn as a second picture.
+ * near: metres within which people, animals and vehicles have their finest shape; people, cars, animals: most of each about at once; mirror: reflections drawn as a second picture;
+ * water: how much of the water is drawn (style/water.js): 0 a flat sheet with ripples, 1 swell and shore foam, 2 finer waves, breaking crests and rain rings, 3 light on the bed in the shallows.
  */
 export const QUALITY = {
-  ultra: { pixels: 2, shadow: 4096, msaa: 4, edges: true, detail: 1.5, trees: 1500, leaves: 160, grass: 60, near: 45, people: 24, cars: 14, animals: 12, mirror: true },
-  high: { pixels: 1.5, shadow: 4096, msaa: 4, edges: true, detail: 1, trees: 900, leaves: 90, grass: 35, near: 28, people: 16, cars: 10, animals: 8, mirror: true },
-  medium: { pixels: 1.25, shadow: 3072, msaa: 2, edges: true, detail: 0.8, trees: 600, leaves: 50, grass: 20, near: 16, people: 10, cars: 7, animals: 4, mirror: true },
-  low: { pixels: 1, shadow: 2048, msaa: 0, edges: false, detail: 0.6, trees: 350, leaves: 25, grass: 8, near: 8, people: 6, cars: 5, animals: 2, mirror: false },
+  ultra: { pixels: 2, shadow: 4096, msaa: 4, edges: true, detail: 1.5, trees: 1500, leaves: 160, grass: 60, near: 45, people: 24, cars: 14, animals: 12, mirror: true, water: 3 },
+  high: { pixels: 1.5, shadow: 4096, msaa: 4, edges: true, detail: 1, trees: 900, leaves: 90, grass: 35, near: 28, people: 16, cars: 10, animals: 8, mirror: true, water: 2 },
+  medium: { pixels: 1.25, shadow: 3072, msaa: 2, edges: true, detail: 0.8, trees: 600, leaves: 50, grass: 20, near: 16, people: 10, cars: 7, animals: 4, mirror: true, water: 1 },
+  low: { pixels: 1, shadow: 2048, msaa: 0, edges: false, detail: 0.6, trees: 350, leaves: 25, grass: 8, near: 8, people: 6, cars: 5, animals: 2, mirror: false, water: 0 },
 };
 /** On a phone or a tablet, which closes a page that holds too much, no level goes beyond these. */
-const LITE = { shadow: 1536, msaa: 2, edges: false, trees: 350, leaves: 30, grass: 10, near: 10, people: 4, cars: 3, animals: 1 };
+const LITE = { shadow: 1536, msaa: 2, edges: false, trees: 350, leaves: 30, grass: 10, near: 10, people: 4, cars: 3, animals: 1, water: 1 };
 /** What is in use now. `vegetation`: metres chosen by the person for trees and plants, or null for the level's own. */
 export const quality = { level: 'ultra', lite: false, vegetation: null, ...QUALITY.ultra };
 export function setLevel(level, { lite = quality.lite } = {}) {

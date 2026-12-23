@@ -446,7 +446,7 @@ export function* disposeSteps(world, after = null) {
   // Reflection targets, in contrast, belong to the player and are reused.
   world.sun?.shadow?.dispose();
   for (const level of world.ground?.userData.levels ?? []) level.texture.dispose();
-  world.water?.userData.reflection?.uWetMask.value.dispose();
+  world.water?.userData.reflection?.uWetMask.value.dispose(); world.water?.userData.reflection?.uShore?.value.dispose();
   world.skyAccess?.map.dispose();
   world.skyAccess?.survey.dispose();
   world.lightField?.dispose();
