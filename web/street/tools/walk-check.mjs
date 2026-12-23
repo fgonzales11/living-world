@@ -1,5 +1,5 @@
 // Walks in a straight line through several squares of the built street page and fails when walking on would stop the picture or fill the memory:
-//   npm run live:build && node web/street/tools/walk-check.mjs dist-live "at=37.8080,-122.4100&name=SF&size=250" [squares=3] [heading=2.42] [--draw] [--step=15] [--grow=25] [--speed=10] [--quality=ultra] [--profile=out.cpuprofile] [--slow=120]
+//   npm run live:build && node web/street/tools/walk-check.mjs dist-live "at=37.8080,-122.4100&name=SF&size=250" [squares=3] [heading=2.42] [--draw] [--gpu] [--alloc] [--step=15] [--grow=25] [--speed=10] [--quality=ultra] [--profile=out.cpuprofile] [--slow=120]
 // It says: the longest steps of the background job (play.js, hakoniwaTrace), the frames above --slow ms and what was in them, the programs linked and the
 // largest uploads inside frames, whether each town left behind was collected (WeakRef + gc), and the heap and the graphics memory after each crossing.
 // Without --draw the picture itself is not drawn (no graphics card here: SwiftShader would take seconds a frame); everything else is as in the page.
@@ -13,7 +13,7 @@ const draw = flag('draw', false), maxStep = +flag('step', 15), grow = +flag('gro
 const T = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.glb': 'model/gltf-binary', '.wasm': 'application/wasm' };
 const srv = http.createServer((q, r) => { const p = path.join(dir, decodeURIComponent(q.url.split('?')[0])); if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': T[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(r); }).listen(0);
 await new Promise(r => srv.on('listening', r));
-const b = await chromium.launch({ executablePath: process.env.CHROMIUM || '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--js-flags=--expose-gc', '--enable-precise-memory-info'] });
+const b = await chromium.launch({ executablePath: process.env.CHROMIUM || '/opt/pw-browsers/chromium', args: [...(flag('gpu', false) ? [] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']), '--js-flags=--expose-gc', '--enable-precise-memory-info'], ...(flag('gpu', false) ? { headless: false } : {}) });   // --gpu: the computer's own graphics card, in a window (with --draw)
 const pg = await b.newPage({ viewport: { width: 640, height: 360 } }); pg.on('pageerror', e => console.log('PAGEERR', e.message, e.stack?.slice(0, 500)));
 pg.on('console', m => { if (m.text().startsWith('walk:')) return console.log(m.text()); if (m.type() === 'error' && !/GPU stall|swiftshader/i.test(m.text())) console.log('error', m.text().slice(0, 400)); });
 await pg.addInitScript(() => {
