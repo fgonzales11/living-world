@@ -180,17 +180,28 @@ const TINTS = [[1, 1, 1], [0.68, 0.77, 1], [1, 0.8, 0.66], [0.7, 0.92, 0.75], [0
  * The pavements' edges where someone may stand, from the routes people walk (traffic.js walkRoutes: the road is on the right of each): every few metres one
  * place, by the houses; at a route's end, by the crossing. A place is taken or not, and by whom, by its own coordinates, so a town has the same people each time.
  */
+/** A number 0..1 for a spot and a purpose, the same in every square that shows the spot: counted from the origin all squares share (town.origin, as scatter.js
+ *  does), to the nearest `grain` metres, so that the last digit of a coordinate cannot change who stands there. */
+export function chance(town, x, z, k, grain = 0.5) {
+  const o = town?.origin || [0, 0]; let h = Math.imul(Math.round((x + o[0]) / grain) | 0, 0x9e3779b1) ^ Math.imul(Math.round((z + o[1]) / grain) | 0, 0x85ebca6b) ^ Math.imul(k | 0, 0xc2b2ae35);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h = Math.imul(h ^ (h >>> 12), 0x297a2d39); return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+const LATTICE = 7;
 export function standingPlaces(walks, town) {
-  const out = [], hash = (x, z, k) => frac(Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453);
-  for (const w of walks) { const pts = w.pts; let along = 0, next = 3;
-    for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], b = pts[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 1e-3) continue; const ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len;
-      while (next < along + len) { const t = next - along, cx = a[0] + ux * t, cz = a[1] + uz * t, h = hash(cx, cz, 1), last = w.length - next < 4 && w.next; next += 6 + hash(cx, cz, 2) * 5;
-        if (h > 0.62 && !last) continue; const wide = w.wide || 0, house = 1.4 * wide + 0.55 + hash(cx, cz, 3) * 0.5, kerb = -(0.6 * wide + 0.55);          // (+: away from the road) beyond the band the walkers of traffic.js keep to: 0.6 wide to the road's side of the line, 1.4 wide to the other
-        const side = last && afoot(town, cx + uz * kerb, cz - ux * kerb, 0.4) ? kerb : house, x = cx + uz * side, z = cz - ux * side;                        // (who waits to cross stands at the kerb where the pavement is broad enough, else with the others)
-        if (Math.max(Math.abs(x), Math.abs(z)) > town.half - 4 || !town.walkable(x, z, null)) continue; const along0 = Math.atan2(ux, uz), k = hash(cx, cz, 4);
-        if (last) out.push({ x, z, heading: along0, kind: 'wait', look: hash(cx, cz, 5) });                                                                        // at the corner, looking across
-        else if (k < 0.38) { const dx = ux * 0.42, dz = uz * 0.42; out.push({ x: x - dx, z: z - dz, heading: along0, kind: 'talk', look: hash(cx, cz, 5) }, { x: x + dx, z: z + dz, heading: along0 + Math.PI, kind: 'listen', look: hash(cx, cz, 6) }); }   // two, face to face
-        else out.push({ x, z, heading: along0 + (k < 0.66 ? -Math.PI / 2 : (hash(cx, cz, 7) - 0.5) * 2.4 - Math.PI / 2), kind: k < 0.66 ? 'phone' : k < 0.84 ? 'look' : 'idle', look: hash(cx, cz, 5) }); }   // back to the wall
+  const out = [], [ox, oz] = town.origin || [0, 0], hash = (x, z, k) => chance(town, x, z, k);
+  // someone may stand where a route goes over a line of a lattice that is laid out from the common origin: the same spots in every square, wherever its routes begin
+  const spot = (w, cx, cz, ux, uz, last) => { const h = hash(cx, cz, 1); if (h > 0.45 && !last) return;
+    const wide = w.wide || 0, house = 1.4 * wide + 0.55 + hash(cx, cz, 3) * 0.5, kerb = -(0.6 * wide + 0.55);          // (+: away from the road) beyond the band the walkers of traffic.js keep to: 0.6 wide to the road's side of the line, 1.4 wide to the other
+    const side = last && afoot(town, cx + uz * kerb, cz - ux * kerb, 0.4) ? kerb : house, x = cx + uz * side, z = cz - ux * side;                        // (who waits to cross stands at the kerb where the pavement is broad enough, else with the others)
+    if (Math.max(Math.abs(x), Math.abs(z)) > town.half - 4 || !town.walkable(x, z, null)) return; const along0 = Math.atan2(ux, uz), k = hash(cx, cz, 4);
+    if (last) out.push({ x, z, heading: along0, kind: 'wait', look: hash(cx, cz, 5) });                                                                        // at the corner, looking across
+    else if (k < 0.38) { const dx = ux * 0.42, dz = uz * 0.42; out.push({ x: x - dx, z: z - dz, heading: along0, kind: 'talk', look: hash(cx, cz, 5) }, { x: x + dx, z: z + dz, heading: along0 + Math.PI, kind: 'listen', look: hash(cx, cz, 6) }); }   // two, face to face
+    else out.push({ x, z, heading: along0 + (k < 0.66 ? -Math.PI / 2 : (hash(cx, cz, 7) - 0.5) * 2.4 - Math.PI / 2), kind: k < 0.66 ? 'phone' : k < 0.84 ? 'look' : 'idle', look: hash(cx, cz, 5) }); };   // back to the wall
+  for (const w of walks) { const pts = w.pts; let along = 0;
+    for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], b = pts[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 1e-3) continue; const ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len, at = [];
+      for (const [p, q, o] of [[a[0], b[0], ox], [a[1], b[1], oz]]) { if (Math.abs(q - p) < 1e-6) continue; const lo = Math.min(p, q) + o, hi = Math.max(p, q) + o; for (let n = Math.ceil(lo / LATTICE); n * LATTICE < hi; n++) at.push((n * LATTICE - o - p) / (q - p) * len); }
+      for (const t of at.sort((m, n) => m - n)) if (along + t > 3 && w.length - along - t > 4.5) spot(w, a[0] + ux * t, a[1] + uz * t, ux, uz, false);
+      if (w.next && i + 2 === pts.length && len > 2.5) spot(w, b[0] - ux * 2.5, b[1] - uz * 2.5, ux, uz, hash(b[0], b[1], 8) < 0.4);          // near the corner some wait to cross
       along += len; } }
   return out;
 }
@@ -206,12 +217,12 @@ export function afoot(town, x, z, margin = 0.5) {
 }
 /** Where people sit and where they wait for a bus: the benches and stops scatter.js has put down (userData.seats, userData.stops of what it built). */
 export function sittingPlaces(city, town) {
-  const out = [], hash = (x, z, k) => frac(Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453), ok = (x, z) => Math.max(Math.abs(x), Math.abs(z)) < town.half - 4;
+  const out = [], ok = (x, z) => Math.max(Math.abs(x), Math.abs(z)) < town.half - 4;          // (who sits where is decided by the bench or the stop and the seat's number: chance, the same in every square)
   city?.traverse(o => {
     for (const b of o.userData.seats || []) { const c = Math.cos(b.rot), s = Math.sin(b.rot);          // one or two on a bench, not on every bench
-      for (const side of [-1, 1]) { const deep = b.deep ?? 0.04, x = b.x + c * side * b.wide * 0.27 - s * deep, z = b.z - s * side * b.wide * 0.27 - c * deep;          /* (deep: how far behind the middle of the seat the hips are, a hand's breadth before the back) */ if (hash(x, z, 1) < 0.5 && ok(x, z)) out.push({ x, z, heading: b.rot, kind: 'sit', up: b.up, look: hash(x, z, 5) }); } }
+      for (const side of [-1, 1]) { const deep = b.deep ?? 0.04, x = b.x + c * side * b.wide * 0.27 - s * deep, z = b.z - s * side * b.wide * 0.27 - c * deep;          /* (deep: how far behind the middle of the seat the hips are, a hand's breadth before the back) */ if (chance(town, b.x, b.z, side + 2) < 0.5 && ok(x, z)) out.push({ x, z, heading: b.rot, kind: 'sit', up: b.up, look: chance(town, b.x, b.z, side + 12) }); } }
     for (const p of o.userData.stops || []) { const c = Math.cos(p.rot), s = Math.sin(p.rot);          // beside the pole, looking the way the bus comes
-      for (const [lx, lz, k] of [[0.9, -0.2, 1], [1.7, -0.45, 2], [-2.5, -0.3, 3]]) { const x = p.x + c * lx + s * lz, z = p.z - s * lx + c * lz; if (hash(x, z, k) < 0.6 && ok(x, z) && town.walkable(x, z, null)) out.push({ x, z, heading: p.rot + (hash(x, z, 7) - 0.3) * 0.9, kind: k === 2 ? 'phone' : 'wait', look: hash(x, z, 5) }); } }
+      for (const [lx, lz, k] of [[0.9, -0.2, 1], [1.7, -0.45, 2], [-2.5, -0.3, 3]]) { const x = p.x + c * lx + s * lz, z = p.z - s * lx + c * lz; if (chance(town, p.x, p.z, 20 + k) < 0.6 && ok(x, z) && town.walkable(x, z, null)) out.push({ x, z, heading: p.rot + (chance(town, p.x, p.z, 30 + k) - 0.3) * 0.9, kind: k === 2 ? 'phone' : 'wait', look: chance(town, p.x, p.z, 40 + k) }); } }
   });
   return out;
 }
@@ -317,7 +328,9 @@ export function createPeople({ lite = false, warm = null } = {}) {
         sample(s.walk, s.phase, A); if (s.move < 0.995) blend(A, sample(s.idle, s.still, B), 1 - s.move); pose(rig, A);
         if (o.kind === 'sit') {          // on the seat, feet on the ground: the shins take up what the bench is lower or higher than the chair of the clip
           rig.root.updateMatrixWorld(true); rig.pelvis.getWorldPosition(vc); rig.root.position.x += o.x - vc.x; rig.root.position.z += o.z - vc.z; rig.root.position.y += o.y + o.up + 0.09 * size - vc.y;          // the hips themselves on the place (the clip's chair is not under the middle of the body)
-          if (d < near) { rig.root.updateMatrixWorld(true); rig.root.getWorldDirection(vh); for (const [thigh, calf, foot] of rig.legs) { foot.getWorldPosition(T); calf.getWorldPosition(H).addScaledVector(vh, 0.3); T.y = o.y + 0.1 * size; reachFor(thigh, calf, foot, T, H); } } }
+          if (d < near) { rig.root.updateMatrixWorld(true); rig.root.getWorldDirection(vh);          // the thighs lie on the seat (the knee no lower than their thickness above it), and the shins go from there to the ground: forward where the seat is low for the legs, never through the slats
+            for (const [thigh, calf, foot] of rig.legs) { calf.getWorldPosition(H); foot.getWorldPosition(T); const shin = H.distanceTo(T), floor = o.y + 0.1 * size, knee = Math.max(o.y + o.up + 0.03 * size, Math.min(Math.max(H.y, o.y + o.up + 0.06 * size), floor + shin)), drop = knee - floor, out = drop < shin ? Math.sqrt(shin * shin - drop * drop) : 0;
+              T.set(H.x + vh.x * out, knee - Math.min(drop, shin), H.z + vh.z * out); H.y = knee + 0.3; H.addScaledVector(vh, 0.3); reachFor(thigh, calf, foot, T, H); } } }
         else if (d < Math.min(near, 25) && seen) plant(rig, town.ground, o.y);
         if (d < 12 && seen) {          // a face that lives: the lids shut for a moment every few seconds, and whoever comes close is looked at for a while
           if ((s.lids -= dt) < -0.13) s.lids = 1.6 + 4 * frac(s.lids * 91.7 + o.look * 13); rig.face.x = s.lids < 0 ? 1 : 0;
