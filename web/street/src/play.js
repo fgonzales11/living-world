@@ -815,7 +815,7 @@ export function createGame(view, { onStatus = () => {}, onAutoLight = () => {}, 
       if (!model && dt > 0) { const went = Math.hypot(player.position.x - was.x, player.position.z - was.z) / dt; walker.update(dt, went < 25 ? went : 0, !grounded, seat, ride.steer, Object.assign(pose, SEATS[kind], { x: mount?.seatX || 0, y: SEATS[kind].y + (mount?.lift || 0), chest: SEATS[kind].chest - (mount?.rock || 0) * 0.7 })); } was.copy(player.position);
       avatar.position.y = model && riding ? { motorcycle: 0, car: -0.35, horse: 0.62 }[kind] : 0;                                // (a character of one's own has no sitting pose: it stands in the car and on the horse)
       mixer?.update(dt);
-      Object.assign(me, player.position, { heading, v: riding ? ride.v : 0, half: riding ? { motorcycle: 0.4, car: 0.85, horse: 0.4 }[kind] : 0.3, long: riding ? { motorcycle: 1, car: 1.9, horse: 1.3 }[kind] : 0.3 }); life.update(dt, me, camera);
+      Object.assign(me, player.position, { heading, lamps: riding && !code && kind !== 'horse', pitch: ride.pitch || 0, v: riding ? ride.v : 0, half: riding ? { motorcycle: 0.4, car: 0.85, horse: 0.4 }[kind] : 0.3, long: riding ? { motorcycle: 1, car: 1.9, horse: 1.3 }[kind] : 0.3 }); life.update(dt, me, camera);
       puffs.userData.update(dt);
       if (following && spawn) {
         const r = rig.update({ x: player.position.x, y: player.position.y, z: player.position.z, heading }, dt, { grounded });

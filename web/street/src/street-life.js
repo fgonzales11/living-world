@@ -48,7 +48,7 @@ export function createStreetLife({ lite = false, code = false } = {}) {
   const van = keiVan(0.66), car = sedan(), big = new THREE.Matrix4().makeScale(1.2, 1.16, 1.2); van.body.applyMatrix4(big); van.glass.applyMatrix4(big);
   const kinds = {}; for (const [kind, shape, f, b] of [['sedan', car, [0.5, 0.7, 2.13, 0.24, 0.08], [0.52, 0.76, -2.16, 0.3, 0.07]], ['van', van, [0.5, 0.86, 1.99, 0.24, 0.13], [0.72, 1.0, -2.08, 0.12, 0.3]]]) kinds[kind] = {
     n: 0, body: batch(`Moving ${kind}`, shape.body, body, limits.cars), glass: batch(`Moving ${kind} glass`, shape.glass, glass, limits.cars, false), front: batch(`Moving ${kind} headlamps`, lampPair(...f), front, limits.cars, false), back: batch(`Moving ${kind} tail lamps`, lampPair(...b), back, limits.cars, false) };
-  const beams = batch('Headlight on the road', new THREE.PlaneGeometry(5.2, 11).rotateX(-Math.PI / 2).rotateY(Math.PI).translate(0, 0.07, 7.4), pool, limits.cars, false); beams.receiveShadow = false; beams.renderOrder = 2;
+  const beams = batch('Headlight on the road', new THREE.PlaneGeometry(5.2, 11).rotateX(-Math.PI / 2).rotateY(Math.PI).translate(0, 0.07, 7.4), pool, limits.cars + 1, false); beams.receiveShadow = false; beams.renderOrder = 2;
   // the people
   const shapes = figure(), pairs = new Set(['thigh', 'shin', 'upper', 'fore', 'hand']), parts = {}; for (const [name, g] of Object.entries(shapes)) { parts[name] = batch(`People ${name}`, g, cloth, limits.people * (pairs.has(name) ? 2 : 1)); }
   for (const m of [...Object.values(parts), ...Object.values(kinds).flatMap(k => [k.body, k.back])]) { m.setColorAt(0, new THREE.Color()); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }
@@ -69,10 +69,11 @@ export function createStreetLife({ lite = false, code = false } = {}) {
       n++; }
     for (const [name, m] of Object.entries(parts)) { m.count = pairs.has(name) ? n * 2 : n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   }
-  function drawCars() {
+  function drawCars(me) {
     for (const k of Object.values(kinds)) k.n = 0; let n = 0;
     for (const c of sim.cars) { const k = kinds[c.kind], i = k.n++; root.compose(p.set(c.x, c.y + 0.02, c.z), q.setFromEuler(e.set(c.pitch, c.heading, 0)), one); for (const m of [k.body, k.glass, k.front, k.back]) m.setMatrixAt(i, root); k.body.setColorAt(i, color.set(at(code ? NIGHT_PAINTS : PAINTS, c.tint)));
       k.back.setColorAt(i, color.setScalar(c.brake ? 1 : night ? 0.35 : 0.05)); if (night) beams.setMatrixAt(n++, root); }
+    if (night && me.lamps) beams.setMatrixAt(n++, root.compose(p.set(me.x, me.y + 0.02, me.z), q.setFromEuler(e.set(me.pitch, me.heading, 0)), one));   // those of whoever is being played
     for (const k of Object.values(kinds)) for (const m of [k.body, k.glass, k.front, k.back]) { m.count = k.n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; } beams.count = n; beams.instanceMatrix.needsUpdate = true;
   }
   return { group, sim,
@@ -82,8 +83,8 @@ export function createStreetLife({ lite = false, code = false } = {}) {
     prepare(world) { world.life = this.describe(world); world.lifeRoutes = plan(world.life); },
     enter(world, shift = null) { if (!world.life) this.prepare(world); sim.enter(town = world.life, shift, world.lifeRoutes); town.fresh = !shift;
       night = world.look === 'night' ? 1 : world.look === 'rain' || world.look === 'snow' ? 0.35 : 0; front.emissiveIntensity = 5 * night; back.emissiveIntensity = 2.6; pool.opacity = 0.16; if (night < 1) night = 0; },
-    /** me: see step in traffic.js. */
-    update(dt, me, camera) { if (!town) return; camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); eye.x = camera.position.x; eye.z = camera.position.z; const first = town.fresh; town.fresh = false; if (first) sim.step(1 / 60, me, eye, true); else sim.step(dt, me, eye); drawCars(); drawPeople(dt); },
+    /** me: see step in traffic.js; lamps: whether one rides something that lights the road, pitch: how it tilts. */
+    update(dt, me, camera) { if (!town) return; camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); eye.x = camera.position.x; eye.z = camera.position.z; const first = town.fresh; town.fresh = false; if (first) sim.step(1 / 60, me, eye, true); else sim.step(dt, me, eye); drawCars(me); drawPeople(dt); },
     blocks: (x, z, y, from, body) => sim.blocks(x, z, y, from, body) };
 }
 /** The light of a pair of headlamps on the road before a car: brightest near it, fading ahead and to the sides. */
