@@ -32,12 +32,14 @@ async function picture(name, size, srgb) {
   const t = new THREE.Texture(bitmap); t.flipY = false; t.premultiplyAlpha = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; peopleStats.gpu += Math.round(bitmap.width * bitmap.height * 4 * 4 / 3); return t;
 }
 // The normal maps hold roughness in blue (the normal's z follows from x and y); the body's picture holds in alpha where it is cloth, and only cloth takes the tint.
+// Even black cloth gives back some two hundredths of the light: the pictures go down to nothing, and people in the shade came out as holes.
 const NORMAL = THREE.ShaderChunk.normal_fragment_maps.replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', 'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0; mapN.z = sqrt( saturate( 1.0 - dot( mapN.xy, mapN.xy ) ) );');
-const ROUGH = 'float roughnessFactor = roughness;\n#ifdef USE_NORMALMAP\n  roughnessFactor *= texture2D( normalMap, vNormalMapUv ).b;\n#endif', CLOTH = '#ifdef USE_MAP\n  vec4 sampledDiffuseColor = texture2D( map, vMapUv );\n  diffuseColor.rgb = sampledDiffuseColor.rgb * mix( vec3( 1.0 ), diffuse, sampledDiffuseColor.a );\n#endif';
-// Skin lets light through: a warm band where the sun's light turns to shade, which cloth does not have.
+const ROUGH = 'float roughnessFactor = roughness;\n#ifdef USE_NORMALMAP\n  roughnessFactor *= texture2D( normalMap, vNormalMapUv ).b;\n#endif', CLOTH = '#ifdef USE_MAP\n  vec4 sampledDiffuseColor = texture2D( map, vMapUv );\n  diffuseColor.rgb = sampledDiffuseColor.rgb * mix( vec3( 1.0 ), diffuse, sampledDiffuseColor.a ) * 0.97 + 0.022 * sampledDiffuseColor.a;\n#endif';
+// Skin lets light through: a warm band where the sun's light turns to shade, which cloth does not have. (directLight is still the sun here, with its shadow: in the shade of a
+// house there is no such band.)
 const SKIN = k => `#include <lights_fragment_end>
 #if NUM_DIR_LIGHTS > 0
-  { float toSun = dot( normal, directionalLights[ 0 ].direction ); reflectedLight.directDiffuse += ( ${k} ) * diffuseColor.rgb * directionalLights[ 0 ].color * vec3( 1.0, 0.42, 0.3 ) * saturate( 1.0 - abs( toSun + 0.08 ) * 3.2 ) * 0.045; }
+  { float toSun = dot( normal, directionalLights[ 0 ].direction ); reflectedLight.directDiffuse += ( ${k} ) * diffuseColor.rgb * directLight.color * vec3( 1.0, 0.5, 0.38 ) * saturate( 1.0 - abs( toSun + 0.08 ) * 3.2 ) * 0.045; }
 #endif`;
 // By night the street is lit by a picture of its lamps and windows (style/street-light.js), not by lights: people take the same picture where they stand, as the
 // ground does, and the cool fill a character of one's own gets there (characterFill), so that person and pavement agree.
