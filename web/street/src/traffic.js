@@ -104,8 +104,9 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
     const reach = c.v * c.v / (2 * BRAKE) + 9; let free = Infinity; c.why = null; const until = (d, why) => { if (d < free) { free = d; c.why = why; } };
     // the lines it must not pass: a red light, a stop sign, a junction someone else is in
     let d = -c.s; for (let i = 0; i < c.legs.length && d < reach + 6; i++) { const l = c.legs[i]; d += l.track.length; if (l.turn || !c.legs[i + 1]?.turn) continue; const line = d - c.long - 0.6; if (line < -1.5) continue;
-      const turn = c.legs[i + 1], who = held.get(turn.junction); if (who?.has(c)) continue;
-      const lamp = lampFor(l); if (lamp === 'red' || (lamp === 'yellow' && line > c.v * c.v / 7)) { until(line, 'lamp'); break; }
+      const turn = c.legs[i + 1], who = held.get(turn.junction), lamp = lampFor(l);
+      if (who?.has(c)) { if ((lamp !== 'red' && lamp !== 'yellow') || line <= c.v * c.v / 7) continue; who.delete(c); if (!who.size) held.delete(turn.junction); }   // (it had the junction, but the light changed while it can still stop: it gives it back)
+      if (lamp === 'red' || (lamp === 'yellow' && line > c.v * c.v / 7)) { until(line, 'lamp'); break; }
       if (l.stop && !lamp && c.stopped !== l) { until(line, 'sign'); if (c.v < 0.15 && line < 1.6) c.stopped = l; break; }
       if (line > reach) break;
       if (who && [...who].some(o => o.from !== l)) { until(line, 'junction'); break; }
@@ -114,8 +115,10 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
     const things = []; for (const o of cars) if (o !== c && hyp(o.x - c.x, o.z - c.z) < reach + 8) things.push([o, o.long, o.half]); if (me && hyp(me.x - c.x, me.z - c.z) < reach + 8) things.push([me, me.long, me.half]);
     for (const p of people) if (hyp(p.x - c.x, p.z - c.z) < reach + 4) things.push([p, 0, 0.2]);
     const trains = (town.movers || []).filter(m => !m.off && Math.min(hyp(m.ax - c.x, m.az - c.z), hyp(m.bx - c.x, m.bz - c.z)) < 60), gates = town.gates || [];
+    // the height of its own way at a distance ahead, followed from where it is, so that a bridge over it and the road beneath it stay apart
+    let far = 0, high = c.y; const level = (o, e) => { if (o.y == null || c.y == null) return true; while (far < e) { far = Math.min(e, far + 2); const [x, z] = along(c, far); high = town.ground(x, z, high); } return Math.abs(o.y - high) < 2.5; };
     if (things.length || trains.length || gates.length) for (let e = c.long; e < c.long + Math.min(reach, free) + 1; e += 0.8) { const [x, z] = along(c, e); let hit = null;
-      for (const [o, long, half] of things) { const sin = Math.sin(o.heading || 0), cos = Math.cos(o.heading || 0), dx = x - o.x, dz = z - o.z, a = Math.max(0, Math.abs(dx * sin + dz * cos) - long), b = Math.max(0, Math.abs(dx * cos - dz * sin) - half); if (hyp(a, b) < c.half + 0.25) { hit = o; break; } }
+      for (const [o, long, half] of things) { const sin = Math.sin(o.heading || 0), cos = Math.cos(o.heading || 0), dx = x - o.x, dz = z - o.z, a = Math.max(0, Math.abs(dx * sin + dz * cos) - long), b = Math.max(0, Math.abs(dx * cos - dz * sin) - half); if (hyp(a, b) < c.half + 0.25 && level(o, e)) { hit = o; break; } }
       if (hit) { until(e - c.long - (hit === me ? 1.6 : 1.3), hit); break; }
       if (gates.some(g => hyp(g.x - x, g.z - z) < 6) && !gates.some(g => hyp(g.x - c.x, g.z - c.z) < 5)) { until(e - c.long - 1, 'gate'); break; }
       if (town.rail?.(x, z) && !town.rail(c.x, c.z)) { const [nx, nz] = along(c, e + 0.5), u = unit([x, z], [nx, nz]);
@@ -146,7 +149,7 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
   function walk(p, dt, me) {
     let pace = p.pace; if ((p.rest -= dt) > 0) pace = 0; else if (random() < dt * 0.012) p.rest = 2 + random() * 6;
     // step aside for the one who plays, sooner when they come fast; and do not walk into someone's back
-    let ax = 0, az = 0; if (me) { const lead = Math.min(1, Math.abs(me.v) * 0.12), sin = Math.sin(me.heading), cos = Math.cos(me.heading), dx = p.x - me.x, dz = p.z - me.z, f = dx * sin + dz * cos, r = dx * cos - dz * sin, reach = me.long + 0.7 + Math.max(0, me.v) * lead;
+    let ax = 0, az = 0; if (me && !(Math.abs(me.y - p.y) > 2.5)) { const lead = Math.min(1, Math.abs(me.v) * 0.12), sin = Math.sin(me.heading), cos = Math.cos(me.heading), dx = p.x - me.x, dz = p.z - me.z, f = dx * sin + dz * cos, r = dx * cos - dz * sin, reach = me.long + 0.7 + Math.max(0, me.v) * lead;
       if (f > -me.long - 0.7 && f < reach && Math.abs(r) < me.half + 0.95) { const by = (r < 0 ? -1 : 1) * (me.half + 1.05 - Math.abs(r)); ax = cos * by; az = -sin * by; if (f > 0) pace = Math.min(pace, Math.abs(me.v) > 2.5 ? 0 : 0.5); p.rest = Math.min(p.rest, 0); } }
     const want = [ax ? p.dx + ax : 0, az ? p.dz + az : 0], fast = ax || az ? Math.min(1, dt * (3 + Math.abs(me?.v || 0))) : Math.min(1, dt * 0.8), nx = p.dx + (want[0] - p.dx) * fast, nz = p.dz + (want[1] - p.dz) * fast;
     if (hyp(nx, nz) < 2.2 && town.walkable(p.x + nx - p.dx, p.z + nz - p.dz, p.y)) { p.dx = nx; p.dz = nz; }

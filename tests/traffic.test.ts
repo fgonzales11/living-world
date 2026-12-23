@@ -44,6 +44,17 @@ describe('cars', () => {
     const red = town('right', { signals: () => { const s = []; for (const x of [-160, -80, 0, 80, 160]) for (const z of [-160, -80, 0, 80, 160]) s.push({ x, z, approaches: [[0, 1], [0, -1], [1, 0], [-1, 0]].map((from) => ({ from, car: 'red' })) }); return s; } });
     const t = makeTraffic({ ...TRAFFIC, people: 0 }, dice(9)); t.enter(red); run(t, 40, me()); for (const c of t.cars) if (Math.max(Math.abs(c.x), Math.abs(c.z)) < 150) { expect(c.v).toBeLessThan(0.1); for (const a of [-80, 0, 80]) for (const b of [-80, 0, 80]) expect(Math.max(Math.abs(c.x - a), Math.abs(c.z - b))).toBeGreaterThan(5); }
   });
+  it('stop for a light that turns red after they took the junction, while there is still room to', () => {
+    let car = 'green'; const lit = town('right', { signals: () => [-160, -80, 0, 80, 160].flatMap((x) => [-160, -80, 0, 80, 160].map((z) => ({ x, z, approaches: [[0, 1], [0, -1], [1, 0], [-1, 0]].map((from) => ({ from, car })) }))) });
+    let tried = 0; for (let seed = 1; seed < 21; seed++) { car = 'green'; const t = makeTraffic({ ...TRAFFIC, people: 0, cars: 1 }, dice(seed)); t.enter(lit); run(t, 1, me()); const c = t.cars[0], left = () => c.legs[0].track.length - c.s;
+      for (let i = 0; i < 3000 && (c.legs[0].turn || c.v < 5 || left() > 14.5 || left() < 13.5); i++) t.step(1 / 30, me(), null); if (c.legs[0].turn || !t.cars.includes(c) || !c.legs[0].lamp || c.v ** 2 / 7 > left() - 3) continue;   // (no light there, or too fast to stop: it drives on)
+      tried++; car = 'red'; const lane = c.legs[0]; run(t, 8, me()); expect(c.legs[0]).toBe(lane); expect(c.v).toBeLessThan(0.1); car = 'green'; run(t, 6, me()); expect(c.legs[0]).not.toBe(lane); }
+    expect(tried).toBeGreaterThan(3);
+  });
+  it('drive on beneath someone on a bridge', () => {
+    const t = makeTraffic({ ...TRAFFIC, people: 0, cars: 1 }, dice(3)); t.enter(town()); run(t, 1, me()); const c = t.cars[0]; for (let i = 0; i < 900 && (c.legs[0].turn || c.legs[0].track.length - c.s < 27); i++) t.step(1 / 30, me(), null);
+    const [x, z] = [c.x + Math.sin(c.heading) * 18, c.z + Math.cos(c.heading) * 18]; let least = 9; run(t, 2.5, me(x, z, { y: x * 0.05 + 6 }), () => { least = Math.min(least, c.v); }); expect(least).toBeGreaterThan(2); expect(c.why).not.toMatchObject({ long: 0.3 });
+  });
   it('carry on into the next square from where they are', () => {
     const t = makeTraffic(TRAFFIC, dice(5)); t.enter(town()); run(t, 20, me()); const before = t.cars.map((c: any) => [c, c.x, c.z, c.heading]);
     const next = { ...town(), graph: buildRoadGraph(roads.map((r) => ({ ...r, points: r.points.map(([x, z]) => [x - 40, z]) })), 500, { side: 'right' }) }; t.enter(next, [-40, 0, 0], plan(next));
