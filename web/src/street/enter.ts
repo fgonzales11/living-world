@@ -19,10 +19,13 @@ import { search } from '../stream/goto.ts';
 import { makeFrame, toLat, toLon, toN, toX } from '../stream/frame.ts';
 import type { Ask, Town } from './raw.ts';
 import { readTown } from './reader.ts';
-import { readStart, nextTown, runway, leftIn, fits, easeOff, type Start } from './walk.ts';
+import { readStart, nextTown, runway, leftIn, fits, easeOff, stickAt, SIDE, SIDE_LITE, type Start } from './walk.ts';
+import { isTouch } from '../engine/device.ts';
 
 const el = (id: string) => document.getElementById(id) as HTMLElement;
-const framed = window.parent !== window, start: Start = readStart(location.search), g = globalThis as Record<string, any>;
+/** A phone or a tablet: a smaller square, smaller pictures (HAKONIWA_START.lite), and a stick to walk with. */
+const touch = isTouch();
+const framed = window.parent !== window, start: Start = readStart(location.search, touch ? SIDE_LITE : SIDE), g = globalThis as Record<string, any>;
 
 // ---------------------------------------------------------------- the files the page reads by name
 const json = import.meta.glob<{ default: unknown }>(['../../street/presets/*.json', '../../street/examples/demo-town/raw.json']);
@@ -57,15 +60,27 @@ function rideButton(ride: Ride) {
     const on = ride.on; for (const { kind: k, b } of buttons) b.setAttribute('aria-pressed', String(on && k === ride.kind));
     el('ride').hidden = !ride.bike; el('ride').replaceChildren(on ? 'Get off' : 'Get on', key('F'));
     el('keys').textContent = what === 'tight' ? `There is no room for the ${kind} here` : what === 'near' ? `Your ${kind} is here` : on ? RIDES[kind][1] : 'W A S D to walk, Shift to run, Space to jump';
+    el('hop').textContent = on && ride.kind !== 'horse' ? 'Brake' : 'Jump';
   };
   el('rides').replaceChildren(...buttons.map(({ b }) => b)); el('rides').hidden = el('keys').hidden = false; el('ride').onclick = back(() => ride.toggle()); ride.onRide = show; show(ride.on ? 'riding' : 'walking', ride.kind);
+}
+
+// ---------------------------------------------------------------- a thumb on the stick, and a button to jump or to brake
+if (touch) {
+  document.body.classList.add('touch');
+  const pad = el('stick'), knob = pad.firstElementChild as HTMLElement, hop = el('hop'); let held: number | null = null;
+  const put = (x: number, y: number) => { knob.style.transform = `translate(${x * 38}px, ${-y * 38}px)`; current?.game.setStick(x, y); };
+  const move = (e: PointerEvent) => { if (e.pointerId !== held) return; const r = pad.getBoundingClientRect(), s = stickAt(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2, r.width / 2 - 10); put(s.x, s.y); };
+  const drop = (e: PointerEvent) => { if (e.pointerId === held) { held = null; put(0, 0); } };
+  pad.onpointerdown = (e) => { if (held !== null) return; held = e.pointerId; pad.setPointerCapture(held); move(e); }; pad.onpointermove = move; pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = drop;
+  hop.onpointerdown = (e) => { hop.setPointerCapture(e.pointerId); current?.game.press('Space', true); }; hop.onpointerup = hop.onpointercancel = hop.onlostpointercapture = () => current?.game.press('Space', false);
 }
 
 let current: { game: any; state: any } | null = null;
 g.HAKONIWA_START = {
   lang: new URLSearchParams(location.search).get('lang') === 'ja' ? 'ja' : 'en',
   ...(start.at ? { lat: start.at.lat, lon: start.at.lon, size: start.size } : {}),
-  style: start.matrix ? 'code' : null,
+  style: start.matrix ? 'code' : null, lite: touch,
   look: { time: start.hour, weather: start.weather, season: start.season },
   source: {
     async fetchRaw(ask: Ask) {
@@ -86,7 +101,8 @@ const half = (raw: { size: number }) => raw.size / 2;
 type Ahead = { from: object; at: [number, number]; raw?: Town; shift?: [number, number]; built?: boolean };
 /** The next square, from the moment it is asked for. While `built` is unknown it is on its way; false: it could not be made in the background, and is built when one gets to the edge. */
 let ahead: Ahead | null = null, waitUntil = 0, swapping = false, takes = 9;
-const roomy = ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) >= 4;            // two towns are held at once while one is built
+// two towns are held at once while one is built: not on a phone or a tablet, which would close the page (Safari does not say how much memory there is)
+const roomy = !touch && ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) >= 4;
 function where() {
   const raw = current?.state.raw, p = current?.game.player?.position; if (!raw?.center || !p) return null;
   const f = makeFrame(raw.center[0], raw.center[1], 1); return { raw, f, x: p.x as number, z: p.z as number, lat: toLat(f, -p.z), lon: toLon(f, p.x) };
@@ -126,7 +142,7 @@ setInterval(() => { if (framed) { const w = where(); if (w) parent.postMessage({
 el('back').onclick = () => {
   if (framed) { parent.postMessage({ street: 'close' }, location.origin); return; }
   const w = where(), at = w ? `${w.lat.toFixed(5)},${w.lon.toFixed(5)}` : start.at ? `${start.at.lat},${start.at.lon}` : '', name = w?.raw.name || start.name;
-  location.href = './' + (at ? `?at=${at}${name ? '&name=' + encodeURIComponent(name) : ''}` : '');
+  location.href = './' + (at ? `?at=${at}${name ? '&name=' + encodeURIComponent(name) : ''}${start.matrix ? '&basemap=matrix' : ''}` : '');
 };
 const panel = el('panel'), open = el('open');
 const show = (on: boolean) => { panel.classList.toggle('closed', !on); open.setAttribute('aria-expanded', String(on)); };

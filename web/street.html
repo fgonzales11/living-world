@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>Living World, at street level</title>
 <!-- The walkable town. The controls and their ids are HakoniwaCity's index.html (web/street/, MIT, © Takafumi Nakanishi); web/src/street/enter.ts gives them this site's map. -->
@@ -91,8 +91,20 @@ body.matrix{--acc:#5dff93;--bg:#030d07ea;background:#020604}
 body.matrix #veil{background:#020604}
 body.matrix #top button:hover{background:#0b2415}
 body.matrix #bar>*{background:#030d07cc}
+#pad{display:none}
+body.touch{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body.touch #pad{display:block}
+body.touch.photo #pad,body.touch #panel:not(.closed)~#pad,body.touch #veil:not(.out)~#pad{display:none}
+#stick,#hop{position:fixed;z-index:1;bottom:calc(58px + env(safe-area-inset-bottom));touch-action:none;background:#14181d80;border:1px solid #f2eee540}
+#stick{left:calc(22px + env(safe-area-inset-left));width:128px;height:128px;border-radius:50%;display:grid;place-items:center}
+#stick i{width:52px;height:52px;border-radius:50%;background:var(--acc);opacity:.85;pointer-events:none}
+#hop{right:calc(22px + env(safe-area-inset-right));width:80px;height:80px;border-radius:50%;padding:0;color:var(--acc);font-weight:600}
+body.touch #top{top:calc(14px + env(safe-area-inset-top));gap:8px}
+body.touch #bar{bottom:calc(10px + env(safe-area-inset-bottom))}
+body.touch :is(#top kbd,#keys){display:none}
 @media (max-width:900px){#keys,#rides kbd{display:none}}
 @media (max-width:720px){#rides{position:fixed;left:16px;top:60px}#facts,#where{display:none}#credit{max-width:100%}}
+@media (max-width:720px){body.touch #rides{top:calc(60px + env(safe-area-inset-top))}}
 </style>
 </head>
 <body>
@@ -174,6 +186,7 @@ body.matrix #bar>*{background:#030d07cc}
     <label class="file"><span data-i18n="panel.openJson">Open JSON</span><input id="open-json" type="file" accept=".json,application/json"></label>
   </div>
 </section>
+<div id="pad"><div id="stick" role="group" aria-label="Move: drag to walk, further to run"><i></i></div><button id="hop" type="button">Jump</button></div>
 <div id="bar">
   <span id="title"></span><span id="facts"></span><span id="where" title="x: east, z: south (metres from the middle of the town)"></span>
   <span id="status" role="status">Loading…</span>
