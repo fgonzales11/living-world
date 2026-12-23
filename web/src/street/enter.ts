@@ -9,6 +9,7 @@
  *   &wind=gale                                   how hard it blows: calm, breeze, windy, gale, or a number (1 is the usual breeze)
  *   &incident=downed-line&line=38.58,-122.58;38.581,-122.58   a limb has broken off a tree and brought down a wire, which arcs where one enters
  *                                                (street/src/incident.js); line: two points the line runs through, else it follows the nearest street
+ *   &there=38.58,-122.58                         where the incident is, if one enters elsewhere; else it is where one enters
  *
  * A town is a square, but the walk does not end at its edge: near it, the square around where one is going is fetched and built, and one walks on.
  * Inside the map (ui/enter.ts opens this page in a frame) it tells the map where the walker is, so that going back lands there.
@@ -90,9 +91,10 @@ function comeBack() {
   const now = Date.now(), last = Number(sessionStorage.getItem('lb.street.back') || 0); if (now - last < 60000) return; sessionStorage.setItem('lb.street.back', String(now));
   const w = where(), q = new URLSearchParams(location.search), hour = (document.getElementById('time') as HTMLInputElement | null)?.value;
   if (w) { q.set('at', `${w.lat.toFixed(5)},${w.lon.toFixed(5)}`); if (w.raw.name) q.set('name', w.raw.name); } if (hour && !start.matrix) q.set('hour', hour);
+  if (start.incident) q.set('there', `${start.incident.at.lat},${start.incident.at.lon}`);                                          // what has happened stays where it was
   location.replace(`${location.pathname}?${q}`);
 }
-let shown = false;
+let shown = new URLSearchParams(location.search).has('there');                                                                   // (come back to: one stays where one stood)
 g.HAKONIWA_START = {
   lang: new URLSearchParams(location.search).get('lang') === 'ja' ? 'ja' : 'en',
   ...(start.at ? { lat: start.at.lat, lon: start.at.lon, size: start.size } : {}),
