@@ -86,15 +86,15 @@ const FRAG_BODY = `
   float od = max(vDepth, 0.0) * 0.8 + shoreD * mix(0.04, 0.16, salt) + outK * 6.0;
   float deepK = 1.0 - exp(-od * mix(1.1, uClear, salt));
   vec3 body = mix(mix(uFreshShallow, uShallow, salt), mix(uFreshDeep, uDeep, salt), deepK);
-  body += mix(uFreshShallow, uShallow, salt) * (0.22 * clamp(wh / 0.16, -1.0, 1.0) * expo);                // crests are thinner: lighter and greener
-  float alpha = mix(mix(0.55, 0.42, salt), 1.0, 1.0 - exp(-od * mix(1.8, uClear * 1.7, salt)));
+  body += mix(uFreshShallow, uShallow, salt) * (0.2 * clamp(wh / 0.16, 0.0, 1.0) * expo);                // crests are thinner: lighter and greener
+  float alpha = mix(mix(0.55 + 0.35 * min(1.0, flowLen * 2.5), 0.42, salt), 1.0,   /* (a river carries silt: its bed does not show) */ 1.0 - exp(-od * mix(1.8, uClear * 1.7, salt)));
   // foam: where the water meets wall or beach, and on breaking crests in open water
   if (uWQ > 0.5) {
     float fn = wNoise(rp * 1.9 + drift * 6.0 - vFlow * t * 0.8) * 0.65 + wNoise(rp * 5.3 - drift * 9.0) * 0.35, open = smoothstep(0.03, 0.4, kindK);
     float lap = 0.45 + 0.35 * sin(t * 0.9 + rp.x * 0.21 + rp.y * 0.17) + 0.8 * expo;
     wFoam = (1.0 - smoothstep(0.15, 0.5 + lap, shoreD + 0.7 * fn)) * smoothstep(0.25, 0.75, fn + 0.25 * open) * (0.15 + 0.85 * open);
     if (uWQ > 1.5) wFoam = max(wFoam, 0.7 * smoothstep(0.7, 1.0, wh / 0.2 + fn * 0.5 - 0.3) * smoothstep(0.35, 0.8, wNoise(rp * 11.0 + drift * 4.0) + fn * 0.4) * smoothstep(0.6, 0.95, expo) * uWaveAmp * (1.0 - smoothstep(0.1, 0.5, fw)));
-    wFoam = max(wFoam, smoothstep(0.7, 0.95, fn) * min(1.0, flowLen) * 0.22);                                // fast water shows white streaks
+    wFoam = max(wFoam, smoothstep(0.72, 0.95, fn) * smoothstep(0.8, 1.0, flowLen) * (1.0 - salt) * 0.2);                                // fast water shows white streaks
     #ifdef BEACH_SURF
       float bd = texture2D(uWetMask, suv).g * 31.875;
       float swell = sin(dot(rp, vec2(0.19, 0.29)) + t * 0.71) + 0.43 * sin(dot(rp, vec2(0.77, -0.32)) - t * 0.8);
@@ -198,5 +198,6 @@ export function* dressWater(mesh, { scene, preset, surface, reflection, surf, ri
   m.customProgramCacheKey = () => (surf ? 'water3-beach' : 'water3');
   // the level in use now (style/quality.js), read as each picture is drawn: both the town's water and the far sea share this material
   m.onBeforeRender = () => { const q = Math.min(quality.water ?? 0, quality.lite ? 1 : 3); u.uWQ.value = q; u.uWaveAmp.value = q > 0 ? wind : 0; };
+  mesh.userData.saltAt = (x, z) => salt.at(x, z) > 0;
   mesh.userData.waveAt = (x, z) => { const i = wet.index(x, z), o = scene.origin || [0, 0]; return wet.data[i] ? wind * Math.max(0, open[i]) * Math.min(1, Math.max(0, (shore[i] - 0.5) / 6.5)) * waveHeight(x + o[0], z + o[1], lifeTime.value) : 0; };
 }

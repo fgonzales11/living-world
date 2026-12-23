@@ -991,7 +991,7 @@ export function* buildWater(scene, preset, surface) {
   yield* dressWater(mesh, { scene, preset, surface, reflection, surf, ripple });   // waves, colour by depth, foam and the mirror: style/water.js
   // Foam and leaves drifting on the surface, so the direction and speed of the flow can be seen
   const flecks = 360, fp = new Float32Array(flecks * 3), age = new Float32Array(flecks), wetList = [];
-  for (let i = 0; i < n * n; i++) if (wetV[i] && ok(i) && (fx[i] || fz[i])) wetList.push(i);
+  for (let i = 0; i < n * n; i++) if (wetV[i] && ok(i) && (fx[i] || fz[i]) && !mesh.userData.saltAt?.((i % n) * step - half, Math.floor(i / n) * step - half)) wetList.push(i);   // (not on the sea: adrift there they read as litter)
   if (wetList.length) {
     const place = k => { const i = wetList[Math.floor(Math.random() * wetList.length)]; fp[k * 3] = (i % n) * step - half + (Math.random() - 0.5) * step; fp[k * 3 + 1] = sheet[i] + 0.04; fp[k * 3 + 2] = Math.floor(i / n) * step - half + (Math.random() - 0.5) * step; age[k] = 4 + Math.random() * 10; };
     for (let k = 0; k < flecks; k++) place(k);
