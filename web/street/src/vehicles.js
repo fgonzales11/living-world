@@ -8,16 +8,31 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { quality } from './style/quality.js';
 import { KINDS, kindFor, paintFor } from './vehicle-kinds.js';
 
-const FILES = {
-  sedan: new URL('../models/vehicles/sedan.glb', import.meta.url), hatch: new URL('../models/vehicles/hatch.glb', import.meta.url), suv: new URL('../models/vehicles/suv.glb', import.meta.url),
-  van: new URL('../models/vehicles/van.glb', import.meta.url), pickup: new URL('../models/vehicles/pickup.glb', import.meta.url), bus: new URL('../models/vehicles/bus.glb', import.meta.url),
+const FILES = {                                                              // (each written out, so that the build finds and copies them)
+  sedan03: new URL('../models/vehicles/sedan03.glb', import.meta.url),
+  sedan99: new URL('../models/vehicles/sedan99.glb', import.meta.url),
+  sedan98: new URL('../models/vehicles/sedan98.glb', import.meta.url),
+  sedan95: new URL('../models/vehicles/sedan95.glb', import.meta.url),
+  sedan94: new URL('../models/vehicles/sedan94.glb', import.meta.url),
+  sedan91: new URL('../models/vehicles/sedan91.glb', import.meta.url),
+  sedan90: new URL('../models/vehicles/sedan90.glb', import.meta.url),
+  wagon80: new URL('../models/vehicles/wagon80.glb', import.meta.url),
+  hatchback07: new URL('../models/vehicles/hatchback07.glb', import.meta.url),
+  hatchback11: new URL('../models/vehicles/hatchback11.glb', import.meta.url),
+  compact07: new URL('../models/vehicles/compact07.glb', import.meta.url),
+  suv65: new URL('../models/vehicles/suv65.glb', import.meta.url),
+  van92: new URL('../models/vehicles/van92.glb', import.meta.url),
+  bus: new URL('../models/vehicles/bus.glb', import.meta.url),
 };
 const loading = new Map();
 /** A file's shapes: { lods: [parts, parts, parts], wheels: [parts, parts], driver, sign, steer, x: its measures }, a part being { geometry, mat }. */
 export function loadVehicle(file) {
-  if (!loading.has(file)) loading.set(file, new GLTFLoader().loadAsync(FILES[file].href).then(gltf => {
+  if (!loading.has(file)) loading.set(file, new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(FILES[file].href).then(gltf => {
     const m = { lods: [[], [], []], wheels: [[], []], driver: [], sign: [], steer: [], x: gltf.scene.userData };
-    gltf.scene.traverse(o => { if (!o.isMesh) return; const [, group, lod, mat] = o.name.match(/^([a-z]+)(\d?)_(\w+)$/) || []; const part = { geometry: o.geometry, mat }; if (mat === 'plate') part.map = o.material.map;
+    gltf.scene.updateMatrixWorld(true); const v = new THREE.Vector3(), done = new Set();
+    gltf.scene.traverse(o => { if (!o.isMesh) return; const at = o.geometry.attributes.position, flat = new Float32Array(at.count * 3), again = done.has(o.geometry); done.add(o.geometry);   // (two levels can share one shape)   // (a compressed file keeps its corners as whole numbers and the measure in its node: here they become metres again)
+      for (let i = 0; i < at.count; i++) v.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld).toArray(flat, i * 3); if (!again) { o.geometry.setAttribute('position', new THREE.BufferAttribute(flat, 3)); o.geometry.computeBoundingSphere(); }
+      const [, group, lod, mat] = o.name.match(/^([a-z]+)(\d?)_(\w+)$/) || []; const part = { geometry: o.geometry, mat }; if (mat === 'plate') part.map = o.material.map;
       if (group === 'body') m.lods[+lod].push(part); else if (group === 'wheel') m.wheels[+lod].push(part); else if (m[group]) m[group].push(part); });
     m.mid = (m.x.axles[0] + m.x.axles[1]) / 2; m.mirrored = m.driver.map(d => ({ ...d, mat: 'trimD' })); return m; }));
   return loading.get(file);

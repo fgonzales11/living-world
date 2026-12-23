@@ -2,7 +2,7 @@
 A vehicle of openx-assets (ASAM OpenMATERIAL 3D layout, a .blend and its .xoma beside it) into the form the street's fleet draws: one GLB with three levels of detail,
 a paint slot the game tints, glass, chrome, dark trim, front and rear lamps, one wheel drawn four times, the axles and the driver's seat in the scene's extras.
 
-    python web/street/tools/convert-openx.py <folder>/generic_sedan_1990.blend [name of the result] [--any]
+    python web/street/tools/convert-openx.py <folder>/generic_sedan_1990.blend [name of the result] [letters of its number plate] [--any]
 
 writes web/street/models/vehicles/<name>.glb; point a kind of vehicle-kinds.js at it with file: '<name>'. Needs Blender as a Python module (pip install bpy).
 
@@ -19,9 +19,9 @@ import numpy as np
 here = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('make_vehicles', os.path.join(here, 'make-vehicles.py')); mv = importlib.util.module_from_spec(spec); spec.loader.exec_module(mv)
 AXES = np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]], float)                                                   # theirs (x forward, y left, z up) to ours (x left, y up, z forward)
-BUDGET = (30000, 7000, 1000)                                                                                # triangles of the body at each level; the four wheels come on top
-WHEEL = (1400, 300, 0)
-LAMPS = dict(Low_Beam='lampF', High_Beam='lampF', Day='lampF', Position='lampF', Park='lampF', Corner='lampF', Fog='lampF', Reverse='lampF', Tail='lampB', Brake='lampB')
+BUDGET = (1.0, 0.25, 700)                                                                                   # the body at each level: a share of the source's triangles, or a count; the four wheels come on top
+WHEEL = (1.0, 0.22, 0)
+LAMPS = dict(Low_Beam='lampF', High_Beam='lampF', Day='lampF', Position='lampF', Park='lampF', Corner='lampF', Fog='lampF', Tail='lampB', Brake='lampB')
 
 def ancestors(o):
     while o: yield o.name; o = o.parent
@@ -31,14 +31,16 @@ def slot(material, names):
     light = next((re.match(r'Grp_Light_([A-Za-z_]+?)_(Left|Right|Center)', n) for n in names if n.startswith('Grp_Light_')), None)
     if light:
         if light.group(1) == 'Indicator': return 'trim', (1.0, 0.55, 0.05), 1
+        if light.group(1) == 'Reverse': return 'trim', (0.86, 0.86, 0.84), 1
         return LAMPS.get(light.group(1), 'lampF'), (1, 1, 1), 1
     n = material.name if material else ''; base = (0.5, 0.5, 0.5, 1)
     if material and material.use_nodes:
         b = next((x for x in material.node_tree.nodes if x.type == 'BSDF_PRINCIPLED'), None)
         if b: base = tuple(b.inputs['Base Color'].default_value); base = base[:3] + (b.inputs['Alpha'].default_value,)
     if n == 'Body' or n.startswith('Body_Paint'): return 'paint', (1, 1, 1), 1
-    if 'Glass' in n: return 'glass', (0.07, 0.09, 0.1), 0.55
-    if n.startswith('Lens'): return 'glass', base[:3], 0.7
+    if n.startswith('Mirror'): return 'chrome', (0.9, 0.9, 0.92), 1
+    if 'Glass' in n: return 'glass', (0.5, 0.56, 0.6), 0.5
+    if n.startswith('Lens'): return 'glass', tuple(min(1, max(0.012, c)) ** (1 / 2.2) for c in base[:3]), 0.22 if 'Clear' in n else 0.62
     if n.startswith('Lamp'): return ('lampB' if base[0] > base[1] * 2 else 'lampF'), (1, 1, 1), 1
     if re.search('Chrome|Reflector|Mirror|Metal|Alumin|Steel|Rim', n): return 'chrome', (0.85, 0.85, 0.87), 1
     return 'trim', tuple(min(1, max(0.012, c)) ** (1 / 2.2) for c in base[:3]), 1                              # node colours are linear; the writer wants them as seen
@@ -61,23 +63,26 @@ def parts(faces, budget, shift=(0, 0, 0)):
     for (mat, col, a), tris in faces.items():
         P = np.array(tris, float).reshape(-1, 3) - np.array(shift); me = bpy.data.meshes.new('p'); me.from_pydata(P.tolist(), [], [(k, k + 1, k + 2) for k in range(0, len(P), 3)])
         bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0004); bm.to_mesh(me); bm.free()
-        if total > budget: me = mv.decimated(me, max(0.02, budget / total))
+        if budget <= 1: budget *= total
+        if total > budget * 1.02: me = mv.decimated(me, max(0.02, budget / total))
         if not len(me.polygons): continue
         p = mv.part(me, mat, col, 50); p['a'] = a; out.append(p)
     return out
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith('--')]; blend = args[0]; stem = os.path.splitext(os.path.basename(blend))[0]; name = args[1] if len(args) > 1 else stem
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]; blend = args[0]; stem = os.path.splitext(os.path.basename(blend))[0]; name = args[1] if len(args) > 1 else stem; text = args[2] if len(args) > 2 else 'LW 2041'
     if not stem.startswith('generic_') and '--any' not in sys.argv: sys.exit(f'{stem} is named for a real make; the street shows none. Pass --any only for a model without badges.')
     with open(blend, 'rb') as f:
         if f.read(40).startswith(b'version https://git-lfs'): sys.exit(f'{blend} is a Git LFS pointer: fetch the file itself first (git lfs pull).')
-    bpy.ops.wm.open_mainfile(filepath=blend); meta = {}
+    bpy.ops.wm.open_mainfile(filepath=blend, use_scripts=False); meta = {}
     xoma = os.path.splitext(blend)[0] + '.xoma'
     if os.path.exists(xoma): meta = json.load(open(xoma))['metadata']
-    body = []; wheel = []; inside = []; centre = None; seat = None
+    body = []; wheel = []; inside = []; centre = None; seat = None; eye = None; plates = []
     for o in bpy.data.objects:
         names = list(ancestors(o))
-        if o.name.startswith('Grp_Seat_0_0') or (seat is None and o.name.startswith('Grp_Eyepoint')): seat = AXES @ np.array(o.matrix_world.translation)
+        if o.name.startswith('Grp_Eyepoint_0'): eye = AXES @ np.array(o.matrix_world.translation)
+        if o.type == 'MESH' and any(n.startswith('Grp_License_Plate') for n in names):                     # theirs is left out; ours goes where it was
+            c = np.array([AXES @ np.array(o.matrix_world @ v.co) for v in o.data.vertices]); plates.append(((c.min(axis=0) + c.max(axis=0)) / 2, c.max(axis=0)[2] if c.mean(axis=0)[2] > 0 else c.min(axis=0)[2]))
         if o.type != 'MESH' or o.hide_render or any(n.startswith('Grp_License_Plate') for n in names): continue
         w = next((re.match(r'Grp_Wheel_(\d+)_(\d+)', n) for n in names if re.match(r'Grp_Wheel_\d+_\d+', n)), None)
         if w:
@@ -99,10 +104,14 @@ def main():
                 for side in (1, -1): groups['body2'] += [dict(p, P=p['P'] * (side, 1, side) + (side * track, R, z), N=p['N'] * (side, 1, side)) for p in parts(W, 60, centre)]
         if WHEEL[lod] and W: groups[f'wheel{lod}'] = parts(W, WHEEL[lod], centre)
         count.append(mv.tris(groups[f'body{lod}']) + 4 * mv.tris(groups.get(f'wheel{lod}', [])))
-    half = float(np.abs(allp[:, 0]).max()); long = float(np.abs(allp[:, 2]).max()); seat = [round(abs(float(seat[0])), 3), round(float(seat[1]), 3), round(float(seat[2]), 3)] if seat is not None else [0.36, 0.5, 0.0]
+    half = float(np.abs(allp[:, 0]).max()); long = float(np.abs(allp[:, 2]).max()); seat = [round(abs(float(eye[0])), 3), round(float(eye[1]) - 0.74, 3), round(float(eye[2]) + 0.1, 3)] if eye is not None else [0.36, 0.45, 0.0]
+    for c, z in plates:                                                                                     # our plate, its letters a picture in the file
+        for lod in (0, 1): groups[f'body{lod}'].append(mv.flat((0, c[1], z + (0.004 if z > 0 else -0.004)), (0, 0, 1 if z > 0 else -1), 0.5, 0.11, 'plate', (1, 1, 1), True))
+    S = dict(seat=seat, H=float(allp[(np.abs(allp[:, 0]) < 0.3) & (np.abs(allp[:, 2] - seat[2] - 0.1) < 0.3)][:, 1].max())); groups['driver'] = mv.driver(S)
+    if 'sedan' in stem: groups['sign'] = mv.taxi_sign(S)
     extras = dict(axles=[round(a, 3) for a in axles], track=round(track, 3), R=round(R, 3), long=round(long, 3), half=round(half, 3), seat=seat, triangles=count,
                   source=dict(name=meta.get('name', stem), license=meta.get('license'), copyrights=meta.get('copyrights')))
-    path = os.path.join(mv.OUT, name + '.glb'); mv.write_glb(path, groups, extras); print(name, 'triangles', count, 'bytes', os.path.getsize(path), 'axles', extras['axles'], 'R', extras['R'])
+    path = os.path.join(mv.OUT, name + '.glb'); mv.write_glb(path, groups, extras, mv.plate_image(text)); print(name, 'triangles', count, 'bytes', os.path.getsize(path), 'axles', extras['axles'], 'R', extras['R'])
     print("then, in web/street/src/vehicle-kinds.js: a kind with file: '%s', long: %.2f, half: %.2f; and the credit in web/street/ASSETS.md:" % (name, long, half), meta.get('copyrights'))
 
 if __name__ == '__main__': main()
