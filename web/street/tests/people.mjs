@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from 'three';
-import { sample, blend, pose, hold, rate, standingPlaces } from '../src/people.js';
+import { sample, blend, pose, hold, rate, standingPlaces, stepGait } from '../src/people.js';
 
 const dir = new URL('../models/people/', import.meta.url), info = JSON.parse(fs.readFileSync(new URL('people.json', dir), 'utf8')), bin = fs.readFileSync(new URL('clips.bin', dir));
 const data = new Int16Array(bin.buffer, bin.byteOffset, bin.length / 2), STRIDE = 3 + info.bones.length * 4, clips = {}; for (const c of info.clips) clips[c.name] = { ...c, data: data.subarray(c.at, c.at + c.frames * STRIDE) };
@@ -54,4 +54,16 @@ const places = standingPlaces(routes, town); assert.ok(places.length > 8, `${pla
 assert.ok(places.every(p => Math.abs(p.x) < 90 && Math.abs(p.z) < 96)); assert.ok(places.some(p => p.kind === 'wait') && places.some(p => p.kind === 'phone'));
 const talkers = places.filter(p => p.kind === 'talk'), ears = places.filter(p => p.kind === 'listen'); assert.equal(talkers.length, ears.length);
 talkers.forEach((p, i) => { const q = ears[i], d = Math.hypot(q.x - p.x, q.z - p.z); assert.ok(d > 0.6 && d < 1.1); assert.ok(Math.sin(p.heading) * (q.x - p.x) + Math.cos(p.heading) * (q.z - p.z) > 0.5, 'the one who talks faces the one who listens'); });
+// the one who is played, at any pace: the toe that stands (within 15 mm of the lowest a toe comes) all but stays where it is. (Measured in steps shorter
+// than a sprinter's foot is down for; in a picture a thirtieth of a second long that foot is hardly seen standing at all.)
+for (const [v, hz, most] of [[1.2, 60, 0.1], [2.4, 60, 0.15], [4.6, 60, 0.15], [7, 60, 0.2], [9.4, 120, 0.25]]) {
+  const id = 'm08', body = info.people.find(p => p.id === id), { root, bones } = bonesOf(id), tall = body.hip / info.stand[body.sex], toes = ['L Toe0', 'R Toe0'].map(n => bones[info.bones.indexOf(n)]);
+  const rig = { body: { tall, info: body }, bones, pelvis: bones[0], rest: bones[0].position.clone(), root, toes }, g = { phase: 0, brisk: 0, run: 0, sprint: 0 }, P = hold(), dt = 1 / hz, at = toes.map(() => new THREE.Vector3()), was = toes.map(() => new THREE.Vector3());
+  const rec = []; let low = Infinity, cycles = 0, last = 0;
+  for (let n = 0; n < hz * 8; n++) { root.position.z += v * dt; root.updateMatrixWorld(true); stepGait(g, rig, clips, v, dt, P); pose(rig, P); root.updateMatrixWorld(true); if (g.phase < last) cycles++; last = g.phase;
+    toes.forEach((t, k) => { t.getWorldPosition(at[k]); if (n > hz * 2) { rec.push([at[k].y, Math.hypot(at[k].x - was[k].x, at[k].z - was[k].z) / dt]); low = Math.min(low, at[k].y); } was[k].copy(at[k]); }); }
+  const out = rec.filter(r => r[0] < low + 0.015).map(r => r[1]).sort((a, b) => a - b), mid = out[out.length >> 1];
+  assert.ok(mid < most, `played at ${v} m/s the standing toe slips ${mid.toFixed(2)} m/s`);
+  console.log(`  played at ${v} m/s: the standing toe moves ${mid.toFixed(2)} m/s; ${(cycles * 2 / 8 * 60).toFixed(0)} steps a minute of ${(v * 8 / cycles / 2).toFixed(2)} m`);
+}
 console.log(`People: ${info.people.length} bodies, ${Object.keys(clips).length} clips, ${(total / 1e6).toFixed(1)} MB; clips close, feet hold`);
