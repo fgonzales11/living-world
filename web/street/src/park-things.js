@@ -3,7 +3,7 @@
 // origin of all squares (scene.origin), taken or left by its own number: the same bench stands in the same place in every square that shows it.
 import { hash2, rng, pointInPolygon } from './geo.js';
 
-const CELL = 9, STEP = 1.5, SHARE = 0.32, NEAR = 1.4, FAR = 4.5;   // one bench in about 28 m of edge, 1.4 to 4.5 m in from it
+const CELL = 9, STEP = 1.5, SHARE = 0.22, NEAR = 1.4, FAR = 4.5;   // one bench in about 40 m of edge, 1.4 to 4.5 m in from it
 
 /** The nearest point of a park's outline, [distance, x, z]. An edge that runs along the square's own border is where the map was cut, not where the park ends. */
 export function outline(x, z, ring, half = Infinity) {
