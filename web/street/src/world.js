@@ -32,6 +32,8 @@ import { buildPrecipitation, buildGlows, buildSpills, timeAt } from './atmospher
 import { quality } from './style/quality.js';
 import { setReach } from './style/far-fade.js';
 import { SUN_BIAS } from './style/shadow-plane.js';
+import { greenBeyond } from './style/foliage.js';
+import { grassSteps, matchBeyond } from './style/grass.js';
 import { lifeTime, buildNearGrass, buildBirds, buildAir, buildMist, buildRainbow, buildSkyShow } from './life.js';
 
 /** Builds the town. (townSteps is the same work, stopping often: see steps.js.) */
@@ -104,6 +106,7 @@ export function* townSteps(scene, preset, options = {}) {
     const m = rim.length, seaIdx = [], wetAt = i => wetV[i]; for (let r = 0; r + 1 < rings.length; r++) for (let i = 0; i < m; i++) { const a = r * m + i, b = r * m + (i + 1) % m, c = a + m, e = b + m; for (const q of [[a, b, c], [b, e, c]]) (q.every(wetAt) ? seaIdx : idx).push(...q); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(idx); g.computeVertexNormals();
     const apron = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide })); apron.name = 'Land beyond'; apron.frustumCulled = false; apron.renderOrder = -4; environment.add(apron);
+    surface.beyondHeight = (x, z) => out.heightAt(x, z) - (Math.max(Math.abs(x), Math.abs(z)) > half ? 0.06 : 0);   // the apron's own height, for what stands on it (style/foliage.js)
     yield 'apron';
     // The town beyond. Seen from the air (a camera coming down from a height) the square of the map used to lie on bare ground. Where the map's own edge is
     // built up, roofs carry on past it: plain houses in blocks with streets between, thinning out and paling into the haze by 600 m. A stand-in, not map
@@ -208,6 +211,7 @@ export function* townSteps(scene, preset, options = {}) {
         environment.add(trees);
       }
       if (items.length) {
+        { const green = greenBeyond(scene); if (green) for (let k = items.length - 1; k >= 0; k--) { const g = green.kind(items[k].x, items[k].z); if (g >= 1 && g <= 3) items.splice(k, 1); } }   // no invented block in a park or a wood of the map
         yield 'beyond items'; const v = [[-0.5, 0, -0.5], [0.5, 0, -0.5], [0.5, 0, 0.5], [-0.5, 0, 0.5], [0, 1, -0.5], [0, 1, 0.5]], tri = [[0, 3, 5], [0, 5, 4], [1, 4, 5], [1, 5, 2], [0, 4, 1], [3, 2, 5]];
         const roof = new THREE.BufferGeometry(); roof.setAttribute('position', new THREE.Float32BufferAttribute(tri.flat().flatMap(n => v[n]), 3)); roof.computeVertexNormals();
         if(district) {
@@ -234,6 +238,7 @@ export function* townSteps(scene, preset, options = {}) {
       const gs = new THREE.BufferGeometry(); gs.setAttribute('position', new THREE.Float32BufferAttribute(top, 3)); gs.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gs.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 2)); gs.setIndex(seaIdx); gs.computeVertexNormals();
       const seaMesh = new THREE.Mesh(gs, water.material); seaMesh.name = 'Sea beyond'; seaMesh.frustumCulled = false; seaMesh.renderOrder = 1; seaMesh.receiveShadow = false; environment.add(seaMesh); water.userData.seaBeyond=seaMesh.uuid; }
   }
+  if (trees.userData.lod) environment.add(yield* trees.userData.lod.beyond(scene, preset, surface, trees.userData.spec)), matchBeyond(environment, preset);   // trees beyond the square, and the far form of all of them
   yield 'beyond';
   // The real skyline. Where the map carries one (raw.horizon: the angle of the land above the horizon in each direction, from elevation data),
   // the mountains round the town stand where they really are, as hazy silhouettes far off. This is map data, not decoration, so it is shown by
@@ -303,7 +308,7 @@ export function* townSteps(scene, preset, options = {}) {
     if (spills) environment.add(spills);
   }
   yield 'glows';
-  const nearLife = options.life === false ? null : buildNearGrass(surface, preset, { scene });
+  const nearLife = options.life === false ? null : (yield* grassSteps(scene, preset, surface, ground, lightField)) ?? buildNearGrass(surface, preset, { scene });
   const birds = options.life === false || mood.night || mood.precipitation ? null : buildBirds(scene.size);
   if (nearLife) environment.add(nearLife);
   if (birds) environment.add(birds);
@@ -327,7 +332,7 @@ export function* townSteps(scene, preset, options = {}) {
   const update = (dt, focus, eye) => {
     if(panes)panes.uSurveyWeight.value=access?.enabled&&detailReach>=1 ? access.strength.value*(dusk?.35:1) : 0;
     paintEdge?.(focus);
-    cull(eye || focus);
+    cull(eye || focus); trees.userData.lod?.update(eye || focus); if (eye || focus) lotEdges.userData.leaves?.(eye || focus);
     lifeTime.value += dt;
     railway.userData.update?.(dt);
     props.userData.update?.(dt);                                               // traffic signals
@@ -341,7 +346,7 @@ export function* townSteps(scene, preset, options = {}) {
     if (backdrop && !backdropOn) backdrop.visible = false;
     else if (backdrop && eye) { const up = eye.y - surface.heightAt(eye.x, eye.z), k = 1 - Math.min(1, Math.max(0, (up - 22) / 70)); backdrop.material.opacity = k * k * (3 - 2 * k); backdrop.visible = k > 0.01; }
     precipitation?.userData.update(dt, eye || focus || sky.position);
-    nearLife?.userData.update(focus); birds?.userData.update(focus); air?.userData.update(dt, eye || focus || sky.position, surface); mist?.userData.update(dt); rainbow?.userData.update(eye || focus || sky.position); skyShow?.userData.update(eye || focus || sky.position);
+    nearLife?.userData.update(ground.land ? eye || focus : focus); birds?.userData.update(focus); air?.userData.update(dt, eye || focus || sky.position, surface); mist?.userData.update(dt); rainbow?.userData.update(eye || focus || sky.position); skyShow?.userData.update(eye || focus || sky.position);
     if (flow) { const ripple = water.userData.ripple; ripple.offset.x -= dt * 0.021; ripple.offset.y += dt * 0.047; water.userData.update?.(dt); }   // the water pattern is carried along the flow (ground.js); only the ripples move separately
     if (focus) {
       // Where the sun's shadows are drawn. They cover a square that reaches further the further away you look from (so a view from the air has shadows
@@ -436,7 +441,7 @@ export function* townSteps(scene, preset, options = {}) {
   if(preset.architecturalDetail)groundContact(ground);
   yield 'contact';
   const visibility=preset.architecturalDetail?yield* wallSteps(city,THREE):null;
-  return { roadGraph: graphNow, walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setQuality, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, fogDensity: mood.fogDensity, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
+  return { foliage: trees.userData.lod, roadGraph: graphNow, walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setQuality, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, fogDensity: mood.fogDensity, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
 }
 
 /** Frees what a town holds on the graphics card. after: the town that has taken its place, if it was built before this one went; what the two share is left alone. */

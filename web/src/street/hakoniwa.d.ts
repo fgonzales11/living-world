@@ -17,6 +17,7 @@ declare module '*/street/src/mvt.js' {
   export function decodeTile(bytes: Uint8Array, layers?: string[]): Record<string, { extent: number; features: Feature[] }>;
 }
 declare module '*/street/src/style/fringe.js' { export function fringeCollector(half: number): any; }
+declare module '*/street/src/style/far-green.js' { export function farCollector(half: number, reach?: number): any; }
 declare module '*/street/src/fetch.js' { export function makeTerrain(count: number, values: number[], source: string, link: string): any; }
 declare module '*/street/src/shop-signs.js' { export function shopName(v: unknown): string; }
 declare module '*/street/src/app.js' { export function boot(): Promise<void>; }

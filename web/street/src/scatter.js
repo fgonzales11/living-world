@@ -6,6 +6,8 @@ import { cycleSites } from './cycle-sites.js';
 import * as THREE from 'three';
 import { walkPolyline, walkEven, chances, distanceField, rng, hash2, strokeLine, pointInPolygon, distToPolyline } from './geo.js';
 import { mergeColored, instanced, Batch, instancedByArea, FineBatch, contactShadows } from './mesh.js';
+import { treeLod } from './style/foliage.js';
+import { shrubKinds, shrubShape, leafCloud } from './style/shrubs.js';
 import { postBoxTexture, recycleBinTexture, vendingTexture, foliageTexture, sprigAtlas, leafCardTexture, shade, stoneTexture, barkTexture, castConcreteTexture, blockWallTexture, plankTexture } from './textures.js';
 import { C, isRoad } from './surface.js';
 import { addSway, tuftGeometry } from './life.js';
@@ -32,7 +34,7 @@ function puff(seed, around = 11, up = 7) {   // (around, up: how finely it is cu
   return g;
 }
 // Returns { core, fringe }. core is the trunk and the body of the foliage; fringe is "leaf cluster cards" standing on the foliage surface (they break up the outline).
-function treeGeometry(spec, layered=false) {
+function treeGeometry(spec, layered=false, preset2=null) {
   const [l0, l1 = l0, l2 = l0] = spec.leaves, dark = c => shade(c, -0.28), light = c => { const k = new THREE.Color(c), hsl = k.getHSL({}); return '#' + k.setHSL(hsl.h - 0.006, hsl.s * 0.96, Math.min(0.9, hsl.l * 1.02)).getHexString(); };   // the sunlit top goes slightly yellower and deeper, not whiter (towards white, strong sun washes the colour out)
   const thin = spec.bare ? 1 - spec.bare * 0.6 : 1;                                          // deciduous trees in winter get smaller foliage
   const cards = [], zAxis = new THREE.Vector3(0, 0, 1), dir = new THREE.Vector3(), quat = new THREE.Quaternion(), mix = new THREE.Color();
@@ -133,6 +135,7 @@ function treeGeometry(spec, layered=false) {
     ...skeleton([[0, 0.68, 0], [0.27, 0.6, 0.08], [-0.25, 0.58, -0.12], [0.04, 0.58, 0.27], [-0.05, 0.6, -0.27], [0.16, 0.8, -0.1], [-0.14, 0.8, 0.1]], 0.3, 0.027, 5),
     leaf(l0, 0, 0.68, 0, 0.3, 0.2, 0.3, 1), leaf(l1, 0.27, 0.6, 0.08, 0.22, 0.16, 0.22, 2), leaf(l2, -0.25, 0.58, -0.12, 0.22, 0.16, 0.22, 3),
     leaf(l1, 0.04, 0.58, 0.27, 0.2, 0.15, 0.2, 4), leaf(l2, -0.05, 0.6, -0.27, 0.2, 0.15, 0.2, 5), leaf(l0, 0.16, 0.8, -0.1, 0.19, 0.13, 0.19, 6), leaf(l1, -0.14, 0.8, 0.1, 0.19, 0.13, 0.19, 7)]);
+  if (spec.shape === 'bush' && preset2?.natural) return shrubShape(spec, mergeColored, puff);
   if (spec.shape === 'bush') return done([leaf(l0, 0, 0.42, 0, 0.5, 0.42, 0.5, 1), leaf(l1, 0.34, 0.3, 0.12, 0.34, 0.3, 0.34, 2), leaf(l2, -0.28, 0.28, -0.2, 0.32, 0.28, 0.32, 3)]);
   // Pots are not all one pot. Besides the big terracotta tub: a glazed pot of flowers, the long plastic planter that stands along a wall with a row of
   // bedding plants in it, and a small tree in a plain black nursery pot.
@@ -333,7 +336,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
   { const under = []; for (const [species, items] of Object.entries(bySpecies)) { const sp = spec.species[species], small = sp.shape.startsWith('pot') || sp.shape === 'bush';
       for (const t of items) { const r = small ? 0.62 * t.sx : Math.min(2.4, 0.6 + 0.2 * t.sx); const hx = (surface.heightAt(t.x + r, t.z) - surface.heightAt(t.x - r, t.z)) / (2 * r), hz = (surface.heightAt(t.x, t.z + r) - surface.heightAt(t.x, t.z - r)) / (2 * r), n = Math.hypot(hx, hz, 1);
         under.push({ x: t.x, y: surface.heightAt(t.x, t.z), z: t.z, rx: r, up: [-hx / n, 1 / n, -hz / n] }); } }   // the soft shadow lies on the slope (level, it stood out of a hillside as a black ellipse)
-    if (under.length) group.add(contactShadows(under, 'Contact shadows (plants)')); }
+    if (under.length) group.add(contactShadows(under, 'Contact shadows (plants)')); }                    // (they end where the plants end: buildTrees' lod, below)
   if(preset.architecturalDetail) {
     // Use the directional irradiance after shadow sampling. A leaf facing
     // away from the sun can transmit light even when Lambert diffuse is zero.
@@ -365,10 +368,14 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
           #include <opaque_fragment>`);
     };
   }
+  shrubKinds(bySpecies, spec, preset, scene.origin);
+  const lod = treeLod(); group.userData.lod = lod; group.userData.spec = spec;                        // how far each is drawn, and as what (style/foliage.js)
+  const plain = new Map([material, barkMaterial, cardMaterial].map(m => { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; lod.fade(m); return [m, c]; })); { const shade = group.getObjectByName('Contact shadows (plants)'); if (shade) lod.fade(shade.material, true); }   // (pots keep materials that do not thin out: they have no far picture)
   for (const [species, items] of Object.entries(bySpecies)) if (items.length) { yield 'species';
-    const { core, trunk, fringe } = treeGeometry(spec.species[species],preset.architecturalDetail && spec.species[species].height[1]>2.5);
+    const { core, trunk, fringe } = treeGeometry(spec.species[species],preset.architecturalDetail && spec.species[species].height[1]>2.5, preset);
     // pots and shrubs are small: split by area and drawn only within 110 m. Trees are always drawn.
-    const small = spec.species[species].shape.startsWith('pot') || spec.species[species].shape === 'bush', place = (g, m, name) => small ? group.add(...instancedByArea(g, m, items, name, 110)) :
+    const far = !spec.species[species].shape.startsWith('pot');                                           // (pots stay street furniture; shrubs and trees go on as pictures of themselves beyond the leaves' reach)
+    const small = spec.species[species].shape.startsWith('pot') || spec.species[species].shape === 'bush', place = (g, m, name) => far ? group.add(...lod.split(g, m, items, name)) : small ? group.add(...instancedByArea(g, plain.get(m), items, name, 110)) :
       preset.architecturalDetail && items.length*g.attributes.position.count>96000 ?
         group.add(...instancedByArea(g,m,items,name,null,110)) : group.add(instanced(g,m,items,name));
     if (core) place(core, material, 'Tree ' + species);
@@ -391,9 +398,11 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
           depthPacking:THREE.RGBADepthPacking, map:cardMaterial.map,
           alphaTest:cardMaterial.alphaTest, side:THREE.DoubleSide
         }),{strength:.034,flutter:.022});
+        if (far) lod.fade(depth);
         for(let i=start;i<group.children.length;i++) group.children[i].customDepthMaterial=depth;
       }
     }
+    if (far) lod.kind(species, [[core, material], [trunk, barkMaterial], [fringe, cardMaterial]], items);
     count += items.length;
   }
   group.userData.count = count;
@@ -685,7 +694,8 @@ function guardrail() {                                                          
 export function* buildLotEdges(scene, preset, surface, lots = []) {
   const snowy = preset.conditions?.weather === 'snow';
   const spec = preset.props.lotEdge, group = new THREE.Group(); group.name = 'Lot edges';
-  if (!spec || (!lots.length&&!surface.sites?.hedges.length)) return group;
+  if (!spec || (!lots.length&&!surface.sites?.hedges.length&&!(preset.natural&&scene.areas.some(a=>a.was==='flowerbed')))) return group;
+  const cloud = preset.natural ? leafCloud(preset) : null;                                       // the leaves of hedges and beds (style/shrubs.js)
   const cellSize = 14, hash = new Map(), keyOf = (x, z) => Math.floor(x / cellSize) + ',' + Math.floor(z / cellSize);
   lots.forEach((lot, id) => { lot.id = id; const k = keyOf(lot.x, lot.z); (hash.get(k) || hash.set(k, []).get(k)).push(lot); });
   const nearest = (x, z) => {
@@ -824,7 +834,7 @@ export function* buildLotEdges(scene, preset, surface, lots = []) {
     if (snowy) { const w = st.t * 0.95, L = (o, h) => [[ax - dz * o, ya + ha + h, az + dx * o], [bx - dz * o, yb + hb + h, bz + dx * o]];
       const rows = [L(-w, -0.1), L(-w * 0.7, 0.05), L(0, 0.09), L(w * 0.7, 0.05), L(w, -0.1)]; for (let q = 0; q < 4; q++) batch.quad('hedgesnow', rows[q][0], rows[q][1], rows[q + 1][1], rows[q + 1][0]); }
     // Sprays of leaves stand out all over it, as on the trees: without them the hedge was a smooth green loaf with a blurred picture on it.
-    { const n = Math.max(3, Math.round(len * 5)); for (let q = 0; q < n; q++) { const r1 = (hash2(Math.round(ax * 31) + q * 7, Math.round(az * 29) - q * 3) % 1000) / 1000, r2 = (hash2(Math.round(az * 37) - q * 5, Math.round(ax * 23) + q * 11) % 1000) / 1000, r3 = (hash2(q * 13 + Math.round(ax * 17), q * 19 + Math.round(az * 41)) % 1000) / 1000;
+    if (cloud) cloud.hedge(ax, az, bx, bz, ya, yb, ha, hb, st.t, dx, dz, len); else { const n = Math.max(3, Math.round(len * 5)); for (let q = 0; q < n; q++) { const r1 = (hash2(Math.round(ax * 31) + q * 7, Math.round(az * 29) - q * 3) % 1000) / 1000, r2 = (hash2(Math.round(az * 37) - q * 5, Math.round(ax * 23) + q * 11) % 1000) / 1000, r3 = (hash2(q * 13 + Math.round(ax * 17), q * 19 + Math.round(az * 41)) % 1000) / 1000;
         const t = (q + r1) / n, cx0 = ax + (bx - ax) * t, cz0 = az + (bz - az) * t, gy = ya + (yb - ya) * t, hh = ha + (hb - ha) * t, s2 = r2 < 0.5 ? -1 : 1, top = r3 > 0.62;
         const hy = top ? hh - 0.04 : 0.18 + r3 * (hh - 0.2) / 0.62, out = top ? st.t * (r2 - 0.5) * 1.2 : st.t * (hy > hh * 0.75 ? 0.9 : 1.12) * s2, px = cx0 - dz * out, pz = cz0 + dx * out, py = gy + hy;
         const sz = 0.2 + r1 * 0.16, ox = top ? 0 : -dz * s2, oz = top ? 0 : dx * s2, lean = top ? 1 : 0.45, ang = r1 * 6.283, tx = top ? Math.cos(ang) : dx, tz = top ? Math.sin(ang) : dz;
@@ -861,7 +871,7 @@ export function* buildLotEdges(scene, preset, surface, lots = []) {
   }
   group.userData.mappedHedge=mappedHedge;
   // Hedges do not sway. Sway grows with height above the base, but a hedge carries the ground height itself, so the higher up a hill, the more it would writhe
-  const hedge = new THREE.MeshStandardMaterial({ map: foliageTexture(), color: '#5f8250', roughness: 1, side: THREE.DoubleSide });
+  const hedge = new THREE.MeshStandardMaterial({ map: foliageTexture(), color: cloud ? (snowy ? '#8d9a8c' : '#3a4a28') : '#5f8250', roughness: 1, side: THREE.DoubleSide });
   const hedgeSnow = new THREE.MeshStandardMaterial({ color: '#eef2f5', roughness: 0.9, side: THREE.DoubleSide });
   const hedgeCards = new THREE.MeshStandardMaterial({ map: leafCardTexture(), color: snowy ? '#b9c9bd' : '#7fa56a', alphaTest: 0.45, roughness: 1, side: THREE.DoubleSide });
   { const details = fine.meshes(); if (details.length) group.add(...details); }
@@ -870,6 +880,7 @@ export function* buildLotEdges(scene, preset, surface, lots = []) {
   gardenLeaves.color.set(snowy?'#c0ccc2':'#59763b');
   let concrete;
   addAll(group, batch.meshes(key => key==='cast' ? (concrete ||= new THREE.MeshStandardMaterial({map:castConcreteTexture('#a8a59f'),side:THREE.DoubleSide,roughness:.86})) : key==='garden' ? gardenLeaves : key === 'hedge' ? hedge : key === 'hedgesnow' ? hedgeSnow : key === 'hedgecard' ? hedgeCards : key === 'block' ? blockWall : key === 'wood' ? planks : new THREE.MeshStandardMaterial({ color: key.slice(2), roughness: 0.92, side: THREE.DoubleSide })));
+  if (cloud) { for (const a of scene.areas) if (a.was === 'flowerbed') cloud.bed(a.rings, surface, scene.origin); yield* cloud.build(group); }
   group.userData.count = count;
   return group;
 }

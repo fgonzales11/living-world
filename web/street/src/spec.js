@@ -143,7 +143,7 @@ function buildAreas(raw, preset) {
   const areas = [], zones = [];
   for (const a of raw.areas) {
     const kind = preset.areaClass[a.class];
-    if (kind) areas.push({ rings: a.rings, kind, ...(a.class === 'pier' ? { pier: a.floating ? 'float' : a.subclass || 'pier' } : {}) });
+    if (kind) areas.push({ rings: a.rings, kind, was: a.subclass || a.class, ...(a.class === 'pier' ? { pier: a.floating ? 'float' : a.subclass || 'pier' } : {}) });
     const zone = preset.zoneClass[a.class];
     if (zone) zones.push({ rings: a.rings, kind: zone });
   }
@@ -458,6 +458,7 @@ export function* sceneSteps(raw, preset, options={}) {
     name: raw.name, center: raw.center, size: raw.size, credits: raw.credits, preset: preset.name,
     ...(raw.fringe?{fringe:raw.fringe}:{}),
     ...(raw.around?{around:raw.around}:{}),
+    ...(raw.far?{far:raw.far}:{}),
     ...(raw.hung?{hung:raw.hung}:{}),
     terrain: raw.terrain || null,
     ...(raw.outside ? { outside: raw.outside } : {}),
