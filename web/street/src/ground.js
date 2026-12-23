@@ -1101,9 +1101,9 @@ export function* buildBridges(scene, preset, surface) {
       along += len;
       if (lead) continue;                                                // the extended part is deck surface only
       if (road.sidewalk) for (const side of [-1, 1]) {
-        const s0 = side * (w - road.sidewalk), s1 = side * w, kerb = 0.14;
-        batch.quad('sidewalk', P(ax, az, ay, s0, kerb), P(bx, bz, by, s0, kerb), P(bx, bz, by, s1, kerb), P(ax, az, ay, s1, kerb), uv(tiles.sidewalk, s0, s1));
-        batch.quad('kerb', P(ax, az, ay, s0, top), P(bx, bz, by, s0, top), P(bx, bz, by, s0, kerb), P(ax, az, ay, s0, kerb));
+        const s0 = side * (w - road.sidewalk), s1 = side * w, ka = surface.deckKerb(bridge, i - 1 - (leads[0] ? 1 : 0)), kb = surface.deckKerb(bridge, i - (leads[0] ? 1 : 0));
+        batch.quad('sidewalk', P(ax, az, ay, s0, ka), P(bx, bz, by, s0, kb), P(bx, bz, by, s1, kb), P(ax, az, ay, s1, ka), uv(tiles.sidewalk, s0, s1));
+        batch.quad('kerb', P(ax, az, ay, s0, top), P(bx, bz, by, s0, top), P(bx, bz, by, s0, kb), P(ax, az, ay, s0, ka));
       }
       const big = bridge.width > 6, lipLow = big ? -0.2 : -0.14, flange = big ? 0.14 : 0.08;
       for (const side of [-1, 1]) {

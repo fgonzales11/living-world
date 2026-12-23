@@ -37,17 +37,19 @@ function leftHandGraph(roads, size, { rules = ROAD_RULES, overrides = {}, osm = 
   const pointAt = (k, d) => { const { r } = src[k], s = cuts[k].s; let i = 1; while (i < s.length - 1 && s[i] < d) i++; const t = (d - s[i - 1]) / ((s[i] - s[i - 1]) || 1), a = r.points[i - 1], b = r.points[i]; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
   const addCut = (k, d) => { const c = cuts[k]; if (d < 2 || d > c.length - 2) return; for (const e of c.at) if (Math.abs(e - d) < 3) return; c.at.add(d); };
   for (let a = 0; a < src.length; a++) for (let b = a + 1; b < src.length; b++) { const A = src[a].r, B = src[b].r; if (Boolean(A.bridge) !== Boolean(B.bridge)) continue;
+    if (!A.bridge || (A.layer || 0) === (B.layer || 0))                    // (two flyovers on different levels only pass over one another)
     for (let i = 1; i < A.points.length; i++) for (let j = 1; j < B.points.length; j++) { const [x1, z1] = A.points[i - 1], [x2, z2] = A.points[i], [x3, z3] = B.points[j - 1], [x4, z4] = B.points[j], den = (x2 - x1) * (z4 - z3) - (z2 - z1) * (x4 - x3);
       if (Math.abs(den) > 1e-9) { const t = ((x3 - x1) * (z4 - z3) - (z3 - z1) * (x4 - x3)) / den, u = ((x3 - x1) * (z2 - z1) - (z3 - z1) * (x2 - x1)) / den;
         if (t >= -1e-6 && t <= 1 + 1e-6 && u >= -1e-6 && u <= 1 + 1e-6) { addCut(a, cuts[a].s[i - 1] + t * (cuts[a].s[i] - cuts[a].s[i - 1])); addCut(b, cuts[b].s[j - 1] + u * (cuts[b].s[j] - cuts[b].s[j - 1])); } } }
     for (const [k, o, R, O] of [[a, b, A, B], [b, a, B, A]]) for (const end of [O.points[0], O.points.at(-1)]) for (let i = 1; i < R.points.length; i++) { const [ax, az] = R.points[i - 1], [bx, bz] = R.points[i], L = Math.hypot(bx - ax, bz - az) || 1, t = Math.max(0, Math.min(1, ((end[0] - ax) * (bx - ax) + (end[1] - az) * (bz - az)) / (L * L)));
         if (Math.hypot(ax + (bx - ax) * t - end[0], az + (bz - az) * t - end[1]) < 1.5) addCut(k, cuts[k].s[i - 1] + t * L); } }
   // 2. nodes (points within 3 m are one junction), in a fixed order: north to south, then west to east
-  const nodes = []; const nodeAt = p => { let n = nodes.find(q => Math.hypot(q.x - p[0], q.z - p[1]) < 3); if (!n) nodes.push(n = { x: p[0], z: p[1], arms: [] }); return n; };
+  // (a street that ends under a flyover does not lead onto it: the two are one junction only where they touch)
+  const nodes = [], decks = new Map(); const nodeAt = (p, up) => { let n = nodes.find(q => Math.hypot(q.x - p[0], q.z - p[1]) < (decks.get(q) === up || decks.get(q) === null ? 3 : 0.8)); if (!n) { nodes.push(n = { x: p[0], z: p[1], arms: [] }); decks.set(n, up); } else if (decks.get(n) !== up) decks.set(n, null); return n; };
   const pieces = []; src.forEach(({ r, index }, k) => { const at = [...cuts[k].at].sort((p, q) => p - q), s = cuts[k].s;
     for (let c = 1; c < at.length; c++) { const d0 = at[c - 1], d1 = at[c], pts = [pointAt(k, d0), ...r.points.filter((_, i) => s[i] > d0 + 0.05 && s[i] < d1 - 0.05), pointAt(k, d1)]; pieces.push({ r, source: index, pts, length: d1 - d0 }); } });
   pieces.sort((p, q) => p.pts[0][1] - q.pts[0][1] || p.pts[0][0] - q.pts[0][0] || p.pts.at(-1)[1] - q.pts.at(-1)[1] || p.pts.at(-1)[0] - q.pts.at(-1)[0]);
-  for (const p of pieces) { p.a = nodeAt(p.pts[0]); p.b = nodeAt(p.pts.at(-1)); }
+  for (const p of pieces) { p.a = nodeAt(p.pts[0], Boolean(p.r.bridge)); p.b = nodeAt(p.pts.at(-1), Boolean(p.r.bridge)); }
   nodes.sort((p, q) => p.z - q.z || p.x - q.x); nodes.forEach((n, i) => { n.id = `J${i}`; });
   // 3. segments and lanes
   const offsetLine = (pts, off) => pts.map((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L; return [p[0] + dz * off, p[1] - dx * off]; });   // off > 0: to the left of the way the line runs
