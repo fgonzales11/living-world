@@ -86,7 +86,8 @@ const PANE = shader => {                                                    // a
 /** The materials of all vehicles. skin: what the style does to each (the 'code' style marks them). */
 export function vehicleMaterials(skin = m => m) {
   const lamp = (color, emissive, k, more = {}) => { const m = new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: k, vertexColors: true, roughness: 0.2, ...more }); m.onBeforeCompile = GLOW; m.customProgramCacheKey = () => 'vehicle-lamp'; return m; };
-  const fine = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.0, envMap: surroundingsFor('day'), envMapIntensity: 1.5 });   // a metallic base under lacquer, as the car one drives has fine.onBeforeCompile = COAT; fine.customProgramCacheKey = () => 'vehicle-coat';
+  const fine = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45, clearcoat: 1, clearcoatRoughness: 0.0, envMap: surroundingsFor('day'), envMapIntensity: 1.5 });   // a metallic base under lacquer, as the car one drives has
+  fine.onBeforeCompile = COAT; fine.customProgramCacheKey = () => 'vehicle-coat';
   const plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.35 }); plain.onBeforeCompile = LIT; plain.customProgramCacheKey = () => 'vehicle-lit';
   const M = { fine, plain,
     glass: new THREE.MeshPhysicalMaterial({ color: '#6f8f8b', vertexColors: true, roughness: 0.0, metalness: 0, ior: 1.52, specularIntensity: 1, clearcoat: 1, clearcoatRoughness: 0, transparent: true, depthWrite: false, envMap: surroundingsFor('day'), envMapIntensity: 2.4 }),   // each pane and lens has its own tint and clearness, in its corners' colours
