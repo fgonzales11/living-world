@@ -11,7 +11,7 @@ export function edgePavement(parent,apron,edge,size){
     road=ctx.createPattern(groundPattern('asphalt','#535661','#35373b',47,128,true),'repeat');
     paving=ctx.createPattern(groundPattern('paving','#b5ada1','#88847c',25,64,true),'repeat');
     for(const p of [road,paving])p.setTransform(new DOMMatrix().scale(1/scale));
-    map=new THREE.CanvasTexture(c);map.flipY=false;map.colorSpace=THREE.SRGBColorSpace;
+    map=new THREE.CanvasTexture(c);map.userData.painted=true;map.flipY=false;map.colorSpace=THREE.SRGBColorSpace;
     map.repeat.setScalar((size+300)/span);map.anisotropy=4;
     const mat=new THREE.MeshLambertMaterial({map,alphaTest:.65,side:THREE.DoubleSide,
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});

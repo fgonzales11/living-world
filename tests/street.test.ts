@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { oneway, pieces, spanOf } from '../web/src/street/raw.ts';
 import { regionOf } from '../web/src/street/region.ts';
-import { easeOff, fits, nextTown, readStart, runway, seasonAt, streetWeather } from '../web/src/street/walk.ts';
+import { easeOff, fits, nextTown, readStart, runway, seasonAt, SIDE_LITE, stickAt, streetWeather } from '../web/src/street/walk.ts';
 import { dress, hand, setDress, trades, words } from '../web/street/src/dress.js';
+// @ts-expect-error plain JavaScript
+import { halve, large } from '../web/street/src/style/slim.js';
 
 type Pt = [number, number];
 
@@ -10,6 +12,18 @@ describe('the address of a street', () => {
   it('reads where, when and how large', () => expect(readStart('?at=48.857,2.359&name=Paris&size=430&hour=18.6&weather=rain&season=autumn')).toEqual({ at: { lat: 48.857, lon: 2.359 }, name: 'Paris', size: 450, hour: 18.5, weather: 'rain', season: 'autumn', matrix: false }));
   it('asks for a place when there is none, or none on earth', () => { for (const q of ['', '?at=', '?at=paris', '?at=95,10', '?at=10']) expect(readStart(q).at).toBeNull(); });
   it('ignores what it does not know', () => expect(readStart('?at=0,0&weather=frogs&season=x&hour=noon')).toMatchObject({ at: { lat: 0, lon: 0 }, hour: null, weather: null, season: null }));
+});
+
+describe('a phone or a tablet', () => {
+  it('is given a smaller square, unless the address asks for a size', () => { expect(readStart('?at=1,2', SIDE_LITE).size).toBe(250); expect(readStart('?at=1,2&size=400', SIDE_LITE).size).toBe(400); expect(readStart('?at=1,2').size).toBe(500); });
+  it('walks where the thumb points', () => {
+    expect(stickAt(3, -4, 50)).toEqual({ x: 0, y: 0 }); expect(stickAt(0, -25, 50)).toEqual({ x: 0, y: 0.5 });
+    const far = stickAt(300, 400, 50); expect(far.x).toBeCloseTo(0.6); expect(far.y).toBeCloseTo(-0.8);
+  });
+  it('halves pictures by the mean, and leaves the lettering of small signs', () => {
+    expect(halve({ data: new Uint8Array([0, 0, 0, 255, 4, 8, 0, 255, 0, 0, 0, 255, 4, 8, 0, 255]), width: 2, height: 2 })).toEqual({ data: new Uint8Array([2, 4, 0, 255]), width: 1, height: 1 });
+    expect(large('map', 512, 128)).toBe(false); expect(large('map', 512, 512)).toBe(true); expect(large('normalMap', 256, 256)).toBe(true);
+  });
 });
 
 describe('walking on', () => {
