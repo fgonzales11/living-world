@@ -105,7 +105,7 @@ g.HAKONIWA_START = {
   onTown(at: { game: any; state: any }) {
     current = at; unveil(); rideButton(at.game.ride);
     // where something has happened one arrives beside it, looking at it: once, not again when the hour or the weather is changed
-    const inc = at.state.world?.incident; if (inc && !shown) { shown = true; if (at.game.goTo(inc.stand[0], inc.stand[1])) { const p = at.game.player.position; at.game.face(inc.look[0] - p.x, inc.look[1] - p.z); } }
+    const inc = at.state.world?.incident; if (inc && !shown) { shown = true; if (at.game.goTo(inc.stand[0], inc.stand[1])) { const p = at.game.player.position; at.game.face(inc.look[0] - p.x, inc.look[1] - p.z, true); } }   // (true: the camera comes round behind, so that the view is of it too)
   },
 };
 
