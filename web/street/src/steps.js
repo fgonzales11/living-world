@@ -10,7 +10,7 @@ export function* flatNormals(pos) {
     const x = pos[i + 3], y = pos[i + 4], z = pos[i + 5], ax = pos[i + 6] - x, ay = pos[i + 7] - y, az = pos[i + 8] - z, bx = pos[i] - x, by = pos[i + 1] - y, bz = pos[i + 2] - z;
     let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx; const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; nx /= l; ny /= l; nz /= l;
     out[i] = out[i + 3] = out[i + 6] = nx; out[i + 1] = out[i + 4] = out[i + 7] = ny; out[i + 2] = out[i + 5] = out[i + 8] = nz;
-    if (i % 900000 === 899991) yield 'normals';
+    if (i % 180000 === 179991) yield 'normals';
   }
   return out;
 }

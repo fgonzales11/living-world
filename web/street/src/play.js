@@ -19,6 +19,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { C } from './surface.js';
 import { t } from './i18n.js';
 import { createWarm } from './style/warm.js';
+import { lighten, restored } from './style/lighten.js';
 import { createPostPipeline, stabiliseSunShadow } from './style/post-pipeline.js';
 import { turnDepth } from './style/depth.js';
 import { holdWall } from './style/street-glass.js';
@@ -249,6 +250,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     if (!next.water?.userData.reflection) mirror.target.dispose();
     auto.frames = 0; auto.time = 0; auto.skip = true;   // a new town is measured afresh
     world = next; if (backdropOn != null) world.setBackdrop?.(backdropOn); world.setQuality?.();
+    lighten(renderer.getContext(), world.city, world.environment);   // the big shapes are kept by the graphics card alone from here on
     if (code) { if (!world.signed) world.environment.add(buildCodeSigns(world.lots || [], world.scene.buildings)); grain = streetGrain(world.scene.roads); }
     parkedAt = null; life.enter(world, shift && stay ? [...shift, 0] : null);
     scene3.add(world.city, world.environment);
@@ -305,6 +307,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   function* ready(next, shift) {
     if (code) { next.environment.add(buildCodeSigns(next.lots || [], next.scene.buildings)); next.signed = true; yield 'signs'; }
     life.prepare(next); yield 'traffic';
+    lighten(renderer.getContext(), next.city, next.environment); yield 'lighten';
     surfaceFinish(next.city, finishMode === 'real'); next.urbanNight?.(finishMode === 'real'); next.setQuality?.(); yield 'finish';
     const stage = new THREE.Scene(), target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }), eye = new THREE.PerspectiveCamera(50, 1, 0.2, 6000), lights = [], solids = [], seen = new Set();
     next.city.updateMatrixWorld(); next.environment.updateMatrixWorld(); yield 'matrices';
@@ -461,7 +464,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     return new Promise(resolve => out.toBlob(resolve, 'image/png'));
   }
 
-  async function exportGLB() { return new GLTFExporter().parseAsync(world.city, { binary: true }); }
+  async function exportGLB() { return restored(renderer, world.city, () => new GLTFExporter().parseAsync(world.city, { binary: true })); }   // (style/lighten.js)
 
   function startRecording(credits = []) {
     if (recording) return;
