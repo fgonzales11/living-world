@@ -23,5 +23,7 @@ export function beyondField(scene, s) {
   const broad = (x, z, r) => { const far = O ? Math.min(1, (half + O.reach - r) / Math.max(Math.abs(x), Math.abs(z))) : 1; x *= far; z *= far; let n = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (wet(x + a * r * 0.8, z + b * r * 0.8)) n++; return n > 4; };
   /** y: its floor, at the lowest ground it stands on; up: how much higher the ground is at its highest corner. */
   const place = (x, z, w, dp, mapped) => { if (!mapped && nearWater(x, z, Math.max(w, dp) / 2 + 6)) return null; if (wet(x, z)) return { y: level(x, z) + 0.4, up: 0.5 }; const r = Math.min(w, dp) * 0.45, l = [heightAt(x, z), heightAt(x - r, z - r), heightAt(x + r, z - r), heightAt(x - r, z + r), heightAt(x + r, z + r)], y = Math.min(...l); return { y, up: Math.min(6, Math.max(...l) - y) }; };
-  return { base, wet, broad, level, heightAt, nearWater, place, reach: O?.reach || 0 };
+  /** How far a made-up line can go on from (x, z): over a river, but not out to sea. */
+  const dryRun = (x, z, dx, dz, reach, span = 160) => { let from = -1; for (let t = 4; t <= reach; t += 8) { if (!wet(x + dx * t, z + dz * t)) { from = -1; continue; } if (from < 0) from = t - 4; if (t - from >= span) return from; } return from < 0 ? reach : from; };
+  return { base, wet, broad, level, heightAt, nearWater, place, dryRun, reach: O?.reach || 0 };
 }

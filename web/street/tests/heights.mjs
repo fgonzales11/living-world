@@ -29,11 +29,12 @@ for (const terrain of [null, land(() => 5)]) { // one road over another: clear o
   assert.ok(Math.abs(f.base - surface.heightAt(26, -11.4)) < 0.6, 'the floor lies at the street side'); assert.ok(f.low <= Math.min(...ring.map(p => surface.heightAt(p[0], p[1]))), 'the walls reach the lowest ground');
 }
 { // a shore: land and water each at its own level up to the line between them, and a house out in the water stands clear of it
-  const { scene, surface } = town({ terrain: land((x) => x < 0 ? 3 : 0), water: [{ rings: [[[0, -150], [150, -150], [150, 150], [0, 150], [0, -150]]], kind: 'ocean' }], roads: [road([[-10, -140], [-10, 140]], 'secondary')], outside: { n: 60, cell: 10, reach: 150, rows: Array.from({ length: 3600 }, (_, i) => i % 60 >= 30 ? '1' : '0').join('') } });
+  const { scene, surface } = town({ terrain: land((x) => x < 0 ? 3 : 0), water: [{ rings: [[[0, -150], [150, -150], [150, 150], [0, 150], [0, -150]]], class: 'ocean' }], roads: [road([[-10, -140], [-10, 140]], 'secondary')], outside: { n: 60, cell: 10, reach: 150, rows: Array.from({ length: 3600 }, (_, i) => i % 60 >= 30 ? '1' : '0').join('') } });
   assert.ok(surface.wet.at(20, 0) && !surface.wet.at(-3, 0)); const sea = surface.waterAt(20, 0);
   for (let z = -100; z <= 100; z += 10) assert.ok(surface.heightAt(-10, z) > sea + 0.3, 'the street by the water is dry');
   const f = footing(surface, [[40, 0], [50, 0], [50, 8], [40, 8]]); assert.equal(f.deck, 'piles'); assert.ok(f.base >= f.water + 1); assert.ok(f.low < f.base);
   const out = beyondField(scene, surface); assert.ok(out.wet(220, 0) && !out.wet(-220, 0)); assert.equal(out.place(220, 0, 10, 10), null, 'no house is made up in the sea'); assert.ok(out.place(-220, 0, 10, 10).y > sea);
+  assert.equal(out.dryRun(148, 0, 1, 0, 640), 0, 'a railway does not run on over the sea'); assert.equal(out.dryRun(-148, 0, -1, 0, 640), 640);
   const cuts = shoreCut(surface); assert.ok(cuts && typeof cuts.cell === 'function');
 }
 console.log('Heights: flyover, hillside, footing, shore and beyond passed');

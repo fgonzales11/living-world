@@ -121,7 +121,7 @@ export function* townSteps(scene, preset, options = {}) {
         const ends = [];
         for (const [list, elevated] of [[scene.roads.filter(r => r.kind === 'rail'), false], [scene.viaducts || [], true]]) for (const road of list) { const P = road.points, n = P.length; if (n < 3) continue;
           for (const [e, b] of [[P[n - 1], P[Math.max(0, n - 6)]], [P[0], P[Math.min(n - 1, 5)]]]) { const len = Math.hypot(e[0] - b[0], e[1] - b[1]); if (len < 1 || Math.max(Math.abs(e[0]), Math.abs(e[1])) < half - 6) continue; ends.push({ x: e[0], z: e[1], dx: (e[0] - b[0]) / len, dz: (e[1] - b[1]) / len, elevated }); } }
-        for (const r of ends) { const y0 = surface.heightAt(inside(r.x), inside(r.z)), HIGH = preset.rails?.viaductHeight || 6.4, L = reach, steps = 16, px = -r.dz, pz = r.dx; railRuns.push(r);
+        for (const r of ends) { const y0 = surface.heightAt(inside(r.x), inside(r.z)), HIGH = preset.rails?.viaductHeight || 6.4, L = out.dryRun(r.x, r.z, r.dx, r.dz, reach), steps = 16, px = -r.dz, pz = r.dx; if (L < 12) continue; railRuns.push(r);
           const at = (t, o, up2) => { const x = r.x + r.dx * t + px * o, z = r.z + r.dz * t + pz * o, y = r.elevated ? y0 + HIGH : Math.max(out.heightAt(x, z), out.wet(x, z) ? out.level(x, z) + 1.2 : -Infinity); return [x, y + up2, z]; };
           for (let k = 0; k < steps; k++) { const t0 = L * k / steps, t1 = L * (k + 1) / steps, pale = ease((t0 + t1) / 2 / L) * 0.9;
             if (r.elevated) { quad(at(t0, -2.3, -0.1), at(t1, -2.3, -0.1), at(t1, 2.3, -0.1), at(t0, 2.3, -0.1), '#b9b6ad', pale); for (const o of [-2.3, 2.3]) quad(at(t0, o, -0.9), at(t1, o, -0.9), at(t1, o, 0.75), at(t0, o, 0.75), '#a9a69d', pale);
