@@ -124,6 +124,8 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
         else if (start >= 0 && s[4] - last > 3) { spans.push([start, last]); start = -1; }
       }
       if (start >= 0) spans.push([start, last]);
+      // (where a marked bridge stops a metre or two short of the bank, the bank comes out to meet it: the road had a hole there)
+      for (const tail of [samples, samples.slice().reverse()]) { let k = 0; while (k < tail.length && k < 5 && isWet(tail[k])) k++; if (k && k < 5 && k < tail.length && bridged.at(tail[0][0], tail[0][1])) strokeLine(wet, tail.slice(0, k + 1), road.width + (road.sidewalk || 0) * 2 + 1, 0); }
       const narrow = road.kind === 'footpath' || road.kind === 'steps' || road.kind === 'promenade';
       for (let i = spans.length - 1; i >= 0; i--) {
         const [s0, s1] = spans[i];

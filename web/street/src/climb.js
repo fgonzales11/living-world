@@ -14,7 +14,7 @@ function* needs(order, profiles, byRoad, waterNear, dip = null) {
   for (const p of order) { yield 'climb needs'; const dug = new Map();
     for (const { k, q, j } of p.under) { const g = profiles[q], o = byRoad.get(q); if (!g && !o) continue; const J = g ? Math.min(g.xs.length - 1, j) : j, gap = room((g || o).road, p.road) - 0.35;
       let need = (g ? g.hs[J] : Math.max(o.least[j], o.on[0] ?? -Infinity, o.on[1] ?? -Infinity)) + gap; if (need === -Infinity) continue;
-      const short = need - p.cap[k]; if (dip && g && short > 0.05 && !p.free.some(Boolean) && (!WALK.has(p.road.kind) || WALK.has(g.road.kind))) { let b = Math.min(DIP, short * (WALK.has(g.road.kind) ? 0.7 : g.road.kind === 'rail' ? 0.15 : 0.6)); const w = waterNear(g.xs[J], g.zs[J]); if (!Number.isNaN(w)) b = Math.min(b, Math.max(0, g.hs[J] - w - 0.8)); if (b > 0.05) { need -= b; if (!(dug.get(g)?.[1] >= b)) dug.set(g, [J, b]); } }
+      const short = need - p.cap[k]; if (dip && g && short > 0.05 && !p.free.some(Boolean) && (!WALK.has(p.road.kind) || WALK.has(g.road.kind))) { const had = g.sunk?.get(J) || 0; let b = Math.min(DIP, (WALK.has(g.road.kind) ? DIP : DIP * 1.5) - had, short * (WALK.has(g.road.kind) ? 0.7 : g.road.kind === 'rail' ? 0.15 : 0.6)); const w = waterNear(g.xs[J], g.zs[J]); if (!Number.isNaN(w)) b = Math.min(b, Math.max(0, g.hs[J] - w - 0.8)); if (b > 0.05) { need -= b; if (!(dug.get(g)?.[1] >= b)) dug.set(g, [J, b]); } }
       p.least[k] = Math.max(p.least[k], need); }
     dip?.(p, dug); }
   for (let round = 0; round < 8; round++) { yield 'climb back'; for (const p of order) { down(p); for (const [k, q, kk] of p.joints) q.least[kk] = Math.max(q.least[kk], p.least[k]); } }
@@ -33,8 +33,9 @@ export function* climbOut(roads, terrain, size) {
       if (!meets.length || meets.some(g => !start(g) || foot && (!WALK.has(g.road.kind) || meets.length > 1)) || meets.length > 1 && meets.some(g => g.road.sidewalk || g.road.kind !== 'arterial' && g.road.kind !== 'rail')) continue;
       for (const g of meets) { const dir = start(g), n = g.xs.length, want = up / ((STEEP[g.road.kind] ?? 0.12) * 0.9) + 3; let far = 0;
         const others = profiles.filter(o => o && o !== g && !meets.includes(o) && o.box[0] < g.box[2] && o.box[2] > g.box[0] && o.box[1] < g.box[3] && o.box[3] > g.box[1]);
+        // (a path that crosses a railway close to its viaduct goes under it as well, where there is room to walk)
         for (let s = 0; s < n; s++) { const j = dir > 0 ? s : n - 1 - s, x = g.xs[j], z = g.zs[j], along = Math.abs(g.ss[j] - g.ss[dir > 0 ? 0 : n - 1]), left = up - along * (STEEP[g.road.kind] ?? 0.12);
-          if (along > 2.5 && left > 0.4 && others.some(o => { const r = WALK.has(o.road.kind) ? 0.8 : 1 + o.road.width * 0.25; for (let i = 0; i < o.xs.length; i++) { const dx = o.xs[i] - x, dz = o.zs[i] - z; if (dx * dx + dz * dz < r * r) { far = -Math.max(0, along - o.road.width / 2 - (o.road.sidewalk || 0) - 1); return true; } } return false; })) break;
+          if (along > 2.5 && others.some(o => { if (g.road.kind === 'rail' && left > 2.8 && WALK.has(o.road.kind)) return false; const r = WALK.has(o.road.kind) ? 0.8 : 1 + o.road.width * 0.25; for (let i = 0; i < o.xs.length; i++) { const dx = o.xs[i] - x, dz = o.zs[i] - z; if (dx * dx + dz * dz < r * r) { far = -Math.max(0, along - o.road.width / 2 - (o.road.sidewalk || 0) - 1); return true; } } return false; })) break;
           far = along; if (along >= want) break; }
         const reach = Math.abs(far); if (reach < 4) continue; const old = cuts.get(g); if (!old) cuts.set(g, [[dir, reach]]); else if (!old.some(c => c[0] === dir)) old.push([dir, reach]); else for (const c of old) if (c[0] === dir) c[1] = Math.max(c[1], reach); } }
     if (!cuts.size) return;
@@ -73,7 +74,7 @@ export function* shareClimb(list, profiles, shared, waterNear, grid, land, inHou
   const byRoad = new Map(list.map(p => [p.i, p])), order = [...list].sort((a, b) => (a.road.layer || 0) - (b.road.layer || 0));
   yield* connect(order, profiles, (g, k) => g.hs[k], land, grid.half, inHouse); yield* caps(order);
   const lifts = [], dips = [];
-  yield* needs(order, profiles, byRoad, waterNear, (p, dug) => { for (const [g, [J, b]] of dug) dips.push([g, J, b, p.road.width / 2 + (p.road.sidewalk || 0) + 2]); });
+  yield* needs(order, profiles, byRoad, waterNear, (p, dug) => { for (const [g, [J, b]] of dug) { (g.sunk ||= new Map()).set(J, (g.sunk.get(J) || 0) + b); dips.push([g, J, b, p.road.width / 2 + (p.road.sidewalk || 0) + 2]); } });
   for (const p of order) for (const e of [0, 1]) if (p.at[e] && !WALK.has(p.road.kind)) { const k = e ? p.xs.length - 1 : 0, up = Math.min(LIFT, p.least[k] - p.on[e]); if (up > 0.05) lifts.push([...p.at[e], up]); }
   if (!lifts.length && !dips.length) return null;
   const up = yield* bank(yield* spread(lifts, shared, 1.5), grid), low = new Float32Array(grid.n ** 2); for (const [g, J, b, wide] of dips) yield* bank(yield* spread([[g, J, b]], shared, wide), grid, low);

@@ -139,7 +139,7 @@ export function* townSteps(scene, preset, options = {}) {
       const edge=district?fringePlan(scene.fringe,half):null;
       // The real town round about, where the map was read for it; what follows makes up the rest.
       const about=district?aroundPlan(scene.around?.buildings,quality.lite?900:Infinity):null;
-      if(about)environment.add(yield* townAround(about,{half,night:mood.night,shadows:!quality.lite,groundAt:(x,z)=>out.wet(x,z)?out.level(x,z)+.4:out.heightAt(x,z),
+      if(about)environment.add(yield* townAround(about,{half,night:mood.night,shadows:!quality.lite,groundAt:(x,z)=>out.wet(x,z)?out.level(x,z)+.4:out.heightAt(x,z),wet:out.wet,
         walls:wallColours(buildings.group),roofs:['#6f7275','#7f8280','#8b8d8a','#66696c','#7a7670',...roofTones.slice(0,3)],pitched:urbanEdge?.18:.7,haze,storeys:(x,z)=>{const m=Math.max(Math.abs(x),Math.abs(z))/half;return district(x/m,z/m);}}));
       if(edge){
         for(const [x,z,w,dp,rot,height] of edge.blocks){
