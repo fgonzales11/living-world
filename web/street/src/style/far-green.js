@@ -55,3 +55,16 @@ export function farPlan(data) {
   const trees = (Array.isArray(data.trees) ? data.trees : []).filter(t => Array.isArray(t) && Number.isFinite(t[0]) && Number.isFinite(t[1])).slice(0, 40000);
   return { extent, half: data.half, reach: data.reach, n: data.coarse.n, cell: data.coarse.cell, coarse: c, fine: f, fineN: data.fine.n, kind: (x, z) => at(c, data.coarse, x, z), blocked: (x, z) => at(f, data.fine, x, z) !== 0 || at(c, data.coarse, x, z) === 255, trees };
 }
+
+/** Which of the trees beyond the square stay when there are more than `most`. dists: every tree's distance from the square, ascending; reach: metres to which trees are drawn
+ *  now; lot(i): the tree's own dice, 0 to 1. Whatever stands within the reach stays, and only what is not drawn at this reach gives way, evenly, so that the ring one sees is
+ *  as full as on any machine. Should the reach alone hold too many, those within it thin evenly (no edge where the nearest end) and nothing past it is kept. Asked again
+ *  when the reach is raised, what gave way can come. Indices, ascending. */
+export function capFar(dists, most, reach, lot) {
+  const n = dists.length, keep = []; let within = 0; while (within < n && dists[within] <= reach) within++;
+  if (n <= most) { for (let i = 0; i < n; i++) keep.push(i); return keep; }
+  if (within > most) { for (let i = 0; i < within && keep.length < most; i++) if (lot(i) < most / within) keep.push(i); return keep; }
+  for (let i = 0; i < within; i++) keep.push(i);
+  for (let i = within; i < n && keep.length < most; i++) if (lot(i) < (most - within) / (n - within)) keep.push(i);
+  return keep;
+}

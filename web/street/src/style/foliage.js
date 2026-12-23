@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { live } from '../steps.js';
 import { quality } from './quality.js';
-import { farPlan } from './far-green.js';
+import { farPlan, capFar } from './far-green.js';
 import { chances, hash2 } from '../geo.js';
 import { instanced } from '../mesh.js';
 import { lifeTime, leafMark } from '../life.js';
@@ -54,7 +54,7 @@ export function treeLod() {
   /** A kind of tree: its three shapes and what they are drawn with, and where it stands in the square. */
   const kind = (name, parts, items) => { kinds.push({ name, parts, row: kinds.length }); for (const t of items) rows.push([t.x, t.y, t.z, t.rot || 0, t.sx, t.sy, kinds.length - 1 + 0.5, t.color ? (t.color.r + t.color.g + t.color.b) / 3 : 1]); };
 
-  let guests = 0, halfSide = 0, nearest = [], hidden = [], hiddenWas = [], ground = null, guestFrom = 0, filled = null, mesh = null, blobs = null, carpet = null, far = null, inside = 0, baked = 0, atlas = null, stage = null;
+  let guests = 0, halfSide = 0, nearest = [], hidden = [], hiddenWas = [], ground = null, guestFrom = 0, filled = null, mesh = null, blobs = null, carpet = null, spare = null, far = null, inside = 0, baked = 0, atlas = null, stage = null;
   const group = new THREE.Group(); group.name = 'Trees far';
 
   /** Stands the trees beyond the square and makes the far picture of every tree. A generator: it yields often. */
@@ -65,7 +65,7 @@ export function treeLod() {
     inside = rows.length; for (const k of kinds) (index[k.name.replace(/ \d$/, '')] ||= []).push(k.row);   // (a kind grown as several individuals has a row for each: style/tree-model.js)
     const edge = v => Math.max(-half + 1, Math.min(half - 1, v)); ground = (x, z) => (surface.beyondHeight ? surface.beyondHeight(x, z) : surface.heightAt(edge(x), edge(z))) - 0.04;
     if (plan && kinds.length) {
-      const origin = scene.origin || [0, 0], here = chances(origin, 5), cell = 3, names = { 1: 'grass', 2: 'wood', 3: 'cemetery' }, most = quality.lite ? 5000 : 70000;
+      const origin = scene.origin || [0, 0], here = chances(origin, 5), cell = 3, names = { 1: 'grass', 2: 'wood', 3: 'cemetery' };
       const put = (name, x, z, size, d) => { const s = spec.species[name]; if (!s || index[name] == null) return; const random = here(x, z), h = (s.height[0] + random() * (s.height[1] - s.height[0])) * size, tone = 0.86 + random() * 0.24, wide = h * (0.9 + random() * 0.25);
         out.push([x, ground(x, z), z, random() * Math.PI * 2, wide, h, index[name][hash2(Math.round(x + origin[0]) * 1.3, Math.round(z + origin[1]) * 1.7) % index[name].length], tone * 0.97, d]); };
       const away = (x, z) => Math.hypot(Math.max(0, Math.abs(x) - half), Math.max(0, Math.abs(z) - half));
@@ -87,11 +87,14 @@ export function treeLod() {
       let n = 0; for (const [x, z, species, height] of plan.trees) { if (++n % 2000 === 0) yield 'trees beyond'; if (plan.kind(x, z) === 255) continue;
         const s = spec.species[species], name = s && index[species] != null ? species : index.broadleaf != null ? 'broadleaf' : kinds.find(k => !/^potted|shrub/.test(k.name))?.name; if (!name) continue;
         put(name, x, z, s && height ? Math.min(1.7, Math.max(0.5, height * 2 / (s.height[0] + s.height[1]))) : 1, away(x, z)); }
-      if (out.length > most) { const keep = most / out.length; for (let i = out.length - 1; i >= 0; i--) if ((hash2(out[i][0], out[i][2]) % 1000) / 1000 > keep) out[i] = null; }
     }
-    yield 'trees beyond'; const list = out.filter(Boolean).sort((p, q) => p[8] - q[8]); far = Float32Array.from(list, t => t[8]);
+    yield 'trees beyond'; let list = out.sort((p, q) => p[8] - q[8]); const most = quality.lite ? 5000 : 70000;
+    // too many: those past the reach drawn now give way first (capFar, style/far-green.js). All are kept in one plain list, so that a longer reach chosen later brings them (update)
+    if (list.length > most) { spare = { most, at: new Float32Array(list.length * 8), d: Float32Array.from(list, t => t[8]), reach: quality.trees }; list.forEach((t, i) => spare.at.set(t.slice(0, 8), i * 8));
+      list = capFar(spare.d, most, spare.reach, i => (hash2(spare.at[i * 8], spare.at[i * 8 + 2]) % 1000) / 1000).map(i => list[i]); }
+    far = Float32Array.from(list, t => t[8]);
     nearest = list.slice(0, 300).map(t => ({ x: t[0], z: t[2], height: t[5], kind: kinds[Math.floor(t[6])]?.name.replace(/ \d$/, '') }));   // (for checking against the next square)
-    const total = inside + GUESTS + list.length; if (!(inside + list.length) || !kinds.length) return group;
+    const total = inside + GUESTS + (spare ? spare.most : list.length); if (!(inside + list.length) || !kinds.length) return group;
     const pos = new Float32Array(total * 4), dim = new Float32Array(total * 4);
     rows.forEach((t, i) => { pos.set(t.slice(0, 4), i * 4); dim.set(t.slice(4, 8), i * 4); }); list.forEach((t, i) => { pos.set(t.slice(0, 4), (inside + GUESTS + i) * 4); dim.set(t.slice(4, 8), (inside + GUESTS + i) * 4); });   // (between the two, room for the next square's own trees: adopt)
     rows.length = 0; yield 'trees beyond';
@@ -190,6 +193,11 @@ export function treeLod() {
         for (let i = 0; i < p.n; i++) { const dx = p.src[i * 16 + 12] - eye.x, dz = p.src[i * 16 + 14] - eye.z, d = dx * dx + dz * dz; if (d > hi * hi || d < lo * lo) continue;
           for (let q = 0; q < 16; q++) a[k * 16 + q] = p.src[i * 16 + q]; if (c) { c[k * 3] = p.col[i * 3]; c[k * 3 + 1] = p.col[i * 3 + 1]; c[k * 3 + 2] = p.col[i * 3 + 2]; } k++; }
         p.mesh.count = k; p.mesh.visible = k > 0; p.mesh.instanceMatrix.needsUpdate = true; if (c) p.mesh.instanceColor.needsUpdate = true; } }
+    if (mesh && spare && spare.reach !== trees) { spare.reach = trees;                      // the person chose another reach: which of the too many stand is settled again
+      const keep = capFar(spare.d, spare.most, trees, i => (hash2(spare.at[i * 8], spare.at[i * 8 + 2]) % 1000) / 1000), P = mesh.geometry.attributes.aPos, D = mesh.geometry.attributes.aDim, first = inside + GUESTS;
+      far = new Float32Array(keep.length); hidden.length = hiddenWas.length = 0;
+      keep.forEach((i, k) => { far[k] = spare.d[i]; for (let q = 0; q < 4; q++) { P.array[(first + k) * 4 + q] = spare.at[i * 8 + q]; D.array[(first + k) * 4 + q] = spare.at[i * 8 + 4 + q]; } });
+      P.needsUpdate = D.needsUpdate = true; }
     if (mesh && far) { let lo = 0, hi = far.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (far[mid] <= trees) lo = mid + 1; else hi = mid; } mesh.geometry.instanceCount = blobs.geometry.instanceCount = inside + GUESTS + lo; }
   }
   /** What the next square holds, once it is built and before one walks into it: its own trees are shown here as their far pictures, in their own places, so that at the

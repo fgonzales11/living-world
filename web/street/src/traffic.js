@@ -103,7 +103,7 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
       town.lampStates.forEach((s, i) => { const d = hyp(s.x - e[0], s.z - e[1]); if (d > near || (s.x - e[0]) * u[0] + (s.z - e[1]) * u[1] < -1) return; let best = 0.75, k = -1; s.approaches.forEach((a, n) => { const same = -(a.from[0] * u[0] + a.from[1] * u[1]); if (same > best) { best = same; k = n; } }); if (k >= 0) { near = d; lane.lamp = [i, k]; } }); }
     const state = lane.lamp ? town.lampStates[lane.lamp[0]]?.approaches[lane.lamp[1]]?.car ?? null : null; lamps.set(lane, state); return state;
   }
-  const BRAKE = 3.2;
+  const BRAKE = 3.2, AHEAD = 2.4, PASS = 0.62;                             // (AHEAD: how far before them people look for someone in their way; PASS: the room two take side by side)
   /** How far a car may still go before it must stand. */
   function room(c, me) {
     const reach = c.v * c.v / (2 * BRAKE) + 9; let free = Infinity; c.why = null; const until = (d, why) => { if (d < free) { free = d; c.why = why; } };
@@ -160,12 +160,22 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
   function walk(p, dt, me) {
     const out = roadway(p.x, p.z);          // on the roadway (a street without a pavement, the mouth of a side street): nobody stops there, for a rest, a red light or someone in the way
     let pace = p.pace; if (out) p.rest = 0; else if ((p.rest -= dt) > 0) pace = 0; else if (random() < dt * 0.012) p.rest = 2 + random() * 6;
-    // step aside for the one who plays, sooner when they come fast; and do not walk into someone's back
+    // step aside for the one who plays, sooner when they come fast
     let ax = 0, az = 0; if (me && !(Math.abs(me.y - p.y) > 2.5)) { const lead = Math.min(1, Math.abs(me.v) * 0.12), sin = Math.sin(me.heading), cos = Math.cos(me.heading), dx = p.x - me.x, dz = p.z - me.z, f = dx * sin + dz * cos, r = dx * cos - dz * sin, reach = me.long + 0.7 + Math.max(0, me.v) * lead;
       if (f > -me.long - 0.7 && f < reach && Math.abs(r) < me.half + 0.95) { const by = (r < 0 ? -1 : 1) * (me.half + 1.05 - Math.abs(r)); ax = cos * by; az = -sin * by; if (f > 0) pace = Math.min(pace, Math.abs(me.v) > 2.5 ? 0 : 0.5); p.rest = Math.min(p.rest, 0); } }
-    const want = [ax ? p.dx + ax : 0, az ? p.dz + az : 0], fast = ax || az ? Math.min(1, dt * (3 + Math.abs(me?.v || 0))) : Math.min(1, dt * 0.8), nx = p.dx + (want[0] - p.dx) * fast, nz = p.dz + (want[1] - p.dz) * fast;
-    if (hyp(nx, nz) < 2.2 && town.walkable(p.x + nx - p.dx, p.z + nz - p.dz, p.y) && (out ? kerbside(p.x + nx - p.dx, p.z + nz - p.dz) : !roadway(p.x + nx - p.dx, p.z + nz - p.dz))) { p.dx = nx; p.dz = nz; }          // (nor steps off the pavement to let someone by)
-    for (const o of people) if (o !== p) { const dx = o.x - p.x, dz = o.z - p.z; if (hyp(dx, dz) < 1.1 && dx * Math.sin(p.heading) + dz * Math.cos(p.heading) > 0.2 && Math.cos(o.heading - p.heading) > 0.5) pace = Math.min(pace, o.v * 0.9); }
+    // and round whoever stands in the way (someone who waits, talks or rests; town.still: those of people.js who stand about), and past whoever comes the other way: each to their own right
+    const sin = Math.sin(p.heading), cos = Math.cos(p.heading), mine = !(ax || az); let other = 0;
+    if (mine) { let by = 0, near = AHEAD;
+      const mind = o => { const dx = o.x - p.x, dz = o.z - p.z; if (Math.abs(dx) > AHEAD + 0.2 || Math.abs(dz) > AHEAD + 0.2 || (o.y != null && Math.abs(o.y - p.y) > 2)) return; const f = dx * sin + dz * cos, l = dx * cos - dz * sin, d = hyp(dx, dz);   // (f: how far ahead, l: how far to the left)
+        if (f < -0.5 || f >= AHEAD || d >= near || Math.abs(l) >= PASS) return; near = d; by = (l >= 0 ? -1 : 1) * (PASS - Math.abs(l)); other = (l >= 0 ? 1 : -1) * (PASS + Math.abs(l)); };   // (also beside one: nobody drifts back into whoever they are passing)
+      for (const o of people) if (o !== p && (o.v < 0.3 || Math.cos(o.heading - p.heading) < -0.3)) mind(o);
+      for (const o of town.still || []) mind(o);
+      if (by) { ax = cos * by; az = -sin * by; } }
+    const free = (nx, nz) => hyp(nx, nz) < 2.2 && town.walkable(p.x + nx - p.dx, p.z + nz - p.dz, p.y) && (out ? kerbside(p.x + nx - p.dx, p.z + nz - p.dz) : !roadway(p.x + nx - p.dx, p.z + nz - p.dz));          // (nobody steps off the pavement to let someone by)
+    const aside = ax || az, fast = !aside ? Math.min(1, dt * 0.8) : mine ? Math.min(1, dt * 2.5) : Math.min(1, dt * (3 + Math.abs(me?.v || 0))); let nx = p.dx + (aside ? ax : -p.dx) * fast, nz = p.dz + (aside ? az : -p.dz) * fast;
+    if (mine && aside && !free(nx, nz)) { nx = p.dx + cos * other * fast; nz = p.dz - sin * other * fast; }   // (no room on that side: round the other)
+    if (free(nx, nz)) { p.dx = nx; p.dz = nz; }
+    for (const o of people) if (o !== p) { const dx = o.x - p.x, dz = o.z - p.z; if (hyp(dx, dz) < 1.1 && dx * sin + dz * cos > 0.2 && Math.abs(dx * cos - dz * sin) < 0.45 && Math.cos(o.heading - p.heading) > 0.5) pace = Math.min(pace, o.v * 0.9); }          // nor into someone's back
     if (out) pace = Math.max(pace, p.pace * 0.7);
     p.v += (pace - p.v) * Math.min(1, dt * 5); p.s += p.v * dt;
     if (p.s > p.track.length - 0.7) { const from = p.track.pts, next = p.whole && p.way.next; if (!(next && setWay(p, next, from))) { p.way = p.way.back || p.way; p.track = track(from.slice().reverse()); p.s = 0.7; p.side = -p.side; p.whole = false; } }
@@ -178,7 +188,7 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
   function addCar(me, eye, first) { const l = pick(lanes), s = 3 + random() * Math.max(0, l.track.length - 8), [x, z] = placeOn(l.track, s), d = hyp(x - me.x, z - me.z);
     if (d < (first ? 14 : limits.carsNear) || d > limits.carsFar || Math.max(Math.abs(x), Math.abs(z)) > town.half - 6 || cars.some(o => hyp(o.x - x, o.z - z) < 17) || (!first && !unseen(x, z, town.ground(x, z, null), eye, limits.carsFar * 0.75))) return; cars.push(newCar(l, s)); }
   function addPerson(me, eye, first) { const w = pick(walks), t = track(w.pts), s = random() * t.length, [x, z] = placeOn(t, s), d = hyp(x - me.x, z - me.z); if (d < (first ? 6 : limits.peopleNear) || d > limits.peopleFar || (!first && !unseen(x, z, town.ground(x, z, null), eye, limits.peopleFar * 0.75))) return;
-    const p = newPerson(w, s); if (p && hyp(p.x - x, p.z - z) < 8 && !people.some(o => hyp(o.x - p.x, o.z - p.z) < 3)) people.push(p); }
+    const p = newPerson(w, s); if (p && hyp(p.x - x, p.z - z) < 8 && !people.some(o => hyp(o.x - p.x, o.z - p.z) < 3) && !(town.still || []).some(o => hyp(o.x - p.x, o.z - p.z) < 1.2)) people.push(p); }
   const drop = (list, i) => { const [o] = list.splice(i, 1); if (list === cars) release(o); };
   function populate(me, eye, first = false) {
     const nc = Math.round(limits.cars * share), np = Math.round(limits.people * share);
