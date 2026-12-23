@@ -342,7 +342,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
         // 2.8 m of the water lies under the wall's foot or in front of it, whichever cell the grid counted it in)
         for (let i = 0; i < n * n; i++) { if (dist[i] < 1 || dist[i] > 3 || hard[i] || src[i] < 0) continue; const wl = waterLevel[src[i]]; if (!(heights[i] - wl >= 1.5)) continue;
           const x = vx0(i % n), z = vx0(Math.floor(i / n)); for (let q = 0; q < 8; q++) if (wet.at(x + Math.cos(q * Math.PI / 4) * 2.8, z + Math.sin(q * Math.PI / 4) * 2.8) === 1) { heights[i] = wl - 0.7; break; } } } } }
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+  for (let r = 0; r < n; r++) { if (r % 64 === 63) yield 'surface shore'; for (let c = 0; c < n; c++) {
     const i = r * n + c;
     if (wetV[i]) continue;
     let top = -Infinity;                                                // keep the bank a little above the water
@@ -351,7 +351,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
       if (rr >= 0 && rr < n && cc >= 0 && cc < n && wetV[rr * n + cc]) top = Math.max(top, waterLevel[rr * n + cc]);
     }
     if (top > -Infinity) heights[i] = Math.max(heights[i], top + 0.18);
-  }
+  } }
   yield 'surface shore';
   // smooth the step at the bank (ground under roads and buildings, and a built-up shore, is not moved)
   const ring = new Uint8Array(n * n);                                   // 1: first row on land at the water's edge, 2: second row
@@ -384,7 +384,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
   const sheet = waterLevel.slice();
   for (let pass = 0; pass < 2; pass++) {
     const prev = sheet.slice();
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    for (let r = 0; r < n; r++) { if (r % 32 === 31) yield 'surface sheet'; for (let c = 0; c < n; c++) {
       const i = r * n + c;
       if (!Number.isNaN(prev[i])) continue;
       let sum = 0, count = 0;
@@ -393,7 +393,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
         if (rr >= 0 && rr < n && cc >= 0 && cc < n && !Number.isNaN(prev[rr * n + cc])) { sum += prev[rr * n + cc]; count++; }
       }
       if (count) sheet[i] = sum / count;
-    }
+    } }
   }
 
   const sample = (field, x, z) => {
