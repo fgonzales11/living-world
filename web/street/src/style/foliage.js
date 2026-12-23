@@ -239,7 +239,7 @@ function greenCarpet(plan, preset, half, ground, U) {
       diffuseColor.a = (1.0 - wet) * smoothstep(0.15, 0.85, land.r) * (1.0 - way) * rim * (1.0 - smoothstep(uLodReach.z * 0.9, uLodReach.z * 1.15 + 60.0, distance(vLand.xz, uLodEye.xz)));`).replace('#include <opaque_fragment>', `
       #if NUM_DIR_LIGHTS > 0
         // with the sun low the square's lawn is lit by its lamps and the sky more than by the sun; measured at dusk, as the tone above was by day
-        { float low = 1.0 - smoothstep(0.12, 0.45, dot(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), directionalLights[0].direction)); outgoingLight *= mix(vec3(1.0), vec3(1.06, 1.59, 2.92), low * (1.0 - wet)); }
+        { float low = 1.0 - smoothstep(0.12, 0.45, dot(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), directionalLights[0].direction)); outgoingLight *= mix(vec3(1.0), vec3(0.71, 1.27, 1.93), low * (1.0 - wet)); }
       #endif
       #include <opaque_fragment>`); };
   const mesh = new THREE.Mesh(g, material); mesh.name = 'Green beyond'; mesh.frustumCulled = false; mesh.renderOrder = -3; mesh.receiveShadow = false;
