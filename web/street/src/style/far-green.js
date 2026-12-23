@@ -22,7 +22,7 @@ function raster(extent, cell) {
   };
   /** A line, as wide as given: every cell within half the width of it. */
   const stroke = (points, width, value) => {
-    const r = width / 2 + cell * 0.25;
+    const r = width / 2;
     for (let k = 1; k < points.length; k++) { const [ax, az] = points[k - 1], [bx, bz] = points[k], len = Math.hypot(bx - ax, bz - az), steps = Math.max(1, Math.ceil(len / (cell * 0.5)));
       if (Math.max(Math.abs(ax), Math.abs(az)) > extent + 50 && Math.max(Math.abs(bx), Math.abs(bz)) > extent + 50) continue;
       for (let s = 0; s <= steps; s++) { const x = ax + (bx - ax) * s / steps, z = az + (bz - az) * s / steps;
@@ -33,7 +33,7 @@ function raster(extent, cell) {
 
 /** Gathers the green beyond a square of side 2 * half. The worker calls land, water, road, building and tree as it meets them, then finish. */
 export function farCollector(half, reach = FAR_REACH, most = 24000) {
-  const extent = half + reach, coarse = raster(extent, 12), fine = raster(extent, 4), trees = [];
+  const extent = half + reach, coarse = raster(extent, 12), fine = raster(extent, 2), trees = [];
   let any = false;
   return {
     extent,
@@ -42,13 +42,13 @@ export function farCollector(half, reach = FAR_REACH, most = 24000) {
     road(points, width) { fine.stroke(points, width, 1); },
     building(rings) { fine.fill(rings, 1); },
     tree(x, z, species, height) { if (trees.length < most && Math.max(Math.abs(x), Math.abs(z)) >= half && Math.max(Math.abs(x), Math.abs(z)) < extent) { trees.push([Math.round(x * 10) / 10, Math.round(z * 10) / 10, species || '', height || 0]); any = true; } },
-    finish: () => any ? { half, reach, coarse: { cell: 12, n: coarse.n, rle: rle(coarse.data) }, fine: { cell: 4, n: fine.n, rle: rle(fine.data) }, trees } : null,
+    finish: () => any ? { half, reach, coarse: { cell: 12, n: coarse.n, rle: rle(coarse.data) }, fine: { cell: 2, n: fine.n, rle: rle(fine.data) }, trees } : null,
   };
 }
 
 /** The same, read back: { kind(x, z) → 0 | 1 | 2 | 3 | 255, blocked(x, z), trees, coarse (bytes), n, cell, extent }, or null when it is not sound. */
 export function farPlan(data) {
-  const ok = g => g && Number.isInteger(g.n) && g.n > 0 && g.n <= 1200 && g.cell > 0 && Array.isArray(g.rle) && g.rle.length < 4e6 && g.rle.every(Number.isFinite);
+  const ok = g => g && Number.isInteger(g.n) && g.n > 0 && g.n <= 2400 && g.cell > 0 && Array.isArray(g.rle) && g.rle.length < 4e6 && g.rle.every(Number.isFinite);
   if (!data || !ok(data.coarse) || !ok(data.fine) || !(data.half > 0) || !(data.reach > 0)) return null;
   const extent = data.half + data.reach, c = unrle(data.coarse.rle, data.coarse.n ** 2), f = unrle(data.fine.rle, data.fine.n ** 2);
   const at = (a, g, x, z) => { const i = Math.floor((x + extent) / g.cell), j = Math.floor((z + extent) / g.cell); return i < 0 || j < 0 || i >= g.n || j >= g.n ? 0 : a[j * g.n + i]; };

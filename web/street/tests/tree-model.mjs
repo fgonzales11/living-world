@@ -11,7 +11,7 @@ for (const habit of ['round', 'plane', 'liveoak', 'vase', 'column', 'cone', 'pad
   for (const a of [p, w]) for (let i = 0; i < a.count; i++) { assert.ok(Number.isFinite(a.getX(i) + a.getY(i) + a.getZ(i)), habit + ' has a point that is not a number'); x = Math.max(x, Math.hypot(a.getX(i), a.getZ(i))); y0 = Math.min(y0, a.getY(i)); y1 = Math.max(y1, a.getY(i)); }
   console.log(habit.padEnd(9), 'triangles', tris, 'reduced', mid, 'radius', x.toFixed(2), 'from', y0.toFixed(2), 'to', y1.toFixed(2));
   assert.ok(x < 0.67 && y0 > -0.11 && y1 < 1.23, habit + ' leaves the frame of its far picture');
-  assert.ok(tris > 300 && tris < 16000, habit + ' triangles'); if (!/palm/.test(habit)) assert.ok(mid < tris * 0.36, habit + ' reduced tree is not reduced');
+  assert.ok(tris > 300 && tris < 18000, habit + ' triangles'); if (!/palm/.test(habit)) assert.ok(mid < tris * 0.36, habit + ' reduced tree is not reduced');
   if (!/palm/.test(habit)) assert.ok(y1 > 0.8, habit + ' is not as tall as its height');
   const again = growTree(habit, spec, 3); assert.equal(again.leaves.attributes.position.count, p.count); assert.equal(again.leaves.attributes.position.getX(99), p.getX(99));
 }
