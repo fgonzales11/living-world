@@ -13,8 +13,8 @@ import { leafMark } from '../life.js';
 import { wildShrubs } from './wild.js';
 
 /** Sorts a town's shrubs into kinds. Before their shapes are made (buildTrees in scatter.js). */
-export function shrubKinds(bySpecies, spec, preset, origin = [0, 0], surface = null) {
-  const list = bySpecies.shrub || [], base = spec.species.shrub, open = preset.natural && surface ? wildShrubs(surface, spec) : []; if (!preset.natural || !base || !list.length && !open.length) return;
+export function shrubKinds(bySpecies, spec, preset, origin = [0, 0], surface = null, clear = null) {
+  const list = bySpecies.shrub || [], base = spec.species.shrub, open = preset.natural && surface ? wildShrubs(surface, spec, clear) : []; if (!preset.natural || !base || !list.length && !open.length) return;
   const season = preset.conditions?.season, snow = preset.conditions?.weather === 'snow', leaves = (...tones) => tones.map(t => snow ? mixHex(t, '#eef2f4', 0.45) : mixHex(t, base.leaves[0], 0.12)), of = chances(origin, 31);
   const kinds = { shrub: { ...base, leaves: season === 'autumn' ? leaves('#6b6a33', '#7d6231', '#55602f') : season === 'winter' ? leaves('#56603a', '#62633f', '#4a5333') : leaves('#5b7434', '#6b803c', '#4b642d') },
     'shrub clipped': { ...base, habit: 'clipped', leaves: leaves('#3f5a2b', '#4a6530', '#365026') },

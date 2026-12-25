@@ -40,8 +40,8 @@ places when one walks on into the next square, and none comes or goes close by. 
 `&wind=` sets how hard it blows. Trees sway further and faster and lean away from the wind, grass lies over, the trees far off move with the near ones, and from `windy` up torn leaves fly
 through the air in any season that has leaves. The wind always blows the same way, towards the east-south-east (`WIND_DIR` in `web/street/src/life.js`).
 
-`&incident=downed-line` puts an accident where one enters: a limb has broken off a tree and brought down the one phase wire of an overhead line. The live end lies on the ground and arcs, with a
-flickering blue-white light, sparks that fall and skip, a little smoke and a scorched patch; it burns, gutters and goes out for a moment, again and again. The neutral below still hangs and swings
+`&incident=downed-line` puts an accident where one enters: a limb has broken off a tree and brought down one of the three conductors of an overhead distribution line. The live end lies on the ground and arcs, with a
+flickering blue-white light, sparks that fall and skip, a little smoke and a scorched patch; it burns, gutters and goes out for a moment, again and again. The other two still hang from the insulators on the crossarm and the pole top, and swing
 with the wires of the next spans. One arrives standing back from it, looking at it. It comes with `wind=windy` unless the address names another wind.
 
 ```

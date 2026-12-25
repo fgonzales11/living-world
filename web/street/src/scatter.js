@@ -373,7 +373,7 @@ export function* buildTrees(scene, preset, surface, planters = [], lots = []) {
           #include <opaque_fragment>`);
     };
   }
-  shrubKinds(bySpecies, spec, preset, scene.origin, surface);
+  shrubKinds(bySpecies, spec, preset, scene.origin, surface, scene.clear);
   const lod = treeLod(); group.userData.lod = lod; group.userData.spec = spec; lod.absent = name => plantGrown(group, lod, name, spec.species[name], [], scene);                        // how far each is drawn, and as what (style/foliage.js)
   const plain = new Map([material, barkMaterial, cardMaterial].map(m => { const c = m.clone(); c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; lod.fade(m); return [m, c]; })); { const shade = group.getObjectByName('Contact shadows (plants)'); if (shade) lod.fade(shade.material, 'whole'); }   // (pots keep materials that do not thin out: they have no far picture)
   for (const [species, items] of Object.entries(bySpecies)) if (items.length) { yield 'species';
