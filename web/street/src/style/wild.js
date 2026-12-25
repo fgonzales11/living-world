@@ -79,9 +79,9 @@ export function inSquare(surface, ring) {
 }
 
 /** The shrubs of that land as buildTrees keeps its own (scatter.js): only where the ground is still free once everything else has its place. */
-export function wildShrubs(surface, spec) {
+export function wildShrubs(surface, spec, clear = null) {
   const wild = surface.wild, base = spec.species.shrub; if (!wild?.bushes.length || !base) return []; const most = quality.lite ? 140 : 750, share = most / wild.bushes.length, out = [], [r, g, b] = wild.climate.leaf;
-  for (const q of wild.bushes) { if (q.roll > share || surface.classAt(q.x, q.z) !== C.LOT || Math.max(Math.abs(q.x), Math.abs(q.z)) > surface.half - 1.5) continue;
+  for (const q of wild.bushes) { if (q.roll > share || surface.classAt(q.x, q.z) !== C.LOT || Math.max(Math.abs(q.x), Math.abs(q.z)) > surface.half - 1.5 || clear?.some(c => Math.hypot(q.x - c.x, q.z - c.z) < c.r + 1)) continue;
     if (surface.hardAt?.(q.x, q.z) || surface.parkAt?.(q.x, q.z) || surface.forecourtAt?.(q.x, q.z) || surface.cycleAt?.(q.x, q.z) || surface.railAt(q.x, q.z) || surface.wet.at(q.x, q.z) || surface.deck.at(q.x, q.z) || surface.underViaduct?.(q.x, q.z) || surface.solids.hit(q.x, q.z, null, 0.4)) continue;
     const h = (base.height[0] + q.size * (base.height[1] - base.height[0])) * 1.05, wide = h * (1.05 + 0.4 * q.turn / 6.283), tone = 0.86 + 0.24 * q.roll; const body = surface.solids.as('tree').circle(q.x, q.z, 0.4 * wide, h * 0.8);
     out.push({ x: q.x, y: surface.heightAt(q.x, q.z) - 0.05, z: q.z, rot: q.turn, sx: wide, sy: h, sz: wide, tint: [tone * r, tone * g, tone * b], solid: body?.id }); }

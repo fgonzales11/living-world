@@ -63,7 +63,8 @@ export function* townSteps(scene, preset, options = {}) {
   claimBridges(scene, surface);                                          // bridges that a landmark builds itself
   const bridges = yield* buildBridges(scene, preset, surface); yield 'bridges';
   const hung = yield* buildHung(scene, surface);
-  { const lay = layIncident(scene, surface); if (lay) (scene.quiet ||= []).push({ x: lay.at[0], z: lay.at[1], r: 75 }); }   // the street's own poles and wires give way to the line of an incident
+  { const lay = layIncident(scene, surface); if (lay) { (scene.quiet ||= []).push({ x: lay.at[0], z: lay.at[1], r: 75 }); const [sx, sz] = lay.stand, [ax, az] = lay.at;   // the street's own poles and wires give way to the line of an incident
+      (scene.clear ||= []).push({ x: sx, z: sz, r: 7 }, { x: sx + (sx - ax) * 0.5, z: sz + (sz - az) * 0.5, r: 4 }, { x: (sx + ax) / 2, z: (sz + az) / 2, r: 4 }); } }   // and nothing is planted between it and the one who looks on
   const buildings = yield* buildingSteps(scene, preset, surface, info); yield 'buildings';
   if(preset.architecturalDetail && surface.transit?.bays.length>=3)surface.stationSquare=stationSquare(scene,surface);
   const ground=yield* groundSteps(scene,preset,surface,options,paint); yield 'ground';

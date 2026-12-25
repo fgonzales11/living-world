@@ -1,6 +1,9 @@
 // Something that has happened in the street, set out to be looked at. One kind for now, 'downed-line': on a windy day a limb has broken off a tree
-// and taken down the one phase wire of an overhead line. The live end lies on the ground and arcs: a flickering blue-white light, sparks, a little
-// smoke, a scorched patch. The neutral below it still hangs, and swings in the wind with the wires of the spans on either side.
+// and taken down one of the three bare conductors of an overhead distribution line. The live end lies on the ground and arcs: a flickering blue-white light, sparks, a little
+// smoke, a scorched patch. The other two still hang, and swing in the wind with the wires of the spans on either side.
+//
+// The line is built as a three-phase, three-wire medium-voltage line is: a wooden pole with a crossarm square to the line, held by two flat braces, a
+// pin insulator near each end of the arm and one on the pole top, and a conductor tied in the groove of each. No wire touches wood.
 //
 // The map brings it (scene.incident, from raw.incident): { kind, at: [x, z], along: [dx, dz] | null }. `at` is where the live end lies and `along` the
 // way the line runs; without it the line follows the nearest street. Nothing here is surveyed: the poles, the tree and the limb are placed by rule.
@@ -10,8 +13,12 @@ import { C } from './surface.js';
 import { WIND_DIR, addSway } from './life.js';
 import { growTree, leafAtlas } from './style/tree-model.js';
 
-/** Metres: a pole above the ground, pole to pole, from the pole behind to the live end, the neutral below the top, a span's sag in still air. */
-export const LINE = { pole: 10.4, span: 44, back: 14, neutral: 1.9, sag: 1.0 };
+/** Metres: a pole above the ground, pole to pole, from the pole behind to the live end, a span's sag in still air; the crossarm's length, its middle below
+ *  the pole top, how far out its insulators stand; the groove a conductor lies in, above the wood its insulator stands on. */
+export const LINE = { pole: 10.4, span: 44, back: 14, sag: 0.85, arm: 3.05, drop: 0.62, out: 1.37, groove: 0.42 };
+const ARM = [0.1, 0.12], FACE = 0.17;   // the arm's thickness and depth; how far its middle stands off the pole's, along the line
+/** Where a conductor lies on a pole: k is -1 or 1 for the insulator at that end of the crossarm, 0 for the one on the pole top. */
+export const groove = (p, dir, k) => k ? [p.x + dir[0] * FACE - dir[1] * LINE.out * k, p.top - LINE.drop + ARM[1] / 2 + LINE.groove, p.z + dir[1] * FACE + dir[0] * LINE.out * k] : [p.x, p.top + LINE.groove, p.z];
 const clampIn = (v, half) => Math.max(-half, Math.min(half, v));
 const unit = (x, z) => { const l = Math.hypot(x, z); return l > 1e-6 ? [x / l, z / l] : null; };
 
@@ -26,7 +33,7 @@ function streetWay(scene, x, z, reach = 120) {
 
 /**
  * Where everything stands, in the town's metres (x east, z south, y up). Returns null when the incident is not in this square.
- * { at, dir, side, poles: [{ x, y, z, top }], hot, dead, spans: [{ a, b, wire }], tree, limb, scar, tip, stand, look }
+ * { at, dir, side, phase, poles: [{ x, y, z, top }], hot, dead, spans: [{ a, b, k }], tree, limb, scar, tip, stand, look }
  */
 export function layIncident(scene, surface) {
   const inc = scene.incident; if (!inc || inc.kind !== 'downed-line' || !Array.isArray(inc.at)) return null;
@@ -56,18 +63,18 @@ export function layIncident(scene, surface) {
   const toLine = unit(at[0] + dir[0] * treeAt.a - tree.x, at[1] + dir[1] * treeAt.a - tree.z) || n, scar = { x: tree.x + toLine[0] * 0.2, y: tree.y + height * 0.47, z: tree.z + toLine[1] * 0.2, way: toLine };
   // the wire that came down, from the pole it still hangs on: through the air, then on the ground to its live end
   const tip = [at[0], ground(at[0], at[1]) + 0.12, at[1]], drift = [WIND_DIR[0] - dir[0] * (WIND_DIR[0] * dir[0] + WIND_DIR[1] * dir[1]), WIND_DIR[1] - dir[1] * (WIND_DIR[0] * dir[0] + WIND_DIR[1] * dir[1])];
-  const fallen = (from, sign, reach, lies, power) => { const pts = [], top = from.top + 0.12 - from.y;
-    for (let i = 0; i <= 14; i++) { const d = reach * i / 14, t = i / 14, blown = 0.7 * Math.sin(Math.PI * t), [x, z] = along(from.s + sign * d); pts.push([x + drift[0] * blown, ground(x, z) + Math.max(0.04, top * (1 - t) ** power), z + drift[1] * blown]); }
+  const phase = treeAt.s;   // the conductor on the tree's side of the arm came down
+  const fallen = (from, sign, reach, lies, power) => { const tied = groove(from, dir, phase), pts = [tied], top = tied[1] - from.y;
+    for (let i = 1; i <= 14; i++) { const t = i / 14, d = FACE * sign * (1 - t) + reach * t, blown = 0.7 * Math.sin(Math.PI * t), [x, z] = along(from.s + sign * d, LINE.out * phase * (1 - t)); pts.push([x + drift[0] * blown, ground(x, z) + Math.max(0.04, top * (1 - t) ** power), z + drift[1] * blown]); }
     for (let i = 1; i <= lies * 2; i++) { const d = reach + i / 2, w = 0.13 * Math.sin(d * 1.3 + from.s), [x, z] = along(from.s + sign * d, w); pts.push([x, ground(x, z) + 0.04, z]); }
     return pts; };
   const hot = A ? [...fallen(A, 1, 7, LINE.back - 7.5, 1.9), tip] : [[tip[0] - dir[0] * 3, tip[1] - 0.08, tip[2] - dir[1] * 3], tip], dead = B ? fallen(B, -1, 5, 8, 1.7) : null;
-  // the spans that still hang: the neutral everywhere, the phase wire except between the two poles where it broke
+  // the spans that still hang: all three conductors, but for the one between the two poles where it broke
   const spans = []; for (let i = 0; i + 1 < poles.length; i++) { const a = poles[i], b = poles[i + 1], broken = a === A && b === B;
-    spans.push({ a: [a.x + n[0] * 0.28, a.top - LINE.neutral, a.z + n[1] * 0.28], b: [b.x + n[0] * 0.28, b.top - LINE.neutral, b.z + n[1] * 0.28], wire: 'neutral' });
-    if (!broken) spans.push({ a: [a.x, a.top + 0.12, a.z], b: [b.x, b.top + 0.12, b.z], wire: 'phase' }); }
+    for (const k of [-1, 0, 1]) if (!(broken && k === phase)) spans.push({ a: groove(a, dir, k), b: groove(b, dir, k), k }); }
   // whoever comes to look stands on the far side of the line from the tree, past the live end, and looks back at it
   const stand = along(9, -treeAt.s * 6.5), look = along(-2);
-  return { at, dir, n, side: treeAt.s, shift, poles, hot, dead, spans, tree, limb, scar, tip, stand: stand.map(v => clampIn(v, edge)), look };
+  return { at, dir, n, side: treeAt.s, phase, shift, poles, hot, dead, spans, tree, limb, scar, tip, stand: stand.map(v => clampIn(v, edge)), look };
 }
 
 // ---------------------------------------------------------------- what is drawn
@@ -81,6 +88,12 @@ function rope(pts, r, sides = 5) {
 }
 /** A span between two points, hanging `sag` metres at its middle, as points relative to its first end. */
 export function hang(a, b, sag, n = 12) { const pts = []; for (let i = 0; i <= n; i++) { const t = i / n; pts.push([(b[0] - a[0]) * t, (b[1] - a[1]) * t - sag * 4 * t * (1 - t), (b[2] - a[2]) * t]); } return pts; }
+
+/** A porcelain pin insulator turned on its axis, the groove for the wire at its origin: two skirts that shed the rain, a waist and a crown. */
+function insulator() {
+  const outline = [[0.03, -0.27], [0.1, -0.29], [0.135, -0.26], [0.12, -0.22], [0.07, -0.18], [0.075, -0.165], [0.115, -0.15], [0.105, -0.11], [0.062, -0.07], [0.052, -0.03], [0.045, 0], [0.056, 0.03], [0.05, 0.05], [0, 0.058]];
+  return new THREE.LatheGeometry(outline.map(([r, y]) => new THREE.Vector2(r, y)), 18);
+}
 
 /** Sparks and smoke: points that are thrown, fall and fade, kept and used again. Drawn as the dust underfoot is (createPuffs in life.js). */
 function motes(capacity, additive) {
@@ -114,22 +127,30 @@ export function buildIncident(scene, preset, surface) {
   const lay = layIncident(scene, surface); if (!lay) return null;
   const c = preset.conditions || {}, blow = c.wind ?? 1, night = Boolean(preset.mood?.night), group = new THREE.Group(); group.name = 'Incident';
   const cast = m => { m.castShadow = true; m.receiveShadow = true; return m; }, wood = new THREE.MeshStandardMaterial({ color: '#5b4736', roughness: 0.94 }), steel = new THREE.MeshStandardMaterial({ color: '#8a8f93', roughness: 0.6, metalness: 0.5 }),
-    glass = new THREE.MeshStandardMaterial({ color: '#7d8791', roughness: 0.35 }), wire = new THREE.MeshStandardMaterial({ color: '#2b2c2e', roughness: 0.55, metalness: 0.6 });
-  // ---- poles: a wooden pole with one pin insulator on top for the phase wire and a bracket below for the neutral
+    glaze = new THREE.MeshStandardMaterial({ color: '#7a4a35', roughness: 0.22 }), sawn = new THREE.MeshStandardMaterial({ color: '#77685a', roughness: 0.92 }), wire = new THREE.MeshStandardMaterial({ color: '#83888b', roughness: 0.5, metalness: 0.45 });   // bare aluminium, weathered
+  // ---- poles: a wooden pole, the crossarm bolted to its face, two flat braces under it, and three pin insulators
+  const shed = insulator(), turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-lay.n[1], lay.n[0])), dirX = lay.dir[0], dirZ = lay.dir[1];
+  const bar = (a, b, w, t, material) => { const m = cast(new THREE.Mesh(new THREE.BoxGeometry(w, 1, t), material)), d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]); m.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2); m.scale.y = d.length();
+    d.normalize(); const along = new THREE.Vector3(dirX, 0, dirZ), across = new THREE.Vector3().crossVectors(d, along); m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, d, along)); group.add(m); return m; };
   for (const p of lay.poles) {
     const pole = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.16, LINE.pole + 0.6, 10), wood)); pole.position.set(p.x, p.y + LINE.pole / 2 - 0.3, p.z); group.add(pole);
-    const pin = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.06, 0.2, 8), glass)); pin.position.set(p.x, p.top + 0.05, p.z); group.add(pin);
-    const arm = cast(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.05, 0.05), steel)); arm.position.set(p.x + lay.n[0] * 0.17, p.top - LINE.neutral, p.z + lay.n[1] * 0.17); arm.rotation.y = -Math.atan2(lay.n[1], lay.n[0]); group.add(arm);
+    const fx = p.x + dirX * FACE, fz = p.z + dirZ * FACE, armY = p.top - LINE.drop, at = (k, y, f = 0) => [fx + lay.n[0] * k + dirX * f, y, fz + lay.n[1] * k + dirZ * f];
+    const arm = cast(new THREE.Mesh(new THREE.BoxGeometry(LINE.arm, ARM[1], ARM[0]), sawn)); arm.position.set(fx, armY, fz); arm.quaternion.copy(turn); arm.name = 'Crossarm'; group.add(arm);
+    for (const s of [-1, 1]) bar(at(0.7 * s, armY - 0.03, 0.055), at(0.03 * s, armY - 0.66, -0.03), 0.045, 0.01, steel);
+    const bolt = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.42, 8), steel)); bolt.position.set(p.x + dirX * 0.06, armY, p.z + dirZ * 0.06); bolt.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dirX, 0, dirZ)); group.add(bolt);
+    for (const k of [-1, 0, 1]) { const [x, y, z] = groove(p, lay.dir, k), foot = y - LINE.groove;
+      const pin = cast(new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.3, 8), steel)); pin.position.set(x, foot + 0.1, z); group.add(pin);
+      const body = cast(new THREE.Mesh(shed, glaze)); body.position.set(x, y, z); body.name = 'Insulator'; group.add(body); }
     surface.solids?.circle(p.x, p.z, 0.2, LINE.pole);
   }
   // ---- the spans that still hang: each swings about the line between its two ends, further in a gust
   const swings = [];
-  for (const s of lay.spans) { const m = cast(new THREE.Mesh(rope(hang(s.a, s.b, LINE.sag * (s.wire === 'neutral' ? 1.15 : 1)), s.wire === 'neutral' ? 0.016 : 0.019), wire));   // (thicker than life, as a wire against the sky reads) m.receiveShadow = false;
+  for (const s of lay.spans) { const m = cast(new THREE.Mesh(rope(hang(s.a, s.b, LINE.sag, 20), 0.016), wire)); m.receiveShadow = false;   // (thicker than life, as a wire against the sky reads)
     const axis = new THREE.Vector3(s.b[0] - s.a[0], s.b[1] - s.a[1], s.b[2] - s.a[2]).normalize(), holder = new THREE.Group(); holder.position.set(...s.a); holder.add(m); group.add(holder);
-    swings.push({ holder, axis, across: WIND_DIR[0] * axis.z - WIND_DIR[1] * axis.x, phase: s.a[0] * 0.31 + s.a[2] * 0.27 + (s.wire === 'neutral' ? 1.7 : 0) }); }
+    swings.push({ holder, axis, across: WIND_DIR[0] * axis.z - WIND_DIR[1] * axis.x, phase: s.a[0] * 0.31 + s.a[2] * 0.27 + s.k * 0.4 }); }
   // ---- the wire that came down, and the dead end hanging from the next pole
-  const hot = cast(new THREE.Mesh(rope(lay.hot, 0.022), wire)); hot.name = 'Downed wire'; group.add(hot);
-  if (lay.dead) group.add(cast(new THREE.Mesh(rope(lay.dead, 0.022), wire)));
+  const hot = cast(new THREE.Mesh(rope(lay.hot, 0.018), wire)); hot.name = 'Downed wire'; group.add(hot);
+  if (lay.dead) group.add(cast(new THREE.Mesh(rope(lay.dead, 0.018), wire)));
   // ---- the tree, the scar where the limb tore off, and the limb where it fell
   const sp = preset.trees?.species?.broadleaf || Object.values(preset.trees?.species || {}).find(s => s.shape === 'round') || {}, spec = { trunk: sp.trunk || '#6b5a48', leaves: sp.leaves || ['#4f8a3c', '#5a9645', '#467c36'], bare: sp.bare, height: [9, 12] };
   const bark = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), leafMap = typeof document === 'undefined' ? null : leafAtlas();

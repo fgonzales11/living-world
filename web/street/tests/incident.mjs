@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { buildScene } from '../src/spec.js';
 import { buildSurface, C } from '../src/surface.js';
-import { layIncident, buildIncident, arcClock, hang, LINE } from '../src/incident.js';
+import { layIncident, buildIncident, arcClock, groove, hang, LINE } from '../src/incident.js';
 import { WIND_DIR } from '../src/life.js';
 
 const read = path => JSON.parse(readFileSync(new URL('../' + path, import.meta.url), 'utf8'));
@@ -29,14 +29,18 @@ for (const [x, z, along] of [[0, 0, null], [40, -30, null], [-60, 50, [1, 0]], [
   assert.ok(A && B && Math.abs(Math.hypot(B.x - A.x, B.z - A.z) - LINE.span) < 1e-6, 'the break is between two poles a span apart');
   // the wire that came down: from the top of its pole to the ground, and along it to the live end
   const first = lay.hot[0], last = lay.hot[lay.hot.length - 1];
-  assert.ok(Math.hypot(first[0] - A.x, first[2] - A.z) < 1e-6 && Math.abs(first[1] - (A.top + 0.12)) < 1e-6, 'the downed wire still hangs on its pole');
+  assert.ok(Math.hypot(...groove(A, lay.dir, lay.phase).map((v, i) => v - first[i])) < 1e-9, 'the downed wire is still tied to its insulator on the crossarm');
+  assert.equal(lay.phase, lay.side, "it is the conductor on the tree's side");
   assert.deepEqual(last, lay.tip, 'and ends at the live end');
   for (const p of [...lay.hot, ...(lay.dead || [])]) { assert.ok(p.every(Number.isFinite)); assert.ok(p[1] >= surface.groundAt(p[0], p[2], null) - 0.75, 'no wire runs under the ground'); }
   assert.ok(lay.hot.filter(p => p[1] - surface.groundAt(p[0], p[2], null) < 0.3).length >= 8, 'a good length of it lies on the ground');
   for (let i = 1; i < lay.hot.length; i++) assert.ok(Math.hypot(lay.hot[i][0] - lay.hot[i - 1][0], lay.hot[i][1] - lay.hot[i - 1][1], lay.hot[i][2] - lay.hot[i - 1][2]) < 3, 'the wire is in one piece');
-  // the phase wire is missing only where it broke; the neutral hangs everywhere
+  // three conductors in every span, but for the one that broke, each tied to an insulator and clear of the others and of the pole
   const n = lay.poles.length - 1;
-  assert.equal(lay.spans.filter(s => s.wire === 'neutral').length, n); assert.equal(lay.spans.filter(s => s.wire === 'phase').length, n - 1);
+  assert.equal(lay.spans.length, 3 * n - 1); assert.equal(lay.spans.filter(s => s.k === lay.phase).length, n - 1);
+  for (const p of lay.poles) { const [l, m, r] = [-1, 0, 1].map(k => groove(p, lay.dir, k)), gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    assert.ok(gap(l, r) > 2.5 && gap(l, m) > 1.3 && gap(m, r) > 1.3, 'the conductors are kept well apart'); assert.ok(Math.abs((r[0] - l[0]) * lay.dir[0] + (r[2] - l[2]) * lay.dir[1]) < 1e-9, 'the crossarm is square to the line');
+    assert.ok(Math.abs(l[1] - r[1]) < 1e-9 && m[1] > l[1] && l[1] > p.top - LINE.drop + 0.2, 'and they lie on insulators above the wood'); }
   // the tree stands beside the line, upwind of it where there is room, and the limb lies across the wire
   const off = (lay.tree.x - lay.at[0]) * lay.n[0] + (lay.tree.z - lay.at[1]) * lay.n[1];
   assert.ok(Math.abs(off) >= 4.4 && Math.abs(off) <= 8.6, 'the tree stands beside the line');
@@ -63,6 +67,7 @@ assert.ok(placed >= 4, 'the tree is put on open ground where there is any');
 // built: the parts are there, the frames move the sparks, and none goes through the ground or off to nowhere
 { const { scene, surface } = town({ kind: 'downed-line', at: [40, -30], along: null }), look = { ...preset, conditions: { wind: 2.2 } }, group = buildIncident(scene, look, surface), u = group.userData;
   for (const name of ['Downed wire', 'Tree that lost a limb', 'Fallen limb', 'Torn stub', 'Scorched ground', 'Arc glare', 'Arc', 'Arc light', 'Sparks', 'Arc smoke']) assert.ok(group.getObjectByName(name), name + ' is built');
+  const count = name => group.children.filter(o => o.name === name).length; assert.equal(count('Crossarm'), u.lay.poles.length, 'every pole has a crossarm'); assert.equal(count('Insulator'), 3 * u.lay.poles.length, 'with three insulators');
   const eye = { x: u.lay.stand[0], y: 2, z: u.lay.stand[1] }; let lit = 0, dark = 0, live = 0, top = 0;
   for (let f = 0; f < 600; f++) { u.update(1 / 30, eye); if (u.light.intensity > 0) lit++; else dark++;
     for (let i = 0; i < u.sparks.capacity; i++) { if (u.sparks.life[i] <= 0) continue; live++; const x = u.sparks.pos[i * 3], y = u.sparks.pos[i * 3 + 1], z = u.sparks.pos[i * 3 + 2];

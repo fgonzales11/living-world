@@ -47,6 +47,13 @@ const unveil = () => el('veil').classList.add('out');
 function placeName(name: string) { el('here').textContent = name; el('going').textContent = name ? `Entering ${name}` : 'Entering'; document.title = name ? `${name}, at street level` : 'Living World, at street level'; }
 const fail = (e: unknown) => { say(e instanceof Empty ? 'Nothing is mapped here to walk on. Go back and choose a point on land.' : framed ? 'The map data for this place could not be reached. Go back to the map and try again.' : 'The map data for this place could not be reached. Reload to try again.'); };
 
+/** The first look at an incident: from low down and past one's shoulder, so that the pole tops are in the picture as well as what lies on the ground. */
+function lookUp({ camera, controls, player }: { camera: any; controls: any; player: any }, inc: { look: number[]; poles: { x: number; z: number }[] }) {
+  const p = player.position, dx = inc.look[0] - p.x, dz = inc.look[1] - p.z, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l, to = controls.target;
+  const near = [...inc.poles].sort((a, b) => Math.hypot(a.x - inc.look[0], a.z - inc.look[1]) - Math.hypot(b.x - inc.look[0], b.z - inc.look[1]))[0], side = near && (near.x - p.x) * -uz + (near.z - p.z) * ux < 0 ? -2.6 : 2.6;   // the figure gives way to the nearest pole
+  const back = Math.min(5.5, Math.hypot(camera.position.x - to.x, camera.position.z - to.z)); to.set(p.x - uz * side, p.y + 2.1, p.z + ux * side); camera.position.set(to.x - ux * back, p.y + 1.5, to.z - uz * back); controls.update();
+}
+
 /** The map a town is built from; raws made here are remembered, so that a town opened from a file is never walked out of into another place. */
 const mine = new WeakSet<object>();
 class Empty extends Error {}
@@ -116,7 +123,7 @@ g.HAKONIWA_START = {
     if (!current) at.game.canvas.addEventListener('webglcontextrestored', comeBack);
     current = at; unveil(); rideButton(at.game.ride);
     // where something has happened one arrives beside it, looking at it: once, not again when the hour or the weather is changed
-    const inc = at.state.world?.incident; if (inc && !shown) { shown = true; if (at.game.goTo(inc.stand[0], inc.stand[1])) { const p = at.game.player.position; at.game.face(inc.look[0] - p.x, inc.look[1] - p.z, true); } }   // (true: the camera comes round behind, so that the view is of it too)
+    const inc = at.state.world?.incident; if (inc && !shown) { shown = true; if (at.game.goTo(inc.stand[0], inc.stand[1])) { const p = at.game.player.position; at.game.face(inc.look[0] - p.x, inc.look[1] - p.z, true); lookUp(at.game, inc); } }   // (true: the camera comes round behind, so that the view is of it too)
   },
 };
 
