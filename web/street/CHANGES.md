@@ -24,6 +24,11 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
   (new), with files in `models/` made by `tools/` from the sources in `ASSETS.md`. Each has levels of detail and is drawn many at a time.
 - **Vegetation near and far.** `style/grass.js`, `land.js`, `shrubs.js` (new); trees by kind with leaves near, and their own pictures far away, out to 1.5 km.
 - **The land goes on outside the square.** `src/beyond.js`, `style/around.js` (new): real ground, water and mapped buildings round about, from `raw.outside` and `raw.around`.
+  Where few houses stand it has the tone of open country (`settledField`, `openTone`), in a town that of streets and yards (`townTone`), and no houses are made up behind open country. It does not thin out into the sky, so that no house
+  stands on nothing, and among hills (`reliefOf`) the haze is lighter; from one square into the next that changes over some seconds. In rain the far hills are no lighter than the sky (`fog.tone`), the bed
+  of the water has the tone of its shore in every weather (`bankTone`), a wet street gives back the sky (`style/edge-pavement.js`), and where the map's picture of the water ends the sea goes on as the ground does.
+  Round a square that has no water of its own, a river or the sea is painted on that land along the mapped shore (`paintBeyond` in `style/water.js`).
+  It is drawn from the farthest ring inwards, and a hem closes the gap along the square's edge.
 - **No blinking.** Depth runs from 1 near to 0 far in floating point (`style/depth.js`, new), walls that share a plane are drawn over one another in a set order, and small details fade with distance.
 - **Water** has swell, foam, a shore, a visible bed and reflections by level (`style/water.js`).
 - **Heights.** `surface.js`, `approach.js`, and `elevated.js`, `waterline.js`, `quays.js`, `footing.js`, `standing.js` (new): roads, bridges and their ramps are fitted together; the sea is one level; a building the map puts in the water stands on a deck or is left out.

@@ -10,6 +10,7 @@ import { LAND_GLSL } from './land.js';
 import { lifeTime, leafMark } from '../life.js';
 import { rng, pacer } from '../geo.js';
 import { mixHex } from '../lot.js';
+import { climateOf } from './wild.js';
 
 export const TILE = 2;
 /** Blades to a tile of the finest set, and what share of them the plainer sets hold; by level, how many of them are drawn at all. */
@@ -181,11 +182,31 @@ export function* grassSteps(scene, preset, surface, ground, lightField = null, t
   return group;
 }
 
+/** A colour of the ground as the weather and the hour have it: darker when wet, white under snow, and drained by night (ground.js has the same line). */
+function dressed(hex, preset) {
+  const t = preset.natural, h = mixHex(hex, '#1d211c', t.wet), c = new THREE.Color(t.snow ? mixHex(h, '#f1f4f6', t.snow) : h); if (!preset.mood?.night) return c;
+  const l = 0.3 * c.r + 0.5 * c.g + 0.2 * c.b, k = 0.42 + 0.58 * (1 - THREE.MathUtils.smoothstep(l, 0.12, 0.55)); return c.lerp(new THREE.Color(0.86 * l, 0.94 * l, 1.08 * l), 0.62).multiplyScalar(k);
+}
+/** Open country past the edge of the square, in one tone: what wild.js lays on land the map says nothing about, seen from afar. Null for a look that keeps its flat colours. */
+export function openTone(scene, preset) {
+  const t = preset.natural; if (!t) return null; const K = climateOf(scene), parch = K.parch[preset.conditions?.season] ?? 0.1;
+  return dressed(mixHex(K.earth, mixHex(mixHex(mixHex(t.lush, t.dry, 0.24), t.deep, 0.5), K.gold, parch), Math.min(1, K.grown * 1.5)), preset);
+}
+/** The ground between the houses of a town past the edge of the square, in one tone: the paving and worn earth that wild.js lays there, and the gardens among them, which somebody waters. */
+export function townTone(scene, preset) {
+  const t = preset.natural; if (!t) return null; const K = climateOf(scene), parch = (K.parch[preset.conditions?.season] ?? 0.1) * 0.5, garden = mixHex(mixHex(mixHex(t.lush, t.dry, 0.24), t.deep, 0.5), K.gold, parch);
+  return dressed(mixHex(mixHex(mixHex(K.earth, K.stone, 0.5), mixHex('#7f7c75', '#6a6967', 0.4), 0.55), garden, 0.2 * Math.min(1, K.grown * 1.5)), preset);
+}
+/** The bed of the water past the edge of the square, which shows as a strip along its shore: sand by the sea; along a river or a lake the earth of its banks, damp. It was dry sand
+    in every weather and by night, and stood out as a white band. */
+export function bankTone(scene, preset) {
+  if (!preset.natural) return null; const K = climateOf(scene), sea = (scene.water || []).some(w => w.kind === 'ocean');
+  return dressed(sea ? preset.ground.sand : mixHex(mixHex(K.earth, K.stone, 0.35), '#3d3a31', 0.25), preset);
+}
 /** Gives the green beyond the square (foliage.js) the lawn's own colours, so that a park runs on over the square's edge: the tones land.js gives the square,
     halfway to the deep green a lawn has under and between trees (measured from 250 m up over Central Park). */
 export function matchBeyond(root, preset) {
-  const carpet = preset.natural && root?.getObjectByName?.('Green beyond'); if (!carpet) return; const t = preset.natural, m = carpet.material, before = m.onBeforeCompile, dress = hex => { const h = mixHex(hex, '#1d211c', t.wet); return new THREE.Color(t.snow ? mixHex(h, '#f1f4f6', t.snow) : h); };
-  const byNight = c => { if (!preset.mood?.night) return c; const l = 0.3 * c.r + 0.5 * c.g + 0.2 * c.b, k = 0.42 + 0.58 * (1 - THREE.MathUtils.smoothstep(l, 0.12, 0.55)); return c.lerp(new THREE.Color(0.86 * l, 0.94 * l, 1.08 * l), 0.62).multiplyScalar(k); };   // (colour drains out of the ground by night: ground.js has the same line)
-  const lawn = byNight(dress(mixHex(mixHex(t.lush, t.dry, 0.24), t.deep, 0.5))), wood = byNight(dress(mixHex(t.deep, t.litter, 0.45)));
+  const carpet = preset.natural && root?.getObjectByName?.('Green beyond'); if (!carpet) return; const t = preset.natural, m = carpet.material, before = m.onBeforeCompile;
+  const lawn = dressed(mixHex(mixHex(t.lush, t.dry, 0.24), t.deep, 0.5), preset), wood = dressed(mixHex(t.deep, t.litter, 0.45), preset);
   m.onBeforeCompile = (shader, renderer) => { before.call(m, shader, renderer); if (shader.uniforms.uGrass) shader.uniforms.uGrass.value = lawn; if (shader.uniforms.uWood) shader.uniforms.uWood.value = wood; };
 }

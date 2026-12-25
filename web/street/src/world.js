@@ -23,8 +23,8 @@ import { buildHung } from './hung-bridges.js';
 import { buildIncident, layIncident } from './incident.js';
 import { backdropTexture, setWindowLights } from './textures.js';
 import { claimBridges } from './landmarks.js';
-import { beyondField } from './beyond.js';
-import { cutBeyond } from './style/water.js';
+import { beyondField, reliefOf, settledField, ringsBeyond } from './beyond.js';
+import { cutBeyond, paintBeyond } from './style/water.js';
 import { buildQuays } from './quays.js';
 import { buildFlights } from './stairs.js';
 import { buildingSteps } from './buildings.js';
@@ -37,7 +37,7 @@ import { setReach } from './style/far-fade.js';
 import { SUN_BIAS, FINE } from './style/shadow-plane.js';
 import { drift } from './style/over-time.js';
 import { greenBeyond } from './style/foliage.js';
-import { grassSteps, matchBeyond } from './style/grass.js';
+import { grassSteps, matchBeyond, openTone, townTone, bankTone } from './style/grass.js';
 import { lifeTime, wind, buildNearGrass, buildBirds, buildAir, buildMist, buildRainbow, buildSkyShow } from './life.js';
 
 /** Builds the town. (townSteps is the same work, stopping often: see steps.js.) */
@@ -80,7 +80,7 @@ export function* townSteps(scene, preset, options = {}) {
   yield 'kerbs';
   // sky and light (not part of the GLB export)
   let walkSurface=null,paintEdge=null;
-  const mood = preset.mood, environment = new THREE.Group(), blow = preset.conditions?.wind ?? 1;
+  const relief = reliefOf(scene.terrain), openLand = { value: relief }, mood = preset.mood, environment = new THREE.Group(), blow = preset.conditions?.wind ?? 1;
   environment.name = 'Environment';
   const sky = new THREE.Mesh(new THREE.SphereGeometry(scene.size * 4, 32, 16), new THREE.MeshBasicMaterial({ map: skyTexture(mood.skyTop, mood.skyHorizon, mood.clouds, { cloudColor: mood.cloudColor, stars: mood.night && !mood.precipitation }), side: THREE.BackSide, fog: false, depthWrite: false }));
   sky.name = 'Sky';
@@ -107,22 +107,30 @@ export function* townSteps(scene, preset, options = {}) {
     const G = preset.ground, land = new THREE.Color(G.lot).lerp(new THREE.Color(G.grass), 0.1).lerp(new THREE.Color(mood.fog), 0.5);
     // (it claims nothing about what is out there: one plain tone of open ground, thinning out to nothing by 700 m, so that the sky's own horizon shows)
     if (mood.beyond !== false) land.copy(new THREE.Color('#6f6e6a').lerp(new THREE.Color(mood.fog), 0.3));                    // (under the roofs that carry on, the ground is street and yard, not open sand)
-    const rings = [0, 10, 22, 36, 52, 70, 90, 125, 160, 200, 250, 310, 380, 460, 550, 640, 700, Math.max(1000, scene.size * 3.2), 1500, 2100, 2800], fade = d => (d > 690 ? 0 : 1 - ease(d / 700) ** 0.8), wetV = [], pos = [], col = [], idx = [], ease = t => { t = Math.min(1, t); return t * t * (3 - 2 * t); };
-    for (const [r, d] of rings.entries()) { yield 'apron ring'; const near = d > 500 ? 140 : d > 120 ? 60 : (rings[r + 1] - d) / 2; rim.forEach(p => { const x = p[0] * (half + d) / half, z = p[1] * (half + d) / half, w = d < 5 ? out.wet(x, z) : out.broad(x, z, near), k = (half + (w && !d ? -0.5 : d)) / half,   /* (under the sea's own edge the apron starts half a metre inside, or the bare bed shows as a pale strip where the water's mesh stops) */ y = (w ? out.level(p[0] * k, p[1] * k) : out.heightAt(p[0] * k, p[1] * k)) - 0.06; wetV.push(w); pos.push(p[0] * k, y, p[1] * k); col.push(land.r, land.g, land.b, fade(d)); }); }   /* (the sea does not thin out: it runs on to its own horizon) */
+    // where hardly a house stands out there it is open country, and where they stand close it is their streets and yards: both in the tones that the square's own ground has, or the land read as a sheet of water or of mist round the houses; and there it does not thin out: among hills one looks across at it, or down on it, and the sky behind it read as water with houses adrift on it, and on a plain the feet of the houses showed through it like reflections (only the drawn looks keep that, on a plain)
+    const country = openTone(scene, preset), town = townTone(scene, preset) || land, settled = country && settledField(scene.around?.buildings, half), tone = new THREE.Color(), toneAt = (x, z) => (settled ? tone.copy(country).lerp(town, settled(x, z)) : town);
+    const told = out.reach && out.reach - scene.outside.cell, rings = ringsBeyond(scene.size, told),   /* (one ring where the map's picture of the water ends) */ fade = d => (d > 690 ? 0 : 1 - ease(d / 700) ** 0.8), wetV = [], pos = [], col = [], idx = [], ease = t => { t = Math.min(1, t); return t * t * (3 - 2 * t); };
+    for (const [r, d] of rings.entries()) { yield 'apron ring'; const near = d > 500 ? 140 : d > 120 ? 60 : (rings[r + 1] - d) / 2; rim.forEach(p => { const x = p[0] * (half + d) / half, z = p[1] * (half + d) / half, w = d < 5 ? out.wet(x, z) : out.broad(x, z, near), k = (half + (w && !d ? -0.5 : d)) / half,   /* (under the sea's own edge the apron starts half a metre inside, or the bare bed shows as a pale strip where the water's mesh stops) */ y = (w ? out.level(p[0] * k, p[1] * k) : out.heightAt(p[0] * k, p[1] * k)) - 0.06; const c = toneAt(p[0] * k, p[1] * k); wetV.push(w); pos.push(p[0] * k, y, p[1] * k); col.push(c.r, c.g, c.b, fade(d)); }); }   /* (the sea does not thin out: it runs on to its own horizon) */
     // (two meshes: the sea is solid and writes depth like any ground, so the finishing passes treat it as ground; the land thins out, so it is drawn as glass)
-    const m = rim.length, seaIdx = [], wetAt = i => wetV[i]; for (let r = 0; r + 1 < rings.length; r++) for (let i = 0; i < m; i++) { const a = r * m + i, b = r * m + (i + 1) % m, c = a + m, e = b + m; for (const q of [[a, b, c], [b, e, c]]) (q.every(wetAt) ? seaIdx : idx).push(...q); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(idx); g.computeVertexNormals();
+    const m = rim.length, seaIdx = [], wetAt = i => wetV[i]; for (let r = 0; r + 1 < rings.length; r++) for (let i = 0; i < m; i++) { const a = r * m + i, b = r * m + (i + 1) % m, c = a + m, e = b + m; for (const q of [[a, b, c], [b, e, c]]) (q.every(wetAt) && water?.material ? seaIdx : idx).push(...q); }   /* (a town with no water of its own has none to carry on: there the land is painted as water, paintBeyond) */
+    // Drawn from the farthest ring inwards: it writes no depth, and a far slope, all haze, was laid over the nearer hills as a pale band like a river.
+    // And a hem hangs from its inner edge: where the square's own edge dips between two points of the rim, the land beyond stood up to 1.7 m over it and the sky showed through below.
+    const back = [], hem = [], first = pos.length / 3; for (let k = idx.length - 3; k >= 0; k -= 3) back.push(idx[k], idx[k + 1], idx[k + 2]); for (let i = 0; i < m; i++) { const b = (i + 1) % m; if (!wetAt(i) && !wetAt(b)) hem.push(i, first + i, b, b, first + i, first + b); }
+    const g = new THREE.BufferGeometry(), below = []; for (let i = 0; i < m; i++) below.push(pos[i * 3], pos[i * 3 + 1] - 3, pos[i * 3 + 2]);
+    g.setAttribute('position', new THREE.Float32BufferAttribute([...pos, ...below], 3)); g.setAttribute('color', new THREE.Float32BufferAttribute([...col, ...col.slice(0, m * 4)], 4));
+    g.setIndex(back); g.computeVertexNormals(); { const N = g.attributes.normal.array; N.copyWithin(first * 3, 0, m * 3); } g.setIndex([...back, ...hem]);   // (lit as the ground it hangs from)
     const apron = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide })); apron.name = 'Land beyond'; apron.frustumCulled = false; apron.renderOrder = -4; environment.add(apron);
     // from the street it thins out as said; seen from above it stays ground: it keeps its tone and goes over into the haze by its distance from the eye (all haze by 1.9 km), so that no land turns the sky's blue and reads as water
-    apron.material.onBeforeCompile = shader => { shader.uniforms.uApronBase = { value: base || 0 };
+    apron.material.onBeforeCompile = shader => { shader.uniforms.uApronBase = { value: base || 0 }; shader.uniforms.uSolid = { value: preset.natural ? 1 : relief };
       shader.vertexShader = 'varying vec3 vApron;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vApron = (modelMatrix * vec4(position, 1.0)).xyz;');
-      shader.fragmentShader = 'uniform float uApronBase; varying vec3 vApron;\n' + shader.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>
-        { float high = smoothstep(25.0, 70.0, cameraPosition.y - uApronBase), far = distance(vApron, cameraPosition);
+      shader.fragmentShader = 'uniform float uApronBase, uSolid; varying vec3 vApron;\n' + shader.fragmentShader.replace('#include <fog_fragment>', `#include <fog_fragment>
+        { float high = max(uSolid, smoothstep(25.0, 70.0, cameraPosition.y - uApronBase)), far = distance(vApron, cameraPosition);
           #ifdef USE_FOG
             gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, high * smoothstep(900.0, 1900.0, far));
           #endif
           gl_FragColor.a = mix(gl_FragColor.a, 1.0 - smoothstep(2100.0, 2700.0, far), high); }`); };
     apron.material.customProgramCacheKey = () => 'land-beyond-haze';
+    if (!water?.material && wetV.some(Boolean)) { g.setAttribute('aWet', new THREE.Float32BufferAttribute([...wetV.map(Number), ...new Array(m).fill(0)], 1)); yield* paintBeyond(apron.material, scene, preset); }
     surface.beyondHeight = (x, z) => out.heightAt(x, z) - (Math.max(Math.abs(x), Math.abs(z)) > half ? 0.06 : 0);   // the apron's own height, for what stands on it (style/foliage.js)
     yield 'apron';
     // The town beyond. Seen from the air (a camera coming down from a height) the square of the map used to lie on bare ground. Where the map's own edge is
@@ -148,7 +156,7 @@ export function* townSteps(scene, preset, options = {}) {
             for (const o of [-0.54, 0.54]) quad(at(t0, o - 0.05, 0.2), at(t1, o - 0.05, 0.2), at(t1, o + 0.05, 0.2), at(t0, o + 0.05, 0.2), '#4a4642', pale); } }   // the two rails
         if (rp.length) { const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); g2.setAttribute('color', new THREE.Float32BufferAttribute(rc, 3)); g2.computeVertexNormals();
           const run = new THREE.Mesh(g2, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); run.name = 'Railway beyond'; run.frustumCulled = false; environment.add(run); } }
-      const items = [], M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+      const dwelt = settled && settledField(scene.around?.buildings, half, 250), items = [], M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
       const district=preset.architecturalDetail?neighbourhood(scene):null;
       const urbanEdge=district && scene.buildings.length>scene.size*scene.size*.00052;
       const canopy=[];
@@ -175,6 +183,7 @@ export function* townSteps(scene, preset, options = {}) {
         const x = (i + 0.5 + (rnd(i, j, 2) - 0.5) * 0.25) * cellSize, z = (j + 0.5 + (rnd(i, j, 3) - 0.5) * 0.25) * cellSize, m = Math.max(Math.abs(x), Math.abs(z)), d = m - half;
         if(d<4 || d>(about?600:reach) || edge?.covers(x,z) || about?.covers(x,z) || out.nearWater(x,z,11))continue;
         const density=district?district(x*half/m,z*half/m):0;
+        if(dwelt && rnd(i,j,22)>=dwelt(x,z))continue;                                                                   // (the map was read a part of the way out: where it shows open country there, no town begins behind it)
         const loss=district ? .048+.67*ease(Math.max(0,d-340)/300):.07+.85*ease(Math.max(0,d-260)/380);
         if(rnd(i,j,1)<loss)continue;
         if (railRuns.some(r => { const t = (x - r.x) * r.dx + (z - r.z) * r.dz; return t > -8 && Math.abs((x - r.x) * -r.dz + (z - r.z) * r.dx) < 8.5; })) continue;   // (clear of the tracks)
@@ -234,7 +243,7 @@ export function* townSteps(scene, preset, options = {}) {
         if(district) {
           distantDistrict(environment,items,roof,haze,wallTones,roofTones,mood.night);
           yield 'district'; walkSurface=yield* edgeWalkSteps(surface,edge,pos,idx,wetAt,m*3,items);
-          yield 'edge walk'; if(walkSurface)paintEdge=edgePavement(environment,apron,edge,scene.size);
+          yield 'edge walk'; if(walkSurface)paintEdge=edgePavement(environment,apron,edge,scene.size,(mood.wet||preset.natural?.snow)&&!mood.night?{sky:mood.skyHorizon,much:preset.natural?.snow?.14:.045}:null);
         }
         else {
         const body = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
@@ -251,10 +260,10 @@ export function* townSteps(scene, preset, options = {}) {
     // a bed of sand at the depth it has in the town. A plain blue sheet never matched it: lighter from one side, darker from the other.
     if (wetV.some(Boolean) && water?.material) { const bedPos = pos.slice(), top = pos.slice(), uv = [], flow = [];
       // (where the map knows the water round about, the land gives way along the mapped shore and the sea lies level under every face that touches water: style/water.js)
-      if (cutBeyond(apron.material, water)) { seaIdx.length = 0; for (let r = 0; r + 1 < rings.length; r++) for (let i = 0; i < m; i++) { const a = r * m + i, b = r * m + (i + 1) % m, c = a + m, e = b + m; for (const q of [[a, b, c], [b, e, c]]) if (rings[r + 1] < out.reach - 20 || q.every(wetAt)) seaIdx.push(...q); } }   /* (every face as far as the map of the water reaches: the water's own picture of the shore cuts it) */
+      if (cutBeyond(apron.material, water)) { seaIdx.length = 0; for (let r = 0; r + 1 < rings.length; r++) for (let i = 0; i < m; i++) { const a = r * m + i, b = r * m + (i + 1) % m, c = a + m, e = b + m; for (const q of [[a, b, c], [b, e, c]]) if (rings[r + 1] <= told || q.every(wetAt)) seaIdx.push(...q); } }   /* (every face as far as the map of the water reaches, and that is as far as the land gives way to it: the water's own picture of the shore cuts it) */
       for (let k = 0; k < pos.length; k += 3) { const wy = wetV[k / 3] ? pos[k + 1] : out.level(pos[k], pos[k + 2]) - 0.06; bedPos[k + 1] = wy - 1.8; top[k + 1] = wy + 0.06; uv.push(pos[k] / 9, pos[k + 2] / 9); flow.push(0, 0); }
       const gb = new THREE.BufferGeometry(); gb.setAttribute('position', new THREE.Float32BufferAttribute(bedPos, 3)); gb.setIndex(seaIdx); gb.computeVertexNormals();
-      const bed = new THREE.Mesh(gb, new THREE.MeshLambertMaterial({ color: G.sand || G.lot, side: THREE.DoubleSide })); bed.name = 'Sea bed beyond'; bed.frustumCulled = false; environment.add(bed);
+      const bed = new THREE.Mesh(gb, new THREE.MeshLambertMaterial({ color: bankTone(scene, preset) || G.sand || G.lot, side: THREE.DoubleSide })); bed.name = 'Sea bed beyond'; bed.frustumCulled = false; environment.add(bed);
       const gs = new THREE.BufferGeometry(); gs.setAttribute('position', new THREE.Float32BufferAttribute(top, 3)); gs.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gs.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 2)); gs.setAttribute('aDepth', new THREE.Float32BufferAttribute(new Float32Array(top.length / 3).fill(1.8), 1));   /* (its bed lies 1.8 m down: style/water.js colours by depth) */ gs.setIndex(seaIdx); gs.computeVertexNormals();
       const seaMesh = new THREE.Mesh(gs, water.material); seaMesh.name = 'Sea beyond'; seaMesh.frustumCulled = false; seaMesh.renderOrder = 1; seaMesh.receiveShadow = false; environment.add(seaMesh); water.userData.seaBeyond=seaMesh.uuid; }
     // The land beyond writes no depth itself (what lies on it, style/foliage.js, would be cut to pieces by it), and what has no depth the finishing pass takes for sky: no film curve,
@@ -309,7 +318,12 @@ export function* townSteps(scene, preset, options = {}) {
     panes.uSurvey.value=access.survey;
     panes.uSurveyInfo.value.copy(access.params);
   }
-  const fog = new THREE.FogExp2(mood.fog, mood.fogDensity);
+  // (the haze is that of a street, which one seldom sees more than 300 m of; among hills one sees a kilometre and more, and that much of it left the houses across a valley and took the valley)
+  const hazeNow = () => mood.fogDensity * (1 - 0.6 * openLand.value), fog = new THREE.FogExp2(mood.fog, hazeNow());
+  // (and in rain the far hills are no lighter than the sky over them: in the haze's own colour they stood there as if snowed in. fog.tone: the finishing pass lays its own thin haze over that, post-pipeline.js)
+  let hazeTone = mood.fog; const toneHaze = () => { fog.tone = mood.precipitation === 'rain' && !mood.night ? 1 - 0.5 * openLand.value : 1; fog.color.set(hazeTone).multiplyScalar(fog.tone); }; toneHaze();
+  // (on foot from one square into the next, where the land may be another, the haze thins or thickens over some seconds: all at once, far houses went out like lamps)
+  const comeFrom = before => { if (Number.isFinite(before?.openLand?.value)) openLand.value = before.openLand.value; toneHaze(); }, easeHaze = dt => { if (openLand.value === relief || !(dt > 0)) return; const was = hazeNow(), step = dt / 5; openLand.value = Math.abs(relief - openLand.value) <= step ? relief : openLand.value + Math.sign(relief - openLand.value) * step; if (was) fog.density *= hazeNow() / was; toneHaze(); };
 
   yield 'lights';
   // at night, light the windows and signs and let street lamps glow
@@ -367,7 +381,7 @@ export function* townSteps(scene, preset, options = {}) {
   const cull = at => { if (!at) return; for (const o of culled) { const c = o.userData.cull, dx = c.x - at.x, dz = c.z - at.z; const r = c.range * detailReach; o.visible = dx * dx + dz * dz < r * r; } };
   const update = (dt, focus, eye) => {
     if(panes)panes.uSurveyWeight.value=access?.enabled&&detailReach>=1 ? access.strength.value*(dusk?.35:1) : 0;
-    paintEdge?.(focus);
+    paintEdge?.(focus); easeHaze(dt);
     cull(eye || focus); trees.userData.lod?.update(eye || focus); if (eye || focus) lotEdges.userData.leaves?.(eye || focus);
     wind.value = blow; lifeTime.value += dt * (1 + 0.3 * (blow - 1));   // in a wind everything that sways sways faster too
     railway.userData.update?.(dt);
@@ -433,7 +447,7 @@ export function* townSteps(scene, preset, options = {}) {
     if(access)access.strength.value=T.night?0:THREE.MathUtils.smoothstep(access.sun.dot(direction),.89,1);
     sun.color.set(T.sunColor); sun.intensity = T.sunIntensity * (k.sunFactor ?? 1) * (sun.userData.scale ?? 1);
     hemi.color.set(T.ambientSky); if (hemi.userData.skyMix) hemi.color.lerp(new THREE.Color(hemi.userData.skyMix[0]), hemi.userData.skyMix[1]); hemi.groundColor.set(hemi.userData.bounce || T.ambientGround); hemi.intensity = T.ambientIntensity * (k.ambientFactor ?? 1) * (hemi.userData.scale ?? 1);
-    fog.color.set(T.fog); backdrop?.material.color.set(T.skyHorizon);
+    hazeTone = T.fog; toneHaze(); backdrop?.material.color.set(T.skyHorizon);
     return T.exposure;
   };
   // Takes up what style/quality.js says now: the reach of small details and the size of the shadow map. (Trees, water and the rest read it as they are drawn.)
@@ -484,7 +498,7 @@ export function* townSteps(scene, preset, options = {}) {
   if(preset.architecturalDetail)groundContact(ground);
   yield 'contact';
   const visibility=preset.architecturalDetail?yield* wallSteps(city,THREE):null;
-  return { incident: incident?.userData.lay || null, foliage: trees.userData.lod, roadGraph: graphNow, walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setQuality, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, fogDensity: mood.fogDensity, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
+  return { incident: incident?.userData.lay || null, foliage: trees.userData.lod, roadGraph: graphNow, walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setQuality, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, openLand, comeFrom, get fogDensity() { return hazeNow(); }, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
 }
 
 /** Frees what a town holds on the graphics card. after: the town that has taken its place, if it was built before this one went; what the two share is left alone. */

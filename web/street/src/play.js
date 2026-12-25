@@ -245,14 +245,14 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     if (quiet && world && spawn && next.look === world.look && next.surface.canWalk(player.position.x + shift[0], player.position.z + shift[1], null, policy)) return moveInto(next, shift);                // shift [x, z]: the new town is the same ground seen from another middle, so the character carries on where they were
     const stay = keep && world && spawn ? { x: player.position.x, z: player.position.z, offset: camera.position.clone().sub(controls.target), target: controls.target.clone(), facing: heading } : null;
     if (stay && shift) { stay.x += shift[0]; stay.z += shift[1]; stay.target.x += shift[0]; stay.target.z += shift[1]; }
-    if (world) { scene3.remove(world.city, world.environment); }
+    const old = world; if (world) { scene3.remove(world.city, world.environment); }
     // Reflection uniforms belong to the old town. Release unused render
     // targets on a weather or map change, even if their size is unchanged.
     wetView.u = lastGlass.uniforms = null;
     if (!next.ground?.wetReflection) pavementTarget.dispose();
     if (!next.water?.userData.reflection) mirror.target.dispose();
     auto.pace.reset();   // a new town is measured afresh
-    world = next; if (backdropOn != null) world.setBackdrop?.(backdropOn); world.setQuality?.();
+    world = next; if (stay && shift) world.comeFrom?.(old); if (backdropOn != null) world.setBackdrop?.(backdropOn); world.setQuality?.();
     lighten(renderer.getContext(), world.city, world.environment);   // the big shapes are kept by the graphics card alone from here on
     background(sendAhead(world)).catch(() => {});
     if (code) { if (!world.signed) world.environment.add(buildCodeSigns(world.lots || [], world.scene.buildings)); grain = streetGrain(world.scene.roads); }
@@ -279,7 +279,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   }
   /** The same moment, in the next square: everything that has a place is moved by the difference between the two, and nothing else changes. */
   function moveInto(next, [sx, sz]) {
-    const { x, y, z } = player.position, before = surface().groundAt(x, z, y), old = world; world = next;
+    const { x, y, z } = player.position, before = surface().groundAt(x, z, y), old = world; world = next; world.comeFrom?.(old);
     const rise = surface().groundAt(x + sx, z + sz, null) - before, by = new THREE.Vector3(sx, rise, sz);
     scene3.remove(old.city, old.environment); wetView.u = lastGlass.uniforms = null; auto.last = 0;
     scene3.add(world.city, world.environment); scene3.fog = world.fog; renderer.toneMappingExposure = world.exposure;
