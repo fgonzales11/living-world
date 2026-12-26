@@ -4,15 +4,21 @@
  * elevation raster and a state's worth of OpenStreetMap; here they come from Mapterhorn's elevation tiles and a few of
  * Overture's low-zoom tiles, which is a second or two of work.
  */
-import { CELL, type Frame, type Box, latToTy, lonToTx, tilesOf, toLat, toLon } from './frame.ts';
+import { CELL, PIER, type Frame, type Box, latToTy, lonToTx, tilesOf, toLat, toLon } from './frame.ts';
 import { type Paths, type Grid, blur, fill, minFilter, nearest, unite, meet, rectOf, areaOf, polysOf, simplifyRing, inside, ringM2, S } from './poly.ts';
-import type { Source } from './source.ts';
+import type { Source, Strand } from './source.ts';
 
 export interface Fields {
   /** the ground at each node of the height grid, metres; row 0 is the southernmost. A node under water is no riverbed: it stands where it must for the ground to come down to the waterline at the bank's height (levelShore) */
   hg: Float32Array;
   /** what stands over water stands no lower than this: the height of the bank there; over land, the ground itself */
   lo: Float32Array;
+  /** the same for the ground itself, where that is lower: beside a beach, which comes down to the water while a pier over it does not. Left out where the map has no beach */
+  low?: Float32Array;
+  /** how far each node was let down for a beach, metres: a house behind it keeps the height it had (foot). Left out where the map has no beach */
+  cut?: Float32Array;
+  /** the cells of a finer grid (PIER to a side of a cell of this one) that a pier covers: what stands there stands on it */
+  pier?: Int32Array;
   /** how far each node of water is from land, metres; 0 on land */
   off: Float32Array;
   /** the level water stands at there */
@@ -54,9 +60,11 @@ export async function makeFields(f: Frame, src: Source, decode: Decode): Promise
   let zb = 11; while (zb > 7 && tilesOf(f, box, zb).length > 6) zb--;
   // the shore is wanted finer than the names are: the ground is brought level with it (levelShore)
   let zw = 12; while (zw > zb && tilesOf(f, box, zw).length > 20) zw--;
-  const [el, low, div] = await Promise.all([
+  const lows = Promise.all(tilesOf(f, box, zw).map(([x, y]) => src.ground(x, y, zw)));
+  const [el, low, strands, div] = await Promise.all([
     elevation(f, decode),
-    Promise.all(tilesOf(f, box, zw).map(([x, y]) => src.ground(x, y, zw))),
+    lows,
+    lows.then((L) => Promise.all(shoreTiles(f, L, 13).map(([x, y]) => src.strand(x, y, 13).catch((): Strand => ({ beach: [], pier: [] }))))),   // (without them the shore has its bank everywhere, as before)
     Promise.all(tilesOf(f, box, Math.min(zb, 10)).map(([x, y]) => src.divisions(x, y, Math.min(zb, 10)))),
   ]);
   const t1 = performance.now(), n = f.gw * f.gh, node: Grid = { x0: f.gx0 - CELL / 2, n0: f.gn0 - CELL / 2, cell: CELL, w: f.gw, h: f.gh };
@@ -91,7 +99,17 @@ export async function makeFields(f: Frame, src: Source, decode: Decode): Promise
     }
   }
   // the ground: along the water it comes down to a bank of an even height
-  const { hg, lo, off } = levelShore(f, low, el.raw, wet, wl); for (const a of [hg, lo]) for (let i = 0; i < n; i++) a[i] = Math.round(Math.min(Math.max(a[i], wet[i] && a === hg ? DEEP : 1.15), TOP) * 16) / 16;
+  const { hg, lo, off, sand, low: least, cut } = levelShore(f, low, el.raw, wet, wl, strands); for (const a of least ? [hg, lo, least] : [hg, lo]) for (let i = 0; i < n; i++) a[i] = Math.round(Math.min(Math.max(a[i], wet[i] && a === hg ? DEEP : sand[i] ? 0.125 : 1.15), TOP) * 16) / 16;
+
+  // the cells where the deck of a pier is drawn: over the sand under a pier, and over water under breakwaters too (Builder.ground)
+  let pier: Int32Array | undefined;
+  if (least) {
+    const G = new Ground(f, { hg, lo, low: least, off, wl, wet, town: wet }), m: Grid = { x0: node.x0, n0: node.n0, cell: CELL / PIER, w: f.gw * PIER, h: f.gh * PIER }, mask = new Uint8Array(m.w * m.h), water = new Uint8Array(m.w * m.h), out: number[] = [];
+    for (const t of low) for (const w of t.water) fill(water, m, w.p, 1);
+    for (const t of strands) for (const p of t.pier) fill(mask, m, p, 1); for (const t of strands) for (const p of t.deck ?? []) if (G.overSand(p)) fill(mask, m, p, 2);
+    for (let i = 0; i < mask.length; i++) if (mask[i] && (mask[i] === 2 || water[i])) out.push(i);
+    pier = Int32Array.from(out);
+  }
 
   // how far each cell of sea is from land, for the sea's colour
   const cg: Grid = { x0: f.gx0, n0: f.gn0, cell: CELL, w: f.gw - 1, h: f.gh - 1 }, sm = new Uint8Array(cg.w * cg.h), notSea = new Uint8Array(cg.w * cg.h);
@@ -114,21 +132,25 @@ export async function makeFields(f: Frame, src: Source, decode: Decode): Promise
   }
   if (!hoods.length) { const R = 2500, r: [number, number][] = []; for (let k = 0; k <= 48; k++) r.push([Math.round(R * Math.cos((k / 48) * 2 * Math.PI)), Math.round(R * Math.sin((k / 48) * 2 * Math.PI))]); hoods.push({ n: '', x: 0, y: 0, a: Math.round(Math.PI * R * R), r }); for (let j = 0; j < f.gh; j++) for (let i = 0; i < f.gw; i++) if (Math.hypot(f.gx0 + i * CELL, f.gn0 + j * CELL) < R) town[j * f.gw + i] = 1; }
   const places: Place[] = []; for (const d of div) for (const p of d.place) if (p.x > f.x0 && p.x < f.x1 && p.n > f.n0 && p.n < f.n1) places.push({ n: p.name, k: p.k, x: Math.round(p.x), y: Math.round(p.n) });
-  return { fields: { hg, lo, off, wl, wet, town }, shore, hoods, places, note: { fetchMs: Math.round(t1 - t0), fieldMs: Math.round(performance.now() - t1), elevationZoom: el.z, elevationTiles: el.tiles, lowZoom: zw, hoods: hoods.length, datum } };
+  return { fields: { hg, lo, ...(least ? { low: least, cut, pier } : {}), off, wl, wet, town }, shore, hoods, places, note: { fetchMs: Math.round(t1 - t0), fieldMs: Math.round(performance.now() - t1), elevationZoom: el.z, elevationTiles: el.tiles, lowZoom: zw, hoods: hoods.length, datum } };
 }
 /** How far under the water a node of the height grid may be set. */
 const DEEP = -60;
 /** A bank's height over the water it holds, least and most: the sea's, and a river's or a lake's. */
 const BANK = { sea: [1.25, 2.4], inland: [0.45, 1.6] } as const;
+/** A beach has no bank: how high its sand stands at the water's edge, how steeply it rises from there at most, in metres to the metre, and how steeply the ground does that is no sand, behind it. off: the most that is taken off the one and the other for that, or cliffs and dunes behind a beach were planed away. */
+const BEACH = { edge: 0.2, slope: 0.1, behind: 0.33, off: [4, 1.5] } as const;
 /**
  * The ground beside the water. The survey's grid is 31 m wide and the shore runs through its cells anywhere, so heights read from it
  * along the shore rise and fall with where the grid happens to lie: a coast comes out as a wall of uneven height. Here the shore itself
  * is walked, a point every 8 m, and the four nodes about each point are moved until the ground read there is the bank's height, which
  * changes only slowly along the shore. The nodes under water, which are never seen, do nearly all of the moving; the land keeps its survey.
+ * Where the shore is a beach the ground comes down to the water itself: at the height of a bank the sand was a shelf that ended in a wall.
+ * A pier there keeps the height of a bank (lo), over the sand as over the water, and the sand runs out under it (low). sand: 1 at the nodes that were let down for that.
  */
-export function levelShore(f: Frame, tiles: { box: Box; water: { p: Paths; whole: boolean; sea: boolean }[] }[], raw: Float32Array, wet: Uint8Array, wl: Float32Array): { hg: Float32Array; lo: Float32Array; off: Float32Array } {
-  const W = f.gw, H = f.gh, n = W * H, dry = new Uint8Array(n); let nd = 0; for (let i = 0; i < n; i++) nd += dry[i] = wet[i] ? 0 : 1;
-  const hg = Float32Array.from(raw), off = new Float32Array(n); if (nd === n || !nd) { const h = blur(hg, W, H, 0.45); return { hg: h, lo: h.slice(), off: nd ? off : off.fill(1e4) }; }
+export function levelShore(f: Frame, tiles: { box: Box; water: { p: Paths; whole: boolean; sea: boolean }[] }[], raw: Float32Array, wet: Uint8Array, wl: Float32Array, strands: Strand[] = []): { hg: Float32Array; lo: Float32Array; off: Float32Array; sand: Uint8Array; low?: Float32Array; cut?: Float32Array; pier?: Int32Array } {
+  const W = f.gw, H = f.gh, n = W * H, dry = new Uint8Array(n), sand = new Uint8Array(n); let nd = 0; for (let i = 0; i < n; i++) nd += dry[i] = wet[i] ? 0 : 1;
+  const hg = Float32Array.from(raw), off = new Float32Array(n); if (nd === n || !nd) { const h = blur(hg, W, H, 0.45); return { hg: h, lo: h.slice(), off: nd ? off : off.fill(1e4), sand }; }
   const land = nearest(dry, W, H), water = nearest(wet, W, H); for (let i = 0; i < n; i++) { off[i] = wet[i] ? land.dist[i] * CELL : 0; hg[i] = raw[land.idx[i]]; }
   const g = blur(hg, W, H, 0.45);
   // the bank: what the survey has beside the water, within limits, evened out along the shore
@@ -155,11 +177,48 @@ export function levelShore(f: Frame, tiles: { box: Box; water: { p: Paths; whole
     const i = Math.min(W - 2, P[2 * k] | 0), j = Math.min(H - 2, P[2 * k + 1] | 0), a = P[2 * k] - i, b = P[2 * k + 1] - j, q = j * W + i; at[k] = q;
     w[4 * k] = (1 - a) * (1 - b); w[4 * k + 1] = a * (1 - b); w[4 * k + 2] = (1 - a) * b; w[4 * k + 3] = a * b; for (let c = 0; c < 4; c++) want[k] += w[4 * k + c] * bank[q + o[c]];
   }
+  const share = beachShare(f, strands, P), low = share ? lo.slice() : undefined, cut = share ? g.slice() : undefined, beach = new Uint8Array(n);
+  if (share && low && cut) {
+    // which stretch of shore is nearest to each node beside it, and how far off that is
+    const R = 5, near = new Float32Array(n).fill(Infinity), which = new Int32Array(n).fill(-1);
+    for (let k = 0; k < N; k++) { const u = P[2 * k], v = P[2 * k + 1]; for (let j = Math.max(0, Math.ceil(v - R)), j1 = Math.min(H - 1, Math.floor(v + R)); j <= j1; j++) for (let i = Math.max(0, Math.ceil(u - R)), i1 = Math.min(W - 1, Math.floor(u + R)); i <= i1; i++) { const d = (i - u) ** 2 + (j - v) ** 2, q = j * W + i; if (d < near[q]) { near[q] = d; which[q] = k; } } }
+    for (let i = 0; i < n; i++) {
+      const s = which[i] < 0 ? 0 : share.at[which[i]]; if (!s) continue; beach[i] = 1; const d = Math.sqrt(near[i]) * CELL, edge = base[i] + BEACH.edge, on = share.sand(i % W, (i / W) | 0);
+      if (dry[i]) { const top = edge + d * (on ? BEACH.slope : BEACH.behind); if (g[i] > top) g[i] -= Math.min(g[i] - top, on ? BEACH.off[0] : BEACH.off[1]) * s * Math.min(1, (R * CELL - d) / (2 * CELL)); } else g[i] += (edge - g[i]) * s;
+      if (d < 2 * CELL) { low[i] += (Math.min(low[i], edge) - low[i]) * s; sand[i] = 1; } else if (dry[i]) low[i] = Math.min(low[i], g[i]);
+      if (!share.pier(i % W, (i / W) | 0)) lo[i] = low[i];
+    }
+    for (let k = 0; k < N; k++) { let e = 0; for (let c = 0; c < 4; c++) e += w[4 * k + c] * (base[at[k] + o[c]] + BEACH.edge); want[k] += (Math.min(want[k], e) - want[k]) * share.at[k]; }
+  }
   for (let round = 0; round < 60; round++) for (let s = 0; s < N; s++) {
     const k = round & 1 ? N - 1 - s : s, q = at[k]; let h = 0, m = 0; for (let c = 0; c < 4; c++) { const v = w[4 * k + c]; h += v * g[q + o[c]]; m += v * v * (dry[q + o[c]] ? 0.06 : 1); }
     const e = (0.8 * (want[k] - h)) / (m + 0.01); for (let c = 0; c < 4; c++) { const i = q + o[c]; g[i] = Math.max(DEEP, g[i] + e * w[4 * k + c] * (dry[i] ? 0.06 : 1)); }
   }
-  return { hg: g, lo, off };
+  if (low && cut) for (let i = 0; i < n; i++) cut[i] = beach[i] ? Math.max(0, cut[i] - Math.max(g[i], low[i])) : 0;   // (after the shore step, which lets the land beside it down as well)
+  return { hg: g, lo, off, sand, low, cut, pier: share?.piers };
+}
+/** How far from the middle of the map its shores are read for beaches, metres. */
+const SHORES = 9000;
+/** The tiles of a zoom through which the shore of the sea or of a great lake runs, near enough to the middle for its beaches to be seen well: the map opens only when they are read, and for every river and pond it took up to five times as long. */
+function shoreTiles(f: Frame, low: { box: Box; water: { p: Paths; whole: boolean; sea: boolean }[] }[], z: number): [number, number][] {
+  const out = new Map<string, [number, number]>();
+  for (const t of low) { const [a, b, c, d] = [Math.max(t.box[0], f.x0) + 1, Math.max(t.box[1], f.n0) + 1, Math.min(t.box[2], f.x1) - 1, Math.min(t.box[3], f.n1) - 1];
+    for (const w of t.water) if (w.sea || areaOf(w.p) > 2e6) for (const r of w.p) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const ax = r[j].x / S, ay = r[j].y / S, dx = r[i].x / S - ax, dy = r[i].y / S - ay, m = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 500));
+      for (let k = 0; k < m; k++) { const x = ax + (dx * k) / m, y = ay + (dy * k) / m; if (x < a || x > c || y < b || y > d || Math.hypot(x, y) > SHORES) continue; const u = Math.floor(lonToTx(toLon(f, x), z)), v = Math.floor(latToTy(toLat(f, y), z)); out.set(u + '_' + v, [u, v]); }
+    } }
+  return [...out.values()];
+}
+/** How far the shore is a beach at each of its points P (columns and rows of the height grid), 0 to 1, passing evenly from one to the other along it; whether sand lies at a node, or a pier within a cell and a half of it; and the cells piers cover. Null where the map has no beach. */
+function beachShare(f: Frame, strands: Strand[], P: number[]): { at: Float32Array; sand: (i: number, j: number) => boolean; pier: (i: number, j: number) => boolean; piers: Int32Array } | null {
+  if (!strands.some((t) => t.beach.length)) return null;
+  const F = PIER, m: Grid = { x0: f.gx0 - CELL / 2, n0: f.gn0 - CELL / 2, cell: CELL / F, w: f.gw * F, h: f.gh * F }, mask = new Uint8Array(m.w * m.h), over = new Uint8Array(m.w * m.h), N = P.length / 2, flag = new Uint8Array(N), at = new Float32Array(N);
+  for (const t of strands) for (const p of t.beach) fill(mask, m, p, 1); for (const t of strands) for (const p of t.pier) fill(over, m, p, 1);
+  const piers: number[] = []; for (let i = 0; i < over.length; i++) if (over[i]) piers.push(i);
+  const has = (mask: Uint8Array, u: number, v: number, r: number) => { const c = Math.floor((u + 0.5) * F), d = Math.floor((v + 0.5) * F); for (let j = Math.max(0, d - r); j <= Math.min(m.h - 1, d + r); j++) for (let i = Math.max(0, c - r); i <= Math.min(m.w - 1, c + r); i++) if (mask[j * m.w + i]) return true; return false; };
+  for (let k = 0; k < N; k++) flag[k] = has(mask, P[2 * k], P[2 * k + 1], 1) ? 1 : 0;
+  for (let k = 0; k < N; k++) { let s = 0, c = 0; for (let q = Math.max(0, k - 5); q <= Math.min(N - 1, k + 5); q++) if (Math.hypot(P[2 * q] - P[2 * k], P[2 * q + 1] - P[2 * k + 1]) < 1.6) { s += flag[q]; c++; } at[k] = s / c; }
+  return { at, sand: (i, j) => has(mask, i, j, 1), pier: (i, j) => has(over, i, j, F * 1.5), piers: Int32Array.from(piers) };
 }
 /** The highest ground the engine's 16-bit heights can hold, with room above it for what stands on the ground, and how far under a high place's lowest ground its heights are measured from. */
 const TOP = 1900, DATUM_UNDER = 40;
@@ -170,12 +229,27 @@ export const TIDAL = 2.5;
 
 /** Bilinear reads of the fields. */
 export class Ground {
-  constructor(public f: Frame, public F: Fields) {}
+  private piers: Set<number>;
+  constructor(public f: Frame, public F: Fields) { this.piers = new Set(F.pier ?? []); }
   private at(G: Float32Array, x: number, n: number): number {
     const f = this.f, fx = Math.min(Math.max((x - f.gx0) / CELL, 0), f.gw - 1.001), fn = Math.min(Math.max((n - f.gn0) / CELL, 0), f.gh - 1.001), i = fx | 0, j = fn | 0, a = fx - i, b = fn - j, o = j * f.gw + i;
     return (G[o] * (1 - a) + G[o + 1] * a) * (1 - b) + (G[o + f.gw] * (1 - a) + G[o + f.gw + 1] * a) * b;
   }
-  height = (x: number, n: number) => Math.max(this.at(this.F.hg, x, n), this.at(this.F.lo, x, n));
+  /** The ground itself. */
+  land = (x: number, n: number) => Math.max(this.at(this.F.hg, x, n), this.at(this.F.low ?? this.F.lo, x, n));
+  /** Does a pier stand over a beach: is the ground anywhere along its outline well below a deck's height? */
+  overSand = (p: Paths) => p.some((r) => r.some((q, i) => { const o = r[(i + 1) % r.length], m = Math.max(1, Math.ceil(Math.hypot(o.x - q.x, o.y - q.y) / S / 12)); for (let k = 0; k < m; k++) if (this.land((q.x + ((o.x - q.x) * k) / m) / S, (q.y + ((o.y - q.y) * k) / m) / S) < 1.1) return true; return false; }));
+  /** The height at which a deck is laid: over land, and over water. */
+  deck = (x: number, n: number) => Math.max(this.land(x, n) + 0.5, 2.5);
+  deckOver = (x: number, n: number) => Math.max(this.bank(x, n), 2.5);
+  /** What a thing stands on there: the ground, or a pier over it. */
+  height = (x: number, n: number) => (this.piers.size && this.piers.has(Math.floor(((n - this.f.gn0) / CELL + 0.5) * PIER) * this.f.gw * PIER + Math.floor(((x - this.f.gx0) / CELL + 0.5) * PIER)) ? (this.wet(x, n) ? this.deckOver(x, n) : this.deck(x, n)) : this.land(x, n));
+  /** The foot of a building with these corners: the lowest ground at them as it was before a beach was let down, so that the house does not sink into the street behind it; but no higher than the highest ground at them now (a hut on the sand comes down with the sand), nor so high that its walls end over the ground. */
+  foot(c: [number, number][]): number { let was = Infinity, lo = Infinity, hi = -Infinity; for (const [x, n] of c) { const z = this.height(x, n); lo = Math.min(lo, z); hi = Math.max(hi, z); was = Math.min(was, z + (this.F.cut && z - this.land(x, n) < 0.01 ? this.at(this.F.cut, x, n) : 0)); } return Math.min(was, hi, lo + 2.5); }
+  /** The height of the bank there, which the deck of a pier keeps beside a beach. */
+  bank = (x: number, n: number) => Math.max(this.land(x, n), this.at(this.F.lo, x, n));
+  /** The cells of piers over a beach and the height there of what stands on them, in sixteenths of a metre, by turns: for the page, whose own ground has only the sand (engine/tiles.ts). */
+  decks(): Int32Array { const W = this.f.gw * PIER, c = this.F.pier ?? new Int32Array(0), out = new Int32Array(c.length * 2); for (let k = 0; k < c.length; k++) { const i = c[k] % W, j = (c[k] - i) / W; out[2 * k] = c[k]; out[2 * k + 1] = Math.round(16 * this.height(this.f.gx0 + ((i + 0.5) / PIER - 0.5) * CELL, this.f.gn0 + ((j + 0.5) / PIER - 0.5) * CELL)); } return out; }
   /** Metres from land, over water. */
   offshore = (x: number, n: number) => this.at(this.F.off, x, n);
   level = (x: number, n: number) => Math.max(this.at(this.F.wl, x, n), 0.75);

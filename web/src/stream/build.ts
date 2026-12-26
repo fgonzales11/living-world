@@ -216,6 +216,12 @@ export class Builder {
   }
 
   // ------------------------------------------------------------------ land and water
+  /** The piers about a square that stand over a beach: those under which the ground lies well below a deck's height. (A breakwater of stone has no deck.) */
+  private overSand(gt: GTile[], box: Box): Paths {
+    const out: Paths = [], bx = [rectOf(box)];
+    for (const t of gt) for (const { p, bb, deck } of t.pier) if (deck && boxesMeet(bb, box) && this.g.overSand(p)) out.push(...meet(p, bx));
+    return unite(out);
+  }
   private landWater(box: Box, gt: GTile[], simp = 0) {
     const bx = [rectOf(box)], sea: Paths = [], inl: Paths = [], pier: Paths = [];
     for (const t of gt) {
@@ -236,21 +242,26 @@ export class Builder {
 
   /** g: the ground of one square kilometre. */
   async ground(tx: number, ty: number): Promise<Out> {
-    const x0 = tx * TILE, n0 = ty * TILE, box: Box = [x0, n0, x0 + TILE, n0 + TILE], g = this.g, H = g.height;
+    const x0 = tx * TILE, n0 = ty * TILE, box: Box = [x0, n0, x0 + TILE, n0 + TILE], g = this.g, H = g.land;
     const [gt, { roads, deck, ramps, under }, hung] = await Promise.all([this.groundTiles(box, 13), this.crossings(tx, ty), this.hung(box)]);
     const { land, inl, pr } = this.landWater(box, gt), landA = areaOf(land);
     const spans = roads.filter((r) => r.br && boxesMeet(r.bb, box));
     if (landA <= 1 && areaOf(pr) <= 1 && areaOf(inl) < 1 && !spans.length && !hung.length) return { head: {}, s: {} };
     const base = new Mesh(), ov = new Mesh(), st = new Mesh(), wa = new Mesh();
     drape(base, land, x0, n0, TILE, 32, MAT.land, H); skirt(base, land, box, H, 7, MAT.seawall);
-    const po = less(pr, land), pz = (x: number, n: number) => Math.max(H(x, n), 2.5);
+    const po = less(pr, land), pz = g.deckOver;
     if (po.length) { drape(base, po, x0, n0, TILE, 32, MAT.pier, pz); skirt(base, po, box, pz, 1.6, MAT.pier); }
+    // a pier begins on the sand: its deck goes on over the beach, which runs down to the water under it
+    const over = this.overSand(gt, box), ps = over.length ? meet(over, land) : [], sz = g.deck;
+    if (ps.length) { drape(base, ps, x0, n0, TILE, 128, MAT.pier, sz); skirt(base, ps, box, sz, 1.6, MAT.pier); }
+    const within = (v: number, k: number) => Math.min(Math.max(v, box[k] + 0.02), box[k + 2] - 0.02);   // (a road is cut a little outside the square, where the decks end)
+    const way = pr.length ? (x: number, n: number) => { const u = within(x, 0), v = within(n, 1); return ps.length && inside(ps, u, v) ? sz(u, v) + 0.06 : po.length && inside(po, u, v) ? pz(u, v) : g.height(x, n); } : g.height;
     drape(wa, inl, x0, n0, TILE, 32, MAT.water, g.level);
     const cut = landA < TILE * TILE - 1, bx = [rectOf(box)], areas = gt.flatMap((t) => t.area.filter((a) => boxesMeet(a.bb, box) && (!a.whole || areaOf(a.p) > 20))).map((a) => ({ a, o: AREA_ORDER.indexOf(a.c), m: -areaOf(a.p) })).sort((p, q) => p.o - q.o || p.m - q.m);
-    for (const { a } of areas) { let q = meet(a.p, bx); if (cut && q.length) q = meet(q, land); drape(ov, q, x0, n0, TILE, 32, MAT[a.c], H, a.rnd); }
+    for (const { a } of areas) { let q = meet(a.p, bx); if (cut && q.length) q = meet(q, land); if (ps.length && q.length) q = less(q, ps); drape(ov, q, x0, n0, TILE, 32, MAT[a.c], H, a.rnd); }
     const near = grow(box, 20), surf = roads.filter((r) => !r.br && !r.rail && boxesMeet(r.bb, near)).sort((a, b) => b.cls - a.cls), cb = grow(box, 0.01);
-    const pieces = new Map<Road, { c: Line; s0: number }[]>(); for (const r of surf) pieces.set(r, clipLine(r.c, cb).map((p) => ({ c: densify(p.c, 24), s0: p.s0 })));
-    const zs = (c: Line) => { const z = new Float64Array(c.length / 2); for (let i = 0; i < z.length; i++) z[i] = H(c[2 * i], c[2 * i + 1]); return z; };
+    const pieces = new Map<Road, { c: Line; s0: number }[]>(); for (const r of surf) pieces.set(r, clipLine(r.c, cb).map((p) => ({ c: densify(p.c, ps.length ? 6 : 24), s0: p.s0 })));
+    const zs = (c: Line) => { const z = new Float64Array(c.length / 2); for (let i = 0; i < z.length; i++) z[i] = way(c[2 * i], c[2 * i + 1]); return z; };
     for (const r of surf) if (r.cls >= 2 && r.cls <= 5 && !r.link) for (const p of pieces.get(r)!) ribbon(ov, p.c, r.w + (r.cls < 5 ? 3.6 : 2.6), MAT.sidewalk, zs(p.c));
     for (const r of surf) { const info = Math.min(r.n, 15) | (r.link ? 32 : 0); for (const p of pieces.get(r)!) ribbon(ov, p.c, r.w, r.mat, zs(p.c), info, true, p.s0); }
     const runs = gt.flatMap((t) => t.run), far = grow(box, 40);
@@ -279,7 +290,7 @@ export class Builder {
 
   /** f: the ground of sixteen square kilometres, for the distance. */
   async far(tx: number, ty: number): Promise<Out> {
-    const SZ = 4000, x0 = tx * SZ, n0 = ty * SZ, f = this.f, box: Box = [Math.max(x0, f.x0), Math.max(n0, f.n0), Math.min(x0 + SZ, f.x1), Math.min(n0 + SZ, f.n1)], H = this.g.height; if (box[2] <= box[0] || box[3] <= box[1]) return { head: {}, s: {} };
+    const SZ = 4000, x0 = tx * SZ, n0 = ty * SZ, f = this.f, box: Box = [Math.max(x0, f.x0), Math.max(n0, f.n0), Math.min(x0 + SZ, f.x1), Math.min(n0 + SZ, f.n1)], H = this.g.land; if (box[2] <= box[0] || box[3] <= box[1]) return { head: {}, s: {} };
     const [gt, roads] = await Promise.all([this.groundTiles(box, 12), this.roads(grow(box, REACH), 12, false)]), { deck } = decks(roads, this.g, box);
     const { land, inl } = this.landWater(box, gt, 6), main = roads.filter((r) => !r.rail && r.cls <= 4 && boxesMeet(r.bb, box)), hung = await this.hung(box);
     if (!land.length && !inl.length && !main.length && !hung.length) return { head: {}, s: {} };
@@ -288,7 +299,7 @@ export class Builder {
     drape(wa, inl.filter((r) => Math.abs(ringM2(r)) >= 3000), x0, n0, SZ, 32, MAT.water, this.g.level);
     const areas = gt.flatMap((t) => t.area.filter((a) => boxesMeet(a.bb, box))).map((a) => ({ a, o: AREA_ORDER.indexOf(a.c), m: areaOf(a.p) })).filter(({ a, m }) => (m > 4000 && !['parking', 'pitch', 'track', 'playground', 'pool'].includes(a.c)) || m > 15000 || !a.whole).sort((p, q) => p.o - q.o);
     for (const { a } of areas) drape(ov, meet(meet(unite(simplify(a.p, 8)), bx), land), x0, n0, SZ, 32, MAT[a.c], H, a.rnd);
-    const zs = (c: Line) => { const z = new Float64Array(c.length / 2); for (let i = 0; i < z.length; i++) z[i] = H(c[2 * i], c[2 * i + 1]); return z; };
+    const zs = (c: Line) => { const z = new Float64Array(c.length / 2); for (let i = 0; i < z.length; i++) z[i] = this.g.height(c[2 * i], c[2 * i + 1]); return z; };
     // a bridge at the height it has close to, its line made plain only where that bends neither way
     const spans = (r: Road, w: number, mat: number, info: number) => { const d = deck.get(r); if (d) for (const { p, z } of this.within(d, box)) { const c: number[] = [], h: number[] = []; for (let i = 0, last = -1e9, s = 0; i < z.length; i++) { if (i) s += Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]); if (s - last < 45 && i < z.length - 1) continue; last = s; c.push(p[2 * i], p[2 * i + 1]); h.push(z[i]); } ribbon(base, Float64Array.from(c), w, mat, h, info, false); } };
     for (const r of main.sort((a, b) => b.cls - a.cls)) if (r.br) spans(r, r.w + (r.cls < 4 ? 2.5 : 1), r.mat, Math.min(r.n, 15)); else for (const p of clipLine(simplifyLine(r.c, 4), box)) { const c = densify(p.c, 125); ribbon(ov, c, r.w + (r.cls < 4 ? 2.5 : 1), r.mat, zs(c), Math.min(r.n, 15), false); }
@@ -391,7 +402,7 @@ export class Builder {
   /** What a building is built of: its footprint, or the parts the map gives it (and what of the footprint they leave uncovered), with a box for each piece of the footprint. */
   private solids(b: Bld): { list: Solid[]; boxes: { bb: Box; z0: number; top: number }[] } {
     const g = this.g, h = this.tall(b), r = rnd01(b.x, b.n), town = g.town(b.x, b.n), list: Solid[] = [], boxes: { bb: Box; z0: number; top: number }[] = [], polys = polysOf(b.p);
-    const foot = (poly: Poly) => { let z = Infinity; for (const ring of [poly.outer, ...poly.holes]) for (const q of ring) z = Math.min(z, g.height(q.x / S, q.y / S)); return z; };
+    const foot = (poly: Poly) => g.foot([poly.outer, ...poly.holes].flat().map((q) => [q.x / S, q.y / S]));
     const m2 = (poly: Poly) => ringM2(poly.outer) + poly.holes.reduce((s, q) => s + ringM2(q), 0), bbOf = (poly: Poly): Box => { const [x0, n0, x1, n1] = boundsOf([poly.outer]); return [x0, n0, x1, n1]; };
     const sty = (hh: number, area: number, mat: string) => STY[WALLS[mat] ?? this.style(town, hh, area, b.cls, b.sub, r)];
     if (!b.parts.length) {
@@ -438,7 +449,7 @@ export class Builder {
           if (area / o.area > 0.82) { const { v, i } = this.gable(o.c, z0, z0 + h - rise, z0 + h, hip); B.add(v, z0, sty, r, i, z0 + h); }
           else {
             const ps = simplifyRing(poly.outer, 0.6), w = this.extrude({ outer: ps, holes: poly.holes }, z0, z0 + h - rise), mx = (o.c[0][0] + o.c[1][0] + o.c[2][0] + o.c[3][0]) / 4, my = (o.c[0][1] + o.c[1][1] + o.c[2][1] + o.c[3][1]) / 4;
-            const top = this.gable(o.c.map(([x, y]) => [x * 0.86 + mx * 0.14, y * 0.86 + my * 0.14] as [number, number]), z0, z0 + h - rise - 0.1, z0 + h, hip, 0), nv = w.v.length / 3;
+            const top = this.gable(o.c.map(([x, y]) => [x * 0.86 + mx * 0.14, y * 0.86 + my * 0.14] as [number, number]), z0, z0 + h - rise - 0.1, z0 + h, hip), nv = w.v.length / 3;
             B.add(w.v.concat(top.v), z0, sty, r, w.i.concat(top.i.map((q) => q + nv)), z0 + h);
           }
         } else { const { v, i } = this.extrude({ outer: simplifyRing(poly.outer, 0.35), holes: poly.holes }, z0, z0 + h); B.add(v, z0, sty, r, i, z0 + h); }

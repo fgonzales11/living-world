@@ -60,7 +60,7 @@ float wMirrorK = 0.0; vec3 wWorldN = vec3(0.0, 1.0, 0.0), wV = vec3(0.0, 1.0, 0.
 // mesh comes up through the sheet, and how deep the water is comes from the surface, by vertex and by the map of distances to the bank.)
 const FRAG_BODY = `
   float wOut = max(abs(vWetUv.x), abs(vWetUv.y));                           // past the square the shore is the map's own outline of the water round about, not the far sea's big faces
-  float wetK = wOut > uWetSize * 0.5 ? (wOut < uFarB.y ? texture2D(uFar, vWetUv / uFarB.z + 0.5).r : 1.0) : texture2D(uWetMask, vWetUv / uWetSize + 0.5).r; if (wetK < 0.3) discard;
+  float wetK = wOut > uWetSize * 0.5 ? (wOut < uFarB.y ? texture2D(uFar, vWetUv / uFarB.z + 0.5).r : 1.0) : texture2D(uWetMask, vWetUv / uWetSize + 0.5).r; if (wetK < (wOut > uWetSize * 0.5 ? 0.44 : 0.3)) discard;
   vec2 suv = vWetUv / uWetSize + 0.5; vec4 sh = texture2D(uShore, suv);
   float out0 = max(abs(suv.x - 0.5), abs(suv.y - 0.5)), outK = uOpenSea * smoothstep(0.5, 0.9, out0);      // past the square: the open sea
   float shoreD = sh.r * 63.75 + outK * 60.0 + 6.0 * clamp((wOut - uWetSize * 0.5) / 10.0, 0.0, 1.0),   /* (no surf drawn out from the square's last cells) */ kindK = mix(sh.g, 1.0, outK), salt = mix(sh.b, 1.0, outK);
@@ -131,11 +131,11 @@ const FRAG_FOG = `
     #else
       float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
     #endif
-    vec3 haze = fogColor;
+    vec3 haze = fogColor; float skyward = max(uOpenSea, smoothstep(500.0, 1800.0, vFogDepth));   // (far out any water goes over into the sky: in the haze of a rainy day, darker than that, the end of a lake was a dark line under it)
     #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_PMREM)
-      haze = mix(haze, textureLod(envMap, envMapRotation * normalize(vec3(-wV.x, 0.012, -wV.z)), 0.0).rgb, uOpenSea);
+      haze = mix(haze, textureLod(envMap, envMapRotation * normalize(vec3(-wV.x, 0.012, -wV.z)), 0.0).rgb, skyward);
     #else
-      haze = mix(haze, uSkyHorizon, uOpenSea);
+      haze = mix(haze, uSkyHorizon, skyward);
     #endif
     gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, fogFactor);
   #endif
@@ -195,17 +195,11 @@ export function* dressWater(mesh, { scene, preset, surface, reflection, surf, ri
   yield 'water depth'; const pos = mesh.geometry.attributes.position, depth = new Float32Array(pos.count);
   for (let i = 0; i < pos.count; i++) { if (i % 2500 === 2499) yield 'water depth'; depth[i] = Math.max(0, pos.getY(i) - surface.heightAt(Math.max(-half, Math.min(half, pos.getX(i))), Math.max(-half, Math.min(half, pos.getZ(i))))); }
   mesh.geometry.setAttribute('aDepth', new THREE.BufferAttribute(depth, 1));
-  // the water round about, past the square (raw.outside: one cell to 10 m), as a picture the far sea and the land beyond are both cut by
-  const O = scene.outside?.rows?.length === scene.outside?.n ** 2 ? scene.outside : null, far = new Uint8Array(O ? O.n * O.n : 1);
-  if (O) for (let r = 0; r < O.n; r++) { if (r % 64 === 0) yield 'water beyond'; for (let i = r * O.n, e = i + O.n; i < e; i++) far[i] = O.rows.charCodeAt(i) === 49 ? 255 : 0; }
-  const farMap = new THREE.DataTexture(far, O ? O.n : 1, O ? O.n : 1, THREE.RedFormat); farMap.magFilter = farMap.minFilter = THREE.LinearFilter; farMap.needsUpdate = true;
+  const [farMap, farB] = yield* farPicture(scene, half);
   // colours, by place, hour, weather and season
-  const ocean = scene.water.some(w => exposureOf(w.kind) >= 0.8), pal = waterPalette(scene.center?.[0] ?? 40, preset.water.seaColor, preset.water.color), c = preset.conditions || {};
-  const grey = (mood.precipitation === 'snow' ? 0.45 : mood.precipitation ? 0.35 : c.weather === 'cloudy' ? 0.3 : 0) + (c.season === 'winter' ? 0.15 : 0), dim = mood.night ? 0.3 : 1;
-  const warm = pal.warm; delete pal.warm;
-  for (const col of Object.values(pal)) { const l = col.r * 0.3 + col.g * 0.55 + col.b * 0.15; col.lerp(new THREE.Color(l, l * 1.02, l * 1.05), grey).multiplyScalar(dim); }
+  const ocean = scene.water.some(w => exposureOf(w.kind) >= 0.8), pal = paletteNow(scene, preset), warm = pal.warm, c = preset.conditions || {};
   const wind = mood.precipitation === 'rain' ? 1.45 : c.weather === 'cloudy' ? 1.2 : 1;
-  const u = Object.assign(reflection, { uShore: { value: shoreMap }, uFar: { value: farMap }, uFarB: { value: new THREE.Vector3(half, O ? half + O.reach - O.cell : 0, O ? O.n * O.cell : 1) }, uRipple: { value: ripple }, uLifeTime: lifeTime, uOrigin: { value: new THREE.Vector2(...(scene.origin || [0, 0])) },
+  const u = Object.assign(reflection, { uShore: { value: shoreMap }, uFar: { value: farMap }, uFarB: { value: farB }, uRipple: { value: ripple }, uLifeTime: lifeTime, uOrigin: { value: new THREE.Vector2(...(scene.origin || [0, 0])) },
     uWaves: { value: WAVES.map(([a, L, A]) => new THREE.Vector4(Math.cos(WIND + a), Math.sin(WIND + a), 2 * Math.PI / L, A)) }, uWQ: { value: 0 }, uWaveAmp: { value: 0 }, uRain: { value: mood.precipitation === 'rain' ? 1 : 0 },
     uOpenSea: { value: ocean ? 1 : 0 }, uClear: { value: 1.3 - 0.95 * warm }, uAlpha0: { value: 0.86 - 0.44 * warm }, uSunUp: { value: mood.night || mood.precipitation ? 0 : c.weather === 'cloudy' ? 0.3 : 1 },
     uDeep: { value: pal.deep }, uShallow: { value: pal.shallow }, uFreshDeep: { value: pal.freshDeep }, uFreshShallow: { value: pal.freshShallow }, uSkyTop: { value: new THREE.Color(mood.skyTop || '#6fa4dc') }, uSkyHorizon: { value: new THREE.Color(mood.skyHorizon || '#cfe2ee') }, uFoamColor: { value: new THREE.Color('#e9f1f2').multiplyScalar(mood.night ? 0.45 : 1) } });
@@ -221,6 +215,38 @@ export function* dressWater(mesh, { scene, preset, surface, reflection, surf, ri
   m.onBeforeRender = () => { const q = Math.min(quality.water ?? 0, quality.lite ? 1 : 3); u.uWQ.value = q; u.uWaveAmp.value = q > 0 ? wind : 0; };
   mesh.userData.saltAt = (x, z) => salt.at(x, z) > 0;
   mesh.userData.waveAt = (x, z) => { const i = wet.index(x, z), o = scene.origin || [0, 0]; return wet.data[i] ? wind * Math.max(0, open[i]) * Math.min(1, Math.max(0, (shore[i] - 0.5) / 6.5)) * waveHeight(x + o[0], z + o[1], lifeTime.value) : 0; };
+}
+
+/** The water's colours at this place, in this weather and season and at this hour. */
+function paletteNow(scene, preset) {
+  const pal = waterPalette(scene.center?.[0] ?? 40, preset.water?.seaColor, preset.water?.color), mood = preset.mood || {}, c = preset.conditions || {};
+  const grey = (mood.precipitation === 'snow' ? 0.45 : mood.precipitation ? 0.35 : c.weather === 'cloudy' ? 0.3 : 0) + (c.season === 'winter' ? 0.15 : 0), dim = mood.night ? 0.3 : 1;
+  for (const col of Object.values(pal)) { if (!col.isColor) continue; const l = col.r * 0.3 + col.g * 0.55 + col.b * 0.15; col.lerp(new THREE.Color(l, l * 1.02, l * 1.05), grey).multiplyScalar(dim); }
+  return pal;
+}
+/** The water round about, past the square (raw.outside: one cell to 10 m), as a picture the far sea and the land beyond are both cut by, and where it holds: [texture, (from, to, width of the picture)]. */
+function* farPicture(scene, half) {
+  const O = scene.outside?.rows?.length === scene.outside?.n ** 2 ? scene.outside : null, far = new Uint8Array(O ? O.n * O.n : 1);
+  if (O) for (let r = 0; r < O.n; r++) { if (r % 64 === 0) yield 'water beyond'; for (let i = r * O.n, e = i + O.n; i < e; i++) far[i] = O.shore?.length === O.rows.length ? Math.round((O.shore.charCodeAt(i) - 48) * 255 / 9) : O.rows.charCodeAt(i) === 49 ? 255 : 0; }
+  const map = new THREE.DataTexture(far, O ? O.n : 1, O ? O.n : 1, THREE.RedFormat); map.magFilter = map.minFilter = THREE.LinearFilter; map.needsUpdate = true;
+  return [map, new THREE.Vector3(half, O ? half + O.reach - O.cell : 0, O ? O.n * O.cell : 1)];
+}
+/** Water round about a square that has none of its own: there is no town's water to carry on, so the land out there is painted as water, up to the mapped shore and, past the map's picture, in the
+    faces that are all water (the attribute aWet): dark, with the sky lying on it the flatter one looks. (It was left out of the land, and the sky stood in the hole: a river beside the square was a gap in the ground.) */
+export function* paintBeyond(material, scene, preset) {
+  const [map, bounds] = yield* farPicture(scene, scene.size / 2), pal = paletteNow(scene, preset), mood = preset.mood || {}, before = material.onBeforeCompile; material.waterBeyond = map;   // (a texture of its own on the material goes with it: disposeSteps in world.js)
+  const u = { uFar: { value: map }, uFarB: { value: bounds }, uDeep: { value: pal.deep.lerp(pal.freshDeep, 0.5) }, uSkyTop: { value: new THREE.Color(mood.skyTop || '#6fa4dc') }, uSkyHorizon: { value: new THREE.Color(mood.skyHorizon || '#cfe2ee') } };
+  material.onBeforeCompile = (shader, renderer) => { before?.call(material, shader, renderer); Object.assign(shader.uniforms, u);
+    shader.vertexShader = 'attribute float aWet; varying float vWet; varying vec3 vFar;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWet = aWet; vFar = (modelMatrix * vec4(position, 1.0)).xyz;');
+    shader.fragmentShader = 'uniform sampler2D uFar; uniform vec3 uFarB, uDeep, uSkyTop, uSkyHorizon; varying float vWet; varying vec3 vFar;\n' + shader.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float wetHere = max(abs(vFar.x), abs(vFar.z)) < uFarB.y ? smoothstep(0.4, 0.5, texture2D(uFar, vFar.xz / uFarB.z + 0.5).r) : smoothstep(0.45, 0.55, vWet);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uDeep, wetHere);`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        { float down = clamp(normalize(cameraPosition - vFar).y, 0.0, 1.0);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uSkyHorizon, uSkyTop, clamp(down * 1.6, 0.0, 1.0)), wetHere * (0.02 + 0.98 * pow(1.0 - down, 5.0))); }`)
+      .replace(/\}\s*$/, '  gl_FragColor.a *= 1.0 - wetHere * smoothstep(500.0, 1800.0, distance(vFar, cameraPosition));\n}'); };   // (far out it thins into the real sky: in the haze of the land its end was a hard dark line under the night sky)
+  material.customProgramCacheKey = () => 'land-beyond-painted'; material.needsUpdate = true;
 }
 
 /** The land beyond the square gives way where the map has water there (the far sea is drawn under it, level, and shows through): the shore is the mapped line. */

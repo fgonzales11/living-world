@@ -119,7 +119,9 @@ The map says where a bridge is and which level it runs on, not how high it stand
 bridge are joined, its ends meet the ground (or a short ramp), and between them it keeps room over water, roads and
 railways. These are estimates, not surveyed heights. The Bay Bridge's lower deck comes down too low at the San Francisco
 shore, because the map does not mark its approach there as a bridge. Along the water `levelShore` (`field.ts`) brings the
-ground to a bank of even height. Tile archives made before `level_rules` was kept draw stacked bridges on one level.
+ground to a bank of even height, and on a beach to the water itself, with the decks of piers going on over the sand and the
+houses behind it keeping their feet where they were. The
+beaches within 9 km of the middle are read before the map opens, which takes about a second. Tile archives made before `level_rules` was kept draw stacked bridges on one level.
 
 Suspension and cable-stayed bridges get towers and cables from `cables.ts`. The map says how such a bridge is built, where its
 supports stand and usually how tall its towers are and what color it is painted; the curve of the cables, their anchorages and

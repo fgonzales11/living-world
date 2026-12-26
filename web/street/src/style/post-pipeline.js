@@ -173,7 +173,7 @@ uniform sampler2D tColor;
 uniform sampler2D tBloom;
 uniform sampler2D tAO;
 uniform sampler2D tDepth;
-uniform float air, even;
+uniform float air, airTone, even;
 uniform vec3 skyElevation;
 uniform sampler2D tEye;
 uniform float exposure, bloomStrength, aoStrength, saturation, contrast, vignette, dimLight;
@@ -272,7 +272,7 @@ void main() {
     float haze = (.22+.22*depthBand) * (1.0 - exp(-air * distanceM));
     float horizon = 1.-smoothstep(.05,.53,abs(dot(skyElevation,vec3(vUv*2.-1.,1.))));
     vec3 airLight=mix(vec3(.59,.725,.89),vec3(.745,.815,.88),horizon);
-    c = mix(c,airLight,haze);
+    c = mix(c,airLight*airTone,haze);
   }
   vec2 q = vUv - 0.5;
   c *= 1.0 - vignette * smoothstep(0.25, 0.85, dot(q, q) * 2.0);
@@ -301,7 +301,7 @@ export function createPostPipeline(renderer, { code = false } = {}) {
   const bright = pass(BRIGHT_FRAG, { tColor: { value: null }, threshold: { value: 0.9 } });
   const down = pass(DOWN_FRAG, { tColor: { value: null }, texel: { value: new T.Vector2() } });
   const up = pass(UP_FRAG, { tColor: { value: null }, tBase: { value: null }, texel: { value: new T.Vector2() } });
-  const final = pass(FINAL_FRAG, { skyElevation:{value:new T.Vector3()}, air: { value: 0 }, even: { value: 0 }, toon: { value: 0 }, toonTexel: { value: new T.Vector2() }, toonWidth: { value: 1.6 }, toonInk: { value: 0.85 }, toonPx: { value: 0.001 }, camNearT: { value: 0.2 }, camFarT: { value: 6000 }, sunScreen: { value: new T.Vector2(0.5, 0.5) }, shaftStrength: { value: 0 }, shaftColor: { value: new T.Vector3(1, 0.8, 0.55) }, dofStrength: { value: 0 }, dofFocus: { value: 10 }, dofRange: { value: 5 }, camNear: { value: .1 }, camFar: { value: 350 }, dofTexel: { value: new T.Vector2() },
+  const final = pass(FINAL_FRAG, { skyElevation:{value:new T.Vector3()}, air: { value: 0 }, airTone: { value: 1 }, even: { value: 0 }, toon: { value: 0 }, toonTexel: { value: new T.Vector2() }, toonWidth: { value: 1.6 }, toonInk: { value: 0.85 }, toonPx: { value: 0.001 }, camNearT: { value: 0.2 }, camFarT: { value: 6000 }, sunScreen: { value: new T.Vector2(0.5, 0.5) }, shaftStrength: { value: 0 }, shaftColor: { value: new T.Vector3(1, 0.8, 0.55) }, dofStrength: { value: 0 }, dofFocus: { value: 10 }, dofRange: { value: 5 }, camNear: { value: .1 }, camFar: { value: 350 }, dofTexel: { value: new T.Vector2() },
     tColor: { value: null }, tEye: { value: black }, tBloom: { value: black }, tAO: { value: white }, tDepth: { value: null },
     exposure: { value: 1.05 }, bloomStrength: { value: 0.2 }, aoStrength: { value: 0.6 },
     saturation: { value: 1 }, contrast: { value: 1 }, dimLight: { value: 0 }, vignette: { value: 0.15 }, tint: { value: new T.Vector3(1, 1, 1) },
@@ -425,7 +425,7 @@ export function createPostPipeline(renderer, { code = false } = {}) {
         bloomTexture = source.texture;
       }
 
-      const u = final.uniforms; u.air.value = look.air || 0; u.even.value = look.even || 0;
+      const u = final.uniforms; u.air.value = look.air || 0; u.airTone.value = scene.fog?.tone ?? 1; u.even.value = look.even || 0;
       const eye=camera.matrixWorld.elements, lens=camera.projectionMatrix.elements;
       u.skyElevation.value.set(eye[1]/lens[0],eye[5]/lens[5],-eye[9]);
       u.tColor.value = picture; u.tDepth.value = sceneTarget.depthTexture; u.tBloom.value = bloomTexture; u.tAO.value = aoTexture;

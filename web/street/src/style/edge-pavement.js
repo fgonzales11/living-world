@@ -3,7 +3,8 @@ import {groundPattern} from '../textures.js';
 
 // One moving, depth-writing patch. UVs use the same coordinate system as
 // fringeGround. Keep the border clear so clamped texels cannot fill the horizon.
-export function edgePavement(parent,apron,edge,size){
+// sheen: what a wet or snowy street gives back of a grey sky, { sky, much }; null when it is dry.
+export function edgePavement(parent,apron,edge,size,sheen=null){
   const n=1024,scale=16,span=n/scale;
   let patch,ctx,map,road,paving,lastX,lastZ;
   function setup(){
@@ -15,6 +16,8 @@ export function edgePavement(parent,apron,edge,size){
     map.repeat.setScalar((size+300)/span);map.anisotropy=4;
     const mat=new THREE.MeshLambertMaterial({map,alphaTest:.65,side:THREE.DoubleSide,
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+    // (lit by a grey sky alone, the blue in the asphalt's grey came out as navy)
+    if(sheen){mat.color.set('#d8cfbd');mat.emissive.set(sheen.sky);mat.emissiveIntensity=sheen.much;}
     const region=new THREE.BufferGeometry();
     for(const name of ['position','normal','uv'])region.setAttribute(name,apron.geometry.getAttribute(name));
     const list=apron.geometry.index.array;

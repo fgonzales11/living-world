@@ -4,6 +4,7 @@
 import { finish, live } from './steps.js';
 import { Grid, fillPolygon, strokeLine, walkPolyline, polylineLength, pointInPolygon, distToPolyline } from './geo.js';
 import { distanceSteps, refine, stillWater, pierCells, pierLevels, keepDry, splitShore } from './waterline.js';
+import { beachSteps } from './strand.js';
 import { findRaised, metres, raise } from './elevated.js';
 import { shareClimb } from './climb.js';
 import { underDecks } from './underdeck.js';
@@ -181,6 +182,9 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
   const HARD = v => v === C.LOT || v === C.PLAZA || v === C.PLAY || v === C.RAIL || v >= C.SIDEWALK && v !== C.PROMENADE && v !== C.WATER, classV = i => { const x = Math.max(-half + 0.1, Math.min(half - 0.1, vx(i % n))), z = Math.max(-half + 0.1, Math.min(half - 0.1, vx(Math.floor(i / n)))); return grid.at(x, z); };
   const hardAt = i => { if (pierTop && !Number.isNaN(pierTop[i])) return true; const v = classV(i); if (v !== C.WATER) return HARD(v); const c = i % n, r = (i - c) / n; for (const [dr, dc] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, -1], [1, -1], [-1, 1]]) { const rr = r + dr, cc = c + dc; if (rr >= 0 && cc >= 0 && rr < n && cc < n && !wetV[rr * n + cc] && HARD(classV(rr * n + cc))) return true; } return false; };
   if (dem) yield* keepDry(orig, { n, wetV, waterY, sea: ocean, hardAt });
+  // and a beach comes down to its water (strand.js): the sand, and what is laid on sand, but no street or pier
+  const FIRM = new Set([C.PLAZA, C.CEMETERY, C.FARM, C.RAIL, C.SIDEWALK, C.ALLEY, C.LANE, C.STREET, C.ARTERIAL]), LOOSE = new Set([C.LOT, C.GRASS, C.WOOD, C.SAND, C.WATER]), at = (x, z) => grid.at(Math.max(-half + 0.1, Math.min(half - 0.1, x)), Math.max(-half + 0.1, Math.min(half - 0.1, z))),
+    beach = yield* beachSteps(scene, { n, step, half, wet, wetV, waterY, din, orig, drop: preset.water.drop, soft: (x, z) => !FIRM.has(grid.at(x, z)), loose: (x, z) => LOOSE.has(grid.at(x, z)) && !pier?.at(x, z) && [[3, 0], [-3, 0], [0, 3], [0, -3]].every(([a, b]) => at(x + a, z + b) !== C.BUILDING) }), onSand = i => beach?.sand[i] === 1;
   const natural = orig.slice();                                         // the land as it lies, before streets and plots are cut into it
   // Level every road across its width. Elevation data is coarse, so a road along a hillside used to lean with the hill and wave like a ribbon, with the
   // pavement and kerb leaning too. A real road is cut into the slope: flat from side to side, rising evenly along its length. Each road takes its height from
@@ -257,7 +261,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
       yield* settle(14);
       // A flyover without room to climb has the roads it runs into lifted, and the road beneath it let down (climb.js)
       const waterNear = (x, z) => { let best = NaN; for (let r = Math.max(0, Math.round((z + half) / step) - 8); r <= Math.min(n - 1, Math.round((z + half) / step) + 8); r += 2) for (let c = Math.max(0, Math.round((x + half) / step) - 8); c <= Math.min(n - 1, Math.round((x + half) / step) + 8); c += 2) if (wetV[r * n + c] && !(best >= waterY[r * n + c])) best = waterY[r * n + c]; return best; };
-      for (let pass = 0; pass < 3; pass++) { const moved = yield* shareClimb(raised, profiles, shared, waterNear, { n, step, half }, at0, inHouse); if (!moved) break; for (let i = 0; i < n * n; i++) if (moved[i] && !wetV[i]) orig[i] += moved[i]; yield* settle(6); }
+      for (let pass = 0; pass < 3; pass++) { const moved = yield* shareClimb(raised, profiles, shared, waterNear, { n, step, half }, at0, inHouse); if (!moved) break; for (let i = 0; i < n * n; i++) if (moved[i] && !wetV[i]) orig[i] = onSand(i) && moved[i] < 0 ? Math.min(orig[i], Math.max(beach.level[i] - 0.15, orig[i] + moved[i])) : orig[i] + moved[i]; yield* settle(6); }   // (no way up digs a beach out to under its water)
       for (const p of profiles) if (p?.narrow && p.road.kind !== 'steps') { const runs = planFlights(p); if (runs.length) stairs.push({ p, runs }); } }
     for (const p of profiles) { if (!p) continue; yield 'surface level';
       const { road, narrow, xs, zs, hs, ss, over } = p;
@@ -302,6 +306,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
     }
     for (let i = 0; i < orig.length; i++) if (tW[i] > 0) orig[i] += (tH[i] - orig[i]) * tW[i] * (1 - maxW[i]);
   }
+  if (beach) yield* beach.bank(orig, i => held[i] || paved[i]);
   yield 'surface broad';
   const heights = orig.slice(), waterLevel = waterY;
   const depth = preset.water.depth;
@@ -310,6 +315,7 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
     // beside it is not dragged far below the water level (the 2 m ground mesh cannot make a steep bank)
     heights[i] = Math.min(orig[i], waterLevel[i] - 0.3 - depth * Math.min(1, Math.max(0, din[i] - 1.5) / 3));
   }
+  if (beach) yield* beach.bed(heights);
   // The moats of a castle. The survey smooths their banks into gentle slopes; in truth the ground inside a moat is a level terrace that ends at
   // the water in a wall of stone. Within 450 m of a point the map marks as a castle, the high ground beside the water is carried out level to
   // the water's edge and dropped there in a few metres (the landmark then faces that drop with its stone wall). Ground that a road or path
@@ -350,8 +356,8 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
           const x = vx0(i % n), z = vx0(Math.floor(i / n)); for (let q = 0; q < 8; q++) if (wet.at(x + Math.cos(q * Math.PI / 4) * 2.8, z + Math.sin(q * Math.PI / 4) * 2.8) === 1) { heights[i] = wl - 0.7; break; } } } } }
   for (let r = 0; r < n; r++) { if (r % 64 === 63) yield 'surface shore'; for (let c = 0; c < n; c++) {
     const i = r * n + c;
-    if (wetV[i]) continue;
-    let top = -Infinity;                                                // keep the bank a little above the water
+    if (wetV[i] || onSand(i)) continue;
+    let top = -Infinity;                                                // keep the bank a little above the water (a beach runs down into it)
     for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
       const rr = r + dr, cc = c + dc;
       if (rr >= 0 && rr < n && cc >= 0 && cc < n && wetV[rr * n + cc]) top = Math.max(top, waterLevel[rr * n + cc]);
@@ -373,14 +379,14 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
     const prev = heights.slice();
     for (let r = 1; r < n - 1; r++) for (let c = 1; c < n - 1; c++) {
       const i = r * n + c;
-      if (!ring[i] || fixed(i) || hardAt(i)) continue;
+      if (!ring[i] || fixed(i) || hardAt(i) || onSand(i)) continue;
       const avg = (prev[i] * 2 + prev[i - 1] + prev[i + 1] + prev[i - n] + prev[i + n]) / 6;
       heights[i] = Math.max(avg, orig[i] - (ring[i] === 1 ? 2.2 : 0.6), heights[i] - 99);
     }
   }
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {              // and still keep the bank above the water
     const i = r * n + c;
-    if (ring[i] !== 1) continue;
+    if (ring[i] !== 1 || onSand(i)) continue;
     let top = -Infinity;
     for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const rr = r + dr, cc = c + dc; if (rr >= 0 && rr < n && cc >= 0 && cc < n && wetV[rr * n + cc]) top = Math.max(top, waterLevel[rr * n + cc]); }
     if (top > -Infinity) heights[i] = Math.max(heights[i], top + 0.18);
@@ -697,7 +703,9 @@ export function* surfaceSteps(scene, preset, { cell = 0.5, step = 2 } = {}) {
   };
 
   const waterAt = (x, z) => sample(sheet, x, z);                        // water level around here (NaN if there is no water)
+  const node = (x, z) => Math.max(0, Math.min(n - 1, Math.round((z + half) / step))) * n + Math.max(0, Math.min(n - 1, Math.round((x + half) / step)));
   return { flights: findFlights(scene, stairs, heightAt, wet, half), size, half, cell, grid, wet, deck, deck2, decks, block, solids, bridges, deckHeight, deckKerb, levelOn, waterAt, roomy, nearestFree, addPlatform,
     terrain: { n, step, heights, land, bed, split, natural, original: orig, waterLevel, sheet, wetV }, pierAt: pier ? (x, z) => pier.at(x, z) : null,
+    beachAt: beach ? (x, z) => onSand(node(x, z)) : null, beachWas: beach ? (x, z) => beach.was[node(x, z)] : null, beachLevel: beach ? (x, z) => beach.level[node(x, z)] : null,   // (is it sand of a beach; how high that lay before it was let down; the level of the water that it was let down to)
     heightAt, originalAt, groundAt, canWalk, spawn, classAt: (x, z) => grid.at(x, z), cell, grid, stepOfHeights: step, railAt: (x, z) => railZone.at(x, z) === 1, underViaduct: (x, z) => viaductZone.at(x, z) === 1 };
 }
