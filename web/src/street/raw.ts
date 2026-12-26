@@ -20,6 +20,7 @@ import { outsideMask } from './outside.ts';
 import { regionOf, type Region } from './region.ts';
 import { hungAbout } from './cables.ts';
 import { buildingsAround } from './around.ts';
+import { planCollector } from './plan.ts';
 
 export interface Ask { lat: number; lon: number; size?: number; name?: string; log?: (s: string) => void; /** a phone or a tablet: no more tiles than the square itself needs */ near?: boolean }
 type Props = Record<string, any>;
@@ -127,6 +128,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
   const reach = size > 300 ? 660 : 320, wide: Pt[][][] = [], mainland: Pt[][][] = [], decks: { points: Pt[]; width: number }[] = [];                  // the water and piers round about, past the square too, and the bridges in it
   const far = farCollector(half);                                        // the green beyond the square, for the trees that stand there (style/foliage.js)
   const fringe = fringeCollector(half), countries: Record<string, number> = {}, seen = new Set<string>();
+  const plan = planCollector(half);                                      // the small round map (minimap.ts)
   const houses = buildingsAround(half, near ? 260 : 620, near ? 1100 : 5200);
   // a polygon cut at a tile's edge comes in pieces that share its id: they are cut to their own tiles and joined again
   const joined = new Map<string, { q: Props; kind: string; parts: Pt[][][] }>();
@@ -209,6 +211,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
             const brunnel = p.bridge ? 'bridge' : p.tunnel ? 'tunnel' : '';
             if (road && !brunnel && !p.layer && !priv) fringe.road(round(p.points), cls[0]);
             if (!p.tunnel) far.road(p.points, road ? ({ motorway: 14, trunk: 12, primary: 11, secondary: 10, tertiary: 8, minor: 7, service: 4, path: 2 } as Record<string, number>)[cls[0]] ?? 3 : 6);
+            if (!p.tunnel) { if (road) plan.road(p.points, cls[0], q.subclass); else plan.rail(p.points); }
             for (const part of clipLineRect(p.points, ...t.box)) {
               const points = round(part); if (p.bridge) decks.push({ points, width: 10 });
               (road ? raw.roads : raw.rails).push({ points, class: cls[0], subclass: cls[1], brunnel, layer: p.layer, oneway: one, service: q.subclass ?? '', surface: json<any[]>(q.road_surface, [])[0]?.value ?? '' });
@@ -223,7 +226,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
       const inside = t.box[0] < t.box[2] && t.box[1] < t.box[3];
       for (const n of ['land_use', 'land']) for (const ft of L[n]?.features ?? []) {
         const q = ft.props;
-        if (ft.type === 3 && LAND[q.class]) for (const g of ft.geom as [number, number][][][]) far.land(g.map((r) => r.map((p) => t.at(p, L[n].extent))), LAND[q.class]);
+        if (ft.type === 3 && LAND[q.class]) for (const g of ft.geom as [number, number][][][]) { const rings = g.map((r) => r.map((p) => t.at(p, L[n].extent))); far.land(rings, LAND[q.class]); plan.land(rings, LAND[q.class]); }
         else if (ft.type === 1 && q.class === 'tree') for (const p of ft.geom) { const [x, z] = t.at(p, L[n].extent); far.tree(x, z, species(json<Props>(q.source_tags, {})), num(q.height) ?? 0); }
         else if (ft.type === 2 && q.class === 'tree_row') for (const g of ft.geom) for (const [x, z] of along(line(t, g, L[n].extent).l, 8)) far.tree(x, z, species(json<Props>(q.source_tags, {})), 0);
         if (!inside) continue;
@@ -233,7 +236,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
       }
       for (const ft of L.water?.features ?? []) {
         const q = ft.props; if (dry(q)) continue;
-        if (ft.type === 3) { for (const g of ft.geom as [number, number][][][]) far.water(g.map((r) => r.map((p) => t.at(p, L.water.extent)))); about(t, ft, L.water.extent, wide); }
+        if (ft.type === 3) { for (const g of ft.geom as [number, number][][][]) { const rings = g.map((r) => r.map((p) => t.at(p, L.water.extent))); far.water(rings); plan.water(rings); } about(t, ft, L.water.extent, wide); }
         if (!inside) continue;
         if (ft.type === 3) poly(t, ft, L.water.extent, 'water', q.class);
         else if (ft.type === 2 && ['river', 'canal', 'stream', 'ditch', 'drain'].includes(q.class)) { const tags = json<Props>(q.source_tags, {}); for (const g of ft.geom) for (const part of clipLineRect(line(t, g, L.water.extent).l, ...t.box)) raw.waterways.push({ points: round(part), class: q.class, brunnel: tags.tunnel && tags.tunnel !== 'no' ? 'tunnel' : '' }); }
@@ -242,7 +245,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
       for (const ft of L.infrastructure?.features ?? []) {
         const q = ft.props, ext = L.infrastructure.extent, tags = () => json<Props>(q.source_tags, {});
         if (ft.type === 1) for (const p of ft.geom) { const [x, z] = t.at(p, ext); if (t.own(x, z)) point(q, r2(x), r2(z), tags()); }
-        else if (ft.type === 3 && SHORE.has(q.class)) { poly(t, ft, ext, 'land', 'plaza'); about(t, ft, ext, mainland); }
+        else if (ft.type === 3 && SHORE.has(q.class)) { poly(t, ft, ext, 'land', 'plaza'); about(t, ft, ext, mainland); for (const g of ft.geom as [number, number][][][]) plan.pier(g.map((r) => r.map((p) => t.at(p, ext)))); }
         else if (ft.type === 2 && MOLE.has(q.class)) for (const g of ft.geom) for (const part of clipLineRect(line(t, g, ext).l, ...t.box).filter((l) => l.length > 1)) raw.areas.push({ rings: [ribbon(part, num(tags().width) ?? (q.class === 'pier' ? 2.4 : 5))], class: 'pier', subclass: q.class, layer: 'transportation', ...(tags().floating === 'yes' ? { floating: true } : {}) });      // a landing stage or a mole drawn as a line
         else if (ft.type === 3 && q.class === 'parking') { const g = tags(); if ((!g.parking || g.parking === 'surface') && !g.building && g.covered !== 'yes') for (const r of ft.geom as [number, number][][][]) { const points = round(r[0].map((p) => t.at(p, ext))), key = 'parking/' + q.id; if (!seen.has(key) && points.some(([x, z]) => Math.abs(x) < half && Math.abs(z) < half)) { seen.add(key); osm.sites.push({ id: q.id, kind: 'parking', points, height: null }); } } }
         else if (ft.type === 2 && (q.class === 'hedge' || q.class === 'power_line')) for (const g of ft.geom) { const l = round(line(t, g, ext).l); if (q.class === 'hedge') for (const part of clipLineRect(l, ...t.box)) osm.sites.push({ id: q.id, kind: 'hedge', points: round(part), height: num(q.height) }); else osm.powerLines.push({ id: q.id, points: l, voltage: null, cables: null }); }
@@ -324,7 +327,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
   if (!raw.buildings.length && !raw.roads.length && !raw.water.length && !raw.areas.length && !raw.rails.length) return null;
   const credits = [{ text: 'Overture Maps Foundation · © OpenStreetMap contributors', link: 'https://www.openstreetmap.org/copyright' }]; if (ground) credits.push({ text: ground.source, link: ground.link });
   credits.push(MODELS);
-  const town = { format: 'hakoniwa-raw-v1', name: name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`, center: [lat, lon], size, credits, ...raw, ...(edge ? { fringe: edge } : {}), ...(nearby ? { around: { buildings: nearby } } : {}), ...(outside ? { outside } : {}), ...(beyond ? { far: beyond } : {}), ...(hung ? { hung: hung.mesh } : {}), terrain: ground, osm, country, region };
+  const town = { format: 'hakoniwa-raw-v1', name: name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`, center: [lat, lon], size, credits, ...raw, ...(edge ? { fringe: edge } : {}), ...(nearby ? { around: { buildings: nearby } } : {}), ...(outside ? { outside } : {}), ...(beyond ? { far: beyond } : {}), ...(hung ? { hung: hung.mesh } : {}), plan: plan.finish(), terrain: ground, osm, country, region };
   Object.defineProperty(town, 'osmReady', { enumerable: false, value: Promise.resolve(osm) });   // nothing is still to come, as it is from the Overpass API
   return town;
 }

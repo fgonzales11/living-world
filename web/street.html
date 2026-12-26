@@ -91,6 +91,9 @@ body.matrix{--acc:#5dff93;--bg:#030d07ea;background:#020604}
 body.matrix #veil{background:#020604}
 body.matrix #top button:hover{background:#0b2415}
 body.matrix #bar>*{background:#030d07cc}
+#minimap{position:fixed;left:16px;bottom:16px;width:168px;height:168px;border-radius:50%;pointer-events:none;box-shadow:0 0 0 2px #f2eee540,0 6px 24px #0008}
+body.matrix #minimap{box-shadow:0 0 0 2px #5dff9366,0 0 22px #5dff9333}
+body.photo #minimap,#panel:not(.closed)~#minimap,#veil:not(.out)~#minimap{display:none}
 #pad{display:none}
 body.touch{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 body.touch #pad{display:block}
@@ -104,6 +107,9 @@ body.touch #bar{bottom:calc(10px + env(safe-area-inset-bottom))}
 body.touch :is(#top kbd,#keys){display:none}
 @media (max-width:900px){#keys,#rides kbd{display:none}}
 @media (max-width:720px){#rides{position:fixed;left:16px;top:60px}#facts,#where{display:none}#credit{max-width:100%;white-space:nowrap;overflow-x:auto;scrollbar-width:none;text-align:left}}
+@media (max-width:720px){#minimap{width:124px;height:124px;bottom:48px}}
+body.touch #minimap{width:112px;height:112px;left:calc(30px + env(safe-area-inset-left));bottom:calc(204px + env(safe-area-inset-bottom))}
+@media (max-height:480px){body.touch #minimap{left:calc(166px + env(safe-area-inset-left));bottom:calc(80px + env(safe-area-inset-bottom))}}
 @media (max-width:720px){body.touch #rides{top:calc(60px + env(safe-area-inset-top))}}
 </style>
 </head>
@@ -189,6 +195,7 @@ body.touch :is(#top kbd,#keys){display:none}
   </div>
 </section>
 <div id="pad"><div id="stick" role="group" aria-label="Move: drag to walk, further to run"><i></i></div><button id="hop" type="button">Jump</button></div>
+<canvas id="minimap" role="img" aria-label="Map of the streets around you"></canvas>
 <div id="bar">
   <span id="title"></span><span id="facts"></span><span id="where" title="x: east, z: south (metres from the middle of the town)"></span>
   <span id="status" role="status">Loading…</span>

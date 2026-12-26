@@ -24,6 +24,7 @@ import { makeFrame, toLat, toLon, toN, toX } from '../stream/frame.ts';
 import type { Ask, Town } from './raw.ts';
 import { readTown } from './reader.ts';
 import { readStart, nextTown, runway, leftIn, fits, easeOff, stickAt, incidentIn, SIDE, SIDE_LITE, type Start } from './walk.ts';
+import { createMinimap } from './minimap.ts';
 import { isTouch } from '../engine/device.ts';
 
 const el = (id: string) => document.getElementById(id) as HTMLElement;
@@ -127,6 +128,14 @@ g.HAKONIWA_START = {
   },
 };
 
+// ---------------------------------------------------------------- the small round map
+const minimap = createMinimap(el('minimap') as HTMLCanvasElement, start.matrix); let here: Town | null = null, behind: Town | null = null;
+function drawMap() {
+  requestAnimationFrame(drawMap); const raw = current?.state.raw as Town | null | undefined; if (!raw || !current!.game.player) return;
+  if (raw !== here) { behind = here && mine.has(here) && mine.has(raw) ? here : null; here = raw; }
+  minimap.draw(current!.game, raw, [behind, ahead?.raw].filter((r): r is Town => Boolean(r) && r !== raw));
+}
+
 // ---------------------------------------------------------------- walking on, and telling the map where one is
 const half = (raw: { size: number }) => raw.size / 2;
 type Ahead = { from: object; at: [number, number]; raw?: Town; shift?: [number, number]; built?: boolean };
@@ -167,7 +176,7 @@ async function walkOn() {
     const next = ahead; ahead = null; swapping = true; try { await g.hakoniwa.enter(next.raw, next.shift); } finally { swapping = false; }
   }
 }
-setInterval(() => void walkOn(), 100);
+setInterval(() => void walkOn(), 100); requestAnimationFrame(drawMap);
 setInterval(() => { if (framed) { const w = where(); if (w) parent.postMessage({ street: 'at', lat: w.lat, lon: w.lon }, location.origin); } }, 400);
 
 el('back').onclick = () => {
