@@ -11,7 +11,7 @@ import type { Basemap } from './modes.ts';
 import { lampMaterial, treeDepth, treeGeometry, treeMaterial, treeUniforms } from './trees.ts';
 
 export interface CityMeta {
-  lat0: number; lon0: number; tile: number; cell: number; gx0: number; gn0: number; gw: number; gh: number; built: string; v?: string; floor?: boolean;
+  lat0: number; lon0: number; tile: number; cell: number; gx0: number; gn0: number; gw: number; gh: number; built: string; v?: string; floor?: boolean; /** there is a list of piers over beaches, in cells of so many to a cell of the ground */ piers?: number;
   /** v: a wide region's 32 km tiles, drawn in place of its far tiles when it is seen from a long way off (the bake's bake.json "region"). */
   tiles: Record<'g' | 'f' | 'b' | 'm' | 'l' | 't', [number, number][]> & { v?: [number, number][] }; hoods: { n: string; x: number; y: number; a: number; r: [number, number][] }[]; styles: string[];
   /** The line and height of each great bridge's deck, as x, z, y every 40 m (bake.json "bridges"). */
@@ -38,7 +38,7 @@ function geom(p: Int16Array, a: Uint8Array, i: Uint16Array | Uint32Array, r: num
 /** Streams and level-of-details the baked city. */
 export class City {
   group = new THREE.Group();
-  heightData!: Float32Array; /** the ground is no lower than this either, in a map that has it: a live one, whose heights under water are no surface (field.ts) */ private floorData: Float32Array | null = null; meta!: CityMeta; version = ''; private decks: { p: number[]; x0: number; x1: number; z0: number; z1: number }[] = [];
+  heightData!: Float32Array; /** the ground is no lower than this either, in a map that has it: a live one, whose heights under water are no surface (field.ts) */ private floorData: Float32Array | null = null; /** what stands on a pier over a beach stands on its deck: height by cell */ private pierData = new Map<number, number>(); meta!: CityMeta; version = ''; private decks: { p: number[]; x0: number; x1: number; z0: number; z1: number }[] = [];
   private have: Record<string, Set<string>> = {};
   /** The 32 km tiles of a wide region, where the bake made them: with them, far tiles are fetched only near the view and let go again. */
   private regions: { tx: number; ty: number; cx: number; cz: number }[] = [];
@@ -84,6 +84,7 @@ export class City {
     onProgress('terrain');
     const m = this.meta, h = decodeHeight(await (await fetch('/city/height.bin?v=' + this.version)).arrayBuffer(), m.gw, m.gh);
     const lo = m.floor ? decodeHeight(await (await fetch('/city/floor.bin?v=' + this.version)).arrayBuffer(), m.gw, m.gh) : null; this.floorData = lo && Float32Array.from(lo, (v) => v / 16);
+    this.pierData.clear(); if (m.piers) { const p = new Int32Array(await (await fetch('/city/piers.bin?v=' + this.version)).arrayBuffer()); for (let i = 0; i < p.length; i += 2) this.pierData.set(p[i], p[i + 1] / 16); }
     this.heightData = new Float32Array(h.length); const tex = new Uint16Array(m.gw * m.gh);
     for (let r = 0; r < m.gh; r++) for (let c = 0; c < m.gw; c++) { const v = h[r * m.gw + c] / 16; this.heightData[r * m.gw + c] = v; tex[(m.gh - 1 - r) * m.gw + c] = THREE.DataUtils.toHalfFloat(lo ? Math.max(v, lo[r * m.gw + c] / 16) : v); }
     const t = new THREE.DataTexture(tex, m.gw, m.gh, THREE.RedFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
@@ -113,7 +114,8 @@ export class City {
   height(x: number, z: number): number {
     const m = this.meta, fx = Math.min(Math.max((x - m.gx0) / m.cell, 0), m.gw - 1.001), fn = Math.min(Math.max((-z - m.gn0) / m.cell, 0), m.gh - 1.001), i = fx | 0, j = fn | 0, a = fx - i, b = fn - j, o = j * m.gw + i, L = this.floorData;
     const at = (H: Float32Array) => (H[o] * (1 - a) + H[o + 1] * a) * (1 - b) + (H[o + m.gw] * (1 - a) + H[o + m.gw + 1] * a) * b, y = at(this.heightData);
-    return L ? Math.max(y, at(L)) : y;
+    const d = m.piers ? this.pierData.get(Math.floor(((-z - m.gn0) / m.cell + 0.5) * m.piers) * m.gw * m.piers + Math.floor(((x - m.gx0) / m.cell + 0.5) * m.piers)) ?? -Infinity : -Infinity;
+    return Math.max(y, L ? at(L) : y, d);
   }
   waterInView = true; private shoreData: Uint8Array | null = null; private shoreBox = [0, 0, 1, 1, 1, 1]; private ray = new THREE.Raycaster();
   /** Is this point on the sea, by the shore raster? */

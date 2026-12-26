@@ -98,8 +98,9 @@ export interface RPiece { id: string; c: Line; cutA: boolean; cutB: boolean; rai
 export interface TTile { x: number; y: number; box: Box; r: RPiece[] }
 // ---------------------------------------------------------------- land, water and what stands on them
 export interface Area { p: Paths; bb: Box; c: string; rnd: number; whole: boolean }
+export interface Strand { beach: Paths[]; pier: Paths[]; /** those of the piers that have a deck: no breakwater, quay or groyne */ deck?: Paths[] }
 export interface Water { p: Paths; bb: Box; sea: boolean; whole: boolean; name: string }
-export interface GTile { x: number; y: number; box: Box; area: Area[]; water: Water[]; pier: { p: Paths; bb: Box }[]; tree: [number, number, number][]; lamp: [number, number][]; run: { c: Line; kind: 'runway' | 'taxiway'; w: number }[]; hung: Hung }
+export interface GTile { x: number; y: number; box: Box; area: Area[]; water: Water[]; pier: { p: Paths; bb: Box; deck: boolean }[]; tree: [number, number, number][]; lamp: [number, number][]; run: { c: Line; kind: 'runway' | 'taxiway'; w: number }[]; hung: Hung }
 
 const AREA: [string, string, string | null][] = [['leisure', 'park', 'park'], ['leisure', 'garden', 'park'], ['leisure', 'golf_course', 'golf'], ['leisure', 'pitch', 'pitch'], ['leisure', 'track', 'track'], ['leisure', 'playground', 'playground'],
   ['leisure', 'nature_reserve', 'reserve'], ['leisure', 'dog_park', 'park'], ['leisure', 'swimming_pool', 'pool'], ['leisure', 'marina', null], ['leisure', 'stadium', 'campus'],
@@ -196,12 +197,19 @@ export class Source {
       if (inf) { const a = at(inf); for (let i = 0; i < inf.length; i++) {
         const ft = inf.feature(i), q = ft.properties as Record<string, any>;
         if (ft.type === 1) { if (q.class === 'street_lamp') { const g = ft.loadGeometry()[0][0]; if (g.x >= 0 && g.y >= 0 && g.x < a.ext && g.y < a.ext) out.lamp.push([px(a, g.x), py(a, g.y)]); } continue; }
-        if (ft.type === 3 && ['pier', 'breakwater', 'quay', 'groyne'].includes(q.class)) { const t = tags(q.source_tags); if (t.floating === 'yes') continue; const { p } = polygon(a, ft); if (p.length) out.pier.push({ p, bb: boundsOf(p) }); }
+        if (ft.type === 3 && ['pier', 'breakwater', 'quay', 'groyne'].includes(q.class)) { const t = tags(q.source_tags); if (t.floating === 'yes') continue; const { p } = polygon(a, ft); if (p.length) out.pier.push({ p, bb: boundsOf(p), deck: q.class === 'pier' }); }
         else if (ft.type === 2 && (q.class === 'runway' || q.class === 'taxiway')) { const t = tags(q.source_tags), wd = num(t.width); for (const g of lines(a, ft)) out.run.push({ c: g.c, kind: q.class, w: wd ?? (q.class === 'runway' ? 45 : 22) }); }
         else if (q.subtype === 'bridge') hungFrom(a, ft, q, out.hung);
       } }
       return out;
     });
+  }
+  /** The beaches and the piers of a tile, and nothing else of it. The tiles from farther out leave the smaller ones out, and a town's own beach is often one of those. */
+  async strand(x: number, y: number, z = 13): Promise<Strand> {
+    const vt = await raw('base', z, x, y), deck: Paths[] = [], out: Strand = { beach: [], pier: [], deck }; if (!vt) return out;
+    const read = (name: string, into: Paths[], is: (q: Record<string, any>) => boolean) => { const l = vt.layers[name]; if (l) for (let i = 0; i < l.length; i++) { const ft = l.feature(i); if (ft.type !== 3 || !is(ft.properties)) continue; const { p } = polygon({ f: this.f, z, x, y, ext: l.extent }, ft); if (p.length) into.push(p); } };
+    read('land', out.beach, (q) => ['beach', 'sand', 'shingle'].includes(q.class) && areaClass(tags(q.source_tags)) === 'beach'); read('infrastructure', out.pier, (q) => ['pier', 'breakwater', 'quay', 'groyne'].includes(q.class) && tags(q.source_tags).floating !== 'yes'); read('infrastructure', deck, (q) => q.class === 'pier' && tags(q.source_tags).floating !== 'yes');
+    return out;
   }
   /** Towns and neighbourhoods: their outlines and their name points. */
   async divisions(x: number, y: number, z: number): Promise<{ area: { id: string; name: string; p: Paths; sub: string }[]; place: { x: number; n: number; k: string; name: string; pop: number }[] }> {

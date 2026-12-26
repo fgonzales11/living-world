@@ -3,6 +3,8 @@
  * chosen when the page opens. x is metres east and n metres north of the centre; the engine's z is -n.
  */
 export const TILE = 1000, CELL = TILE / 32, Q = 16;
+/** How many cells of the grid of piers and beaches go to a side of one of the height grid's (some 8 m each). */
+export const PIER = 4;
 export interface Frame {
   lat0: number; lon0: number; mLat: number; mLon: number;
   /** half the frame's width, in whole kilometres: tiles run from -half to half - 1 each way */

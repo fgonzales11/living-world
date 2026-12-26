@@ -42,4 +42,17 @@ describe('the ground along the shore', () => {
     for (let i = 1; i < h.length; i++) expect(Math.abs(h[i] - h[i - 1])).toBeLessThan(0.3);
     expect(g.height(0, 600)).toBeGreaterThan(60);   // and the land keeps its hills
   });
+
+  it('comes down to the water where it is a beach, and keeps its bank where it is a quay and under a pier', () => {
+    // a straight coast, the sea to the south; sand to the west of the middle, 80 m deep, a quay to the east, and a pier that begins on the sand
+    const f = makeFrame(0, 0, 1), n = f.gw * f.gh, raw = new Float32Array(n), wet = new Uint8Array(n), wl = new Float32Array(n), C = 7;
+    for (let j = 0; j < f.gh; j++) for (let i = 0; i < f.gw; i++) { const q = j * f.gw + i, d = f.gn0 + j * CELL - C; wet[q] = d < 0 ? 2 : 0; raw[q] = d < 0 ? 0 : 3 + d / 40; }
+    const ring = (x0: number, y0: number, x1: number, y1: number): any => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => ({ x: Math.round(x * S), y: Math.round(y * S) }))], tiles = [{ box: [f.x0, f.n0, f.x1, f.n1] as any, water: [{ p: ring(-1000, -1000, 1000, C), whole: false, sea: true }] }];
+    const ground = (strands?: any) => { const lv = levelShore(f, tiles, raw, wet, wl, strands); return { lv, g: new Ground(f, { ...lv, wl, wet, town: new Uint8Array(n) }) }; }, bare = ground().g, { lv, g } = ground([{ beach: [ring(-1000, C, 0, C + 80)], pier: [ring(-508, -200, -492, C + 60)] }]);
+    for (let x = -900; x <= -100; x += 10) if (Math.abs(x + 500) > 12) { expect(g.height(x, C)).toBeGreaterThan(0.1); expect(g.height(x, C)).toBeLessThan(0.5); for (let y = C; y < C + 120; y += 4) expect(g.height(x, y + 4) - g.height(x, y)).toBeLessThan(1); }
+    expect(g.height(-300, C + 200)).toBeCloseTo(bare.height(-300, C + 200), 1);   // the land behind it as it was
+    for (let x = 150; x <= 900; x += 10) { expect(g.height(x, C)).toBeCloseTo(bare.height(x, C), 1); expect(g.height(x, C)).toBeGreaterThan(1.1); }
+    expect(g.height(-500, C)).toBeGreaterThan(1.1); expect(g.land(-500, C)).toBeLessThan(0.5);   // what stands on the pier stands over the sand
+    const at = (x: number, y: number) => Math.round((y - f.gn0) / CELL) * f.gw + Math.round((x - f.gx0) / CELL); expect(lv.lo[at(-500, C)]).toBeGreaterThan(1.1); expect(lv.lo[at(-300, C)]).toBeLessThan(0.5); expect(ground([{ beach: [], pier: [] }]).lv.low).toBeUndefined();
+  });
 });

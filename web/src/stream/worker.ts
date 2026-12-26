@@ -53,7 +53,7 @@ async function init(m: Init) {
   const f = makeFrame(m.lat, m.lon, m.half), src = new Source(f, 48, !m.whole); if (m.hung) src.setHung(openHung(f, m.hung)); let F = m.fields;
   if (!F) {
     const r = await makeFields(f, src, decode); F = r.fields;
-    post({ type: 'fields', fields: F, shore: r.shore, hoods: r.hoods, places: r.places, note: { ...r.note, elevationBytes: elev.wire }, mats: MAT, styles: STYLES });
+    post({ type: 'fields', fields: F, shore: r.shore, hoods: r.hoods, places: r.places, note: { ...r.note, elevationBytes: elev.wire }, decks: new Ground(f, F).decks(), mats: MAT, styles: STYLES });
   }
   go(new Builder(f, new Ground(f, F), src));
 }

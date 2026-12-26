@@ -44,4 +44,8 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
 - **The same in the next square.** Whatever is made up for a town is counted from `raw.origin` (`src/same-place.js`, new; along a street in `walkEven`, by one of 128 fixed directions): seats and who sits in them, weeds, pots, rocks, reeds, lids, signs, lamps and the cars of car parks.
 - **Memory.** `src/style/lighten.js` (new): big shapes and wall pictures leave the page once the graphics card has them, and are read back from the card for a GLB; big shapes are split, so none takes long to send.
   When the browser takes the graphics context away, the street opens afresh where one stood.
+- **Beaches come down to the water.** `src/strand.js` (new; used in `surface` and `beyond`): the sand falls to the mapped shoreline as gently as a beach does, and the bed goes on down from there. Streets, squares, piers and
+  cliffs beside it keep their height, with a bank down to the sand; loose ground between sand and water comes down as well, and sand that a paved shore parts from the water stays. Past the square the sand runs on (`beyondField`), the far
+  shoreline follows the map more closely (`raw.outside.shore`), and the ground under its edge (`world`) closes the gaps through which one saw the bed.
+  The sea out there stands at the level its sand came down to, also where next to none of it lies inside the square; a lagoon behind the beach or a fountain at the edge does not lift it. Mapped roads and bluffs out there keep their height.
 - **Seas below zero, and piers.** `src/waterline.js` takes the sea's level from its own shore (Baku lies below zero); `src/quays.js` gives a pier one unbroken edge and keeps it level to its end.

@@ -53,7 +53,7 @@ export function* quayLines(scene, surface) {
   const kindOf = (x, z, nx, nz) => { const inland = at(x - nx * 0.8, z - nz * 0.8), beneath = d => surface.pierAt?.(x - nx * d, z - nz * d) || 0, pier = beneath(0.8) || surface.wet.at(x - nx * 0.8, z - nz * 0.8) && beneath(0.4) || 0;   // (a strip of pier less than a metre wide along a bank is the bank)
     if (inland === C.BUILDING) return 'house'; if (surface.deck.at(x, z) || surface.deck.at(x + nx, z + nz)) return pier ? 'pier under a deck' : 'under a deck'; if (pier) return pier === 2 ? 'stage' : 'pier';
     // (on squares and vacant ground buildShore in scatter.js puts its own revetment here)
-    const far = at(x - nx * 2.8, z - nz * 2.8); if (!isRoad(inland) && inland !== C.WATER && !surface.deck.at(x - nx * 0.9, z - nz * 0.9) && (far === C.LOT || far === C.PLAZA || isRoad(far)) && !keeps.some(k => Math.hypot(k.x - x, k.z - z) <= 450)) return 'revetted';
+    const far = at(x - nx * 2.8, z - nz * 2.8); if (!isRoad(inland) && inland !== C.WATER && !surface.deck.at(x - nx * 0.9, z - nz * 0.9) && (far === C.LOT || far === C.PLAZA || isRoad(far) && surface.heightAt(x - nx * 1.8, z - nz * 1.8) - surface.waterAt(x + nx * 0.8, z + nz * 0.8) > 0.85) && !keeps.some(k => Math.hypot(k.x - x, k.z - z) <= 450)) return 'revetted';
     const open = sea && [6, 13].every(d => { const u = x + nx * d, v = z + nz * d; return Math.abs(u) > surface.half || Math.abs(v) > surface.half || surface.wet.at(u, v); }); return open && [0.8, 2, 3.2].some(d => WALKED.has(at(x - nx * d, z - nz * d))) ? 'walk' : 'quay'; };
   return yield* shoreLines(surface, shoreCut(surface), kindOf);
 }

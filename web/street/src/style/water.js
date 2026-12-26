@@ -60,7 +60,7 @@ float wMirrorK = 0.0; vec3 wWorldN = vec3(0.0, 1.0, 0.0), wV = vec3(0.0, 1.0, 0.
 // mesh comes up through the sheet, and how deep the water is comes from the surface, by vertex and by the map of distances to the bank.)
 const FRAG_BODY = `
   float wOut = max(abs(vWetUv.x), abs(vWetUv.y));                           // past the square the shore is the map's own outline of the water round about, not the far sea's big faces
-  float wetK = wOut > uWetSize * 0.5 ? (wOut < uFarB.y ? texture2D(uFar, vWetUv / uFarB.z + 0.5).r : 1.0) : texture2D(uWetMask, vWetUv / uWetSize + 0.5).r; if (wetK < 0.3) discard;
+  float wetK = wOut > uWetSize * 0.5 ? (wOut < uFarB.y ? texture2D(uFar, vWetUv / uFarB.z + 0.5).r : 1.0) : texture2D(uWetMask, vWetUv / uWetSize + 0.5).r; if (wetK < (wOut > uWetSize * 0.5 ? 0.44 : 0.3)) discard;
   vec2 suv = vWetUv / uWetSize + 0.5; vec4 sh = texture2D(uShore, suv);
   float out0 = max(abs(suv.x - 0.5), abs(suv.y - 0.5)), outK = uOpenSea * smoothstep(0.5, 0.9, out0);      // past the square: the open sea
   float shoreD = sh.r * 63.75 + outK * 60.0 + 6.0 * clamp((wOut - uWetSize * 0.5) / 10.0, 0.0, 1.0),   /* (no surf drawn out from the square's last cells) */ kindK = mix(sh.g, 1.0, outK), salt = mix(sh.b, 1.0, outK);
@@ -227,7 +227,7 @@ function paletteNow(scene, preset) {
 /** The water round about, past the square (raw.outside: one cell to 10 m), as a picture the far sea and the land beyond are both cut by, and where it holds: [texture, (from, to, width of the picture)]. */
 function* farPicture(scene, half) {
   const O = scene.outside?.rows?.length === scene.outside?.n ** 2 ? scene.outside : null, far = new Uint8Array(O ? O.n * O.n : 1);
-  if (O) for (let r = 0; r < O.n; r++) { if (r % 64 === 0) yield 'water beyond'; for (let i = r * O.n, e = i + O.n; i < e; i++) far[i] = O.rows.charCodeAt(i) === 49 ? 255 : 0; }
+  if (O) for (let r = 0; r < O.n; r++) { if (r % 64 === 0) yield 'water beyond'; for (let i = r * O.n, e = i + O.n; i < e; i++) far[i] = O.shore?.length === O.rows.length ? Math.round((O.shore.charCodeAt(i) - 48) * 255 / 9) : O.rows.charCodeAt(i) === 49 ? 255 : 0; }
   const map = new THREE.DataTexture(far, O ? O.n : 1, O ? O.n : 1, THREE.RedFormat); map.magFilter = map.minFilter = THREE.LinearFilter; map.needsUpdate = true;
   return [map, new THREE.Vector3(half, O ? half + O.reach - O.cell : 0, O ? O.n * O.cell : 1)];
 }
