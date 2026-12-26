@@ -211,7 +211,7 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
             const brunnel = p.bridge ? 'bridge' : p.tunnel ? 'tunnel' : '';
             if (road && !brunnel && !p.layer && !priv) fringe.road(round(p.points), cls[0]);
             if (!p.tunnel) far.road(p.points, road ? ({ motorway: 14, trunk: 12, primary: 11, secondary: 10, tertiary: 8, minor: 7, service: 4, path: 2 } as Record<string, number>)[cls[0]] ?? 3 : 6);
-            if (!p.tunnel) { if (road) plan.road(p.points, cls[0], q.subclass); else plan.rail(p.points); }
+            if (!p.tunnel) { if (road) plan.road(p.points, cls[0], q.subclass, q['@name']); else plan.rail(p.points); }
             for (const part of clipLineRect(p.points, ...t.box)) {
               const points = round(part); if (p.bridge) decks.push({ points, width: 10 });
               (road ? raw.roads : raw.rails).push({ points, class: cls[0], subclass: cls[1], brunnel, layer: p.layer, oneway: one, service: q.subclass ?? '', surface: json<any[]>(q.road_surface, [])[0]?.value ?? '' });
