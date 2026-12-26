@@ -131,7 +131,7 @@ g.HAKONIWA_START = {
 // ---------------------------------------------------------------- the small round map
 const minimap = createMinimap(el('minimap') as HTMLCanvasElement, start.matrix); let here: Town | null = null, behind: Town | null = null;
 function drawMap() {
-  requestAnimationFrame(drawMap); const raw = current?.state.raw as Town | null | undefined; if (!raw || !current!.game.player) return;
+  requestAnimationFrame(drawMap); const raw = current?.state.raw as Town | null | undefined; el('minimap').hidden = !raw; if (!raw || !current!.game.player) return;      // (a scene from a file has no map)
   if (raw !== here) { behind = here && mine.has(here) && mine.has(raw) ? here : null; here = raw; }
   minimap.draw(current!.game, raw, [behind, ahead?.raw].filter((r): r is Town => Boolean(r) && r !== raw));
 }
