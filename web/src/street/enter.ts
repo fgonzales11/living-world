@@ -63,21 +63,24 @@ async function town(ask: Ask): Promise<Town> {
   return raw;
 }
 
-// ---------------------------------------------------------------- what one rides: a button for each, one to get on and off, and what the keys do
+// ---------------------------------------------------------------- what one rides: a button for each in About, one at the top to get on and off, and a word when it does not go as asked
 if (start.matrix) document.body.classList.add('matrix');
 type Kind = 'motorcycle' | 'car' | 'horse'; type Ridden = 'riding' | 'walking' | 'near' | 'tight';
 interface Ride { on: boolean; kind: Kind; bike: object | null; toggle(): void; choose(kind: Kind): boolean; onRide: (what: Ridden, kind: Kind) => void }
-const RIDES: Record<Kind, [label: string, keys: string]> = { motorcycle: ['Motorcycle', 'W A S D to ride, Shift for more speed, Space to brake'], car: ['Car', 'W A S D to drive, Shift for more speed, Space to brake'], horse: ['Horse', 'W A S D to ride, Shift to gallop, Space to jump'] };
+const RIDES: Record<Kind, string> = { motorcycle: 'Motorcycle', car: 'Car', horse: 'Horse' };
+let noticeEnds = 0;
+/** A few words at the top, gone after four seconds. */
+function notice(text: string) { clearTimeout(noticeEnds); el('notice').textContent = text; el('notice').hidden = !text; if (text) noticeEnds = window.setTimeout(() => notice(''), 4000); }
 function rideButton(ride: Ride) {
   const back = (act: () => void) => () => { act(); el('view').querySelector('canvas')?.focus(); }, key = (k: string) => Object.assign(document.createElement('kbd'), { textContent: k });
-  const buttons = (Object.keys(RIDES) as Kind[]).map((kind, i) => { const b = document.createElement('button'); b.type = 'button'; b.append(RIDES[kind][0], key(String(i + 1))); b.onclick = back(() => ride.choose(kind)); return { kind, b }; });
+  const buttons = (Object.keys(RIDES) as Kind[]).map((kind, i) => { const b = document.createElement('button'); b.type = 'button'; b.append(RIDES[kind], key(String(i + 1))); b.onclick = back(() => { showAbout(false); ride.choose(kind); }); return { kind, b }; });
   const show = (what: Ridden, kind: Kind) => {
     const on = ride.on; for (const { kind: k, b } of buttons) b.setAttribute('aria-pressed', String(on && k === ride.kind));
     el('ride').hidden = !ride.bike; el('ride').replaceChildren(on ? 'Get off' : 'Get on', key('F'));
-    el('keys').textContent = what === 'tight' ? `There is no room for the ${kind} here` : what === 'near' ? `Your ${kind} is here` : on ? RIDES[kind][1] : 'W A S D to walk, Shift to run, Space to jump';
+    notice(what === 'tight' ? `There is no room for the ${kind} here` : what === 'near' ? `Your ${kind} is here` : '');
     el('hop').textContent = on && ride.kind !== 'horse' ? 'Brake' : 'Jump';
   };
-  el('rides').replaceChildren(...buttons.map(({ b }) => b)); el('rides').hidden = el('keys').hidden = false; el('ride').onclick = back(() => ride.toggle()); ride.onRide = show; show(ride.on ? 'riding' : 'walking', ride.kind);
+  el('rides').replaceChildren(...buttons.map(({ b }) => b)); el('ride').onclick = back(() => ride.toggle()); ride.onRide = show; show(ride.on ? 'riding' : 'walking', ride.kind);
 }
 
 // ---------------------------------------------------------------- a thumb on the stick, and a button to jump or to brake
@@ -175,9 +178,17 @@ el('back').onclick = () => {
   const w = where(), at = w ? `${w.lat.toFixed(5)},${w.lon.toFixed(5)}` : start.at ? `${start.at.lat},${start.at.lon}` : '', name = w?.raw.name || start.name;
   location.href = './' + (at ? `?at=${at}${name ? '&name=' + encodeURIComponent(name) : ''}${start.matrix ? '&basemap=matrix' : ''}` : '');
 };
-const panel = el('panel'), open = el('open');
-const show = (on: boolean) => { panel.classList.toggle('closed', !on); open.setAttribute('aria-expanded', String(on)); };
+const panel = el('panel'), open = el('open'), about = el('about'), openAbout = el('open-about');
+// Town and About open in the same place: one at a time
+const show = (on: boolean) => { if (on) showAbout(false); panel.classList.toggle('closed', !on); open.setAttribute('aria-expanded', String(on)); };
+function showAbout(on: boolean) { if (on) show(false); about.hidden = !on; openAbout.setAttribute('aria-expanded', String(on)); }
 open.onclick = () => show(panel.classList.contains('closed'));
+openAbout.onclick = () => showAbout(about.hidden === true); el('close-about').onclick = () => { showAbout(false); openAbout.focus(); };
+about.addEventListener('keydown', (e) => { if (e.key === 'Escape') { showAbout(false); openAbout.focus(); } });
+const CONTROLS: [string, string][] = touch
+  ? [['Stick', 'Walk or ride; push it all the way to run'], ['Drag', 'Look around'], ['Jump', 'Jump, or brake on the motorcycle and in the car']]
+  : [['W A S D', 'Walk, ride or drive (arrow keys too)'], ['Shift', 'Run, gallop or go faster'], ['Space', 'Jump, or brake on the motorcycle and in the car'], ['Drag', 'Look around'], ['1 2 3', 'Motorcycle, car, horse'], ['F', 'Get on or off']];
+el('controls').replaceChildren(...CONTROLS.flatMap(([a, b]) => [Object.assign(document.createElement('dt'), { textContent: a }), Object.assign(document.createElement('dd'), { textContent: b })]));
 
 // the faces of the signs, before the first sign is painted
 await Promise.race([Promise.all([document.fonts.load('650 40px "Instrument Sans Variable"'), document.fonts.load('500 40px "Newsreader"')]).catch(() => {}), new Promise((r) => setTimeout(r, 2500))]);

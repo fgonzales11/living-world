@@ -7,7 +7,7 @@
 - **By address:** `street.html?at=48.8570,2.3590&name=Paris`, with `&size=` (100 to 1000 m, 500 unless told otherwise), `&hour=18.5`, `&weather=clear|after|cloudy|rain|snow`, `&season=spring|summer|autumn|winter`,
   `&wind=calm|breeze|windy|gale` (or a number: 1 is the usual breeze), and `&incident=downed-line` (below).
 
-Walk with WASD or the arrows, Shift to run, Space to jump, drag to look. "Town" opens HakoniwaCity's own controls: time, weather, season, finish, one's own
+Walk with WASD or the arrows, Shift to run, Space to jump, drag to look. "About" lists the controls, what one can ride and the map's sources. "Town" opens HakoniwaCity's own controls: time, weather, season, finish, one's own
 character (GLB), photographs and video, and exports. On a phone or a tablet a stick at the lower left walks (pushed all the way, it runs) or rides, the button at the lower right jumps or brakes,
 and a finger anywhere else looks round. While one goes on, the next square is fetched and built between the
 frames of this one, and takes its place in one frame when it is ready.
@@ -26,7 +26,7 @@ graphics card, start at *low*. The levels are one table, `QUALITY` in `web/stree
 **On the Matrix basemap** the streets have a look of their own (`&basemap=matrix`): always a wet night, with walls, ground and sky written over in running characters, a black road, and lit signs
 on the fronts. One starts on the motorcycle there; everywhere else, on foot. The rider (Wren, in charcoal armored gear with silver panels), the characters and the signs are this project's own.
 
-**Something to ride**, in every city and on every basemap: `1` motorcycle, `2` car, `3` horse, or their buttons at the top. W and S go and brake, A and D steer, Shift goes faster. Space
+**Something to ride**, in every city and on every basemap: `1` motorcycle, `2` car, `3` horse, or their buttons in About. W and S go and brake, A and D steer, Shift goes faster. Space
 stops the motorcycle and the car hard, and makes the horse jump. `F` gets off and on again; what one rode stays where it was left, and when that is far away `F` brings it. The car needs a street wide
 enough for it. The motorcycle (the Moth) is this project's own design; the car and the horse come from
 free libraries ([who made what](../web/street/ASSETS.md)).
