@@ -13,6 +13,7 @@
  * shared/city.ts; then the workers are started and the page proper is loaded.
  */
 import type { Packed } from './hung.ts';
+import { nearCalifornia, VIDEO } from '../../../shared/cameras.ts';
 import { install } from './live.ts';
 import { guideFor, SIGN } from './guide.ts';
 
@@ -79,7 +80,7 @@ const reach = half * 1000, mLat = 111320, mLon = 111320 * Math.cos((lat * Math.P
 (globalThis as Record<string, unknown>).__CITY__ = (globalThis as Record<string, unknown>).__LIVE_CITY__ = {
   v: 1, id: 'live', name, title, region: name,
   description: `${name}, drawn in your browser from open map data as you look at it.`,
-  tz: here.tz, center: { lat, lon },
+  tz: here.tz, center: { lat, lon }, media: nearCalifornia(lat, lon, half) ? [VIDEO] : [],
   bounds: { south: lat - reach / mLat, north: lat + reach / mLat, west: lon - reach / mLon, east: lon + reach / mLon },
   view: ok ? { open: { ...spot, dist: 3400, az: 20, tilt: 26 }, openPhone: { ...spot, dist: 4400, az: 20, tilt: 28 } } : START.view,
   places: [[name, { ...spot, dist: 3400, az: 20, tilt: 30 }], ...(guide?.views ?? []), ['From above', { x: 0, z: 0, dist: 9000, az: 0, tilt: 62 }], ['The whole map', { x: 0, z: 0, dist: reach * 1.3, az: 0, tilt: 50 }]],
@@ -93,6 +94,7 @@ const reach = half * 1000, mLat = 111320, mLon = 111320 * Math.cos((lat * Math.P
 console.info('[live]', name, live.note);
 await import('../main.ts');
 void import('./feeds.ts').then((m) => m.mount({ lat, lon, half }, (globalThis as any).lb));
+void import('./cams.ts').then((m) => m.mount({ lat, lon, half }, (globalThis as any).lb.live));
 void import('./goto.ts').then((m) => m.mount({ lat, lon, half, name }, kept));
 void import('./imagery.ts').then((m) => m.mount({ lat, lon, half }));
 { const s = guide?.tour.stops.find((q) => q.n === SIGN); if (s) void import('./sign.ts').then((m) => m.mount((globalThis as any).lb.e, s.x, s.z)); }

@@ -10,7 +10,7 @@ import { toX, toZ } from '../../../shared/geo.ts';
 
 interface Told { now: number; entities: Entity[]; airports?: { iata: string; name: string; lat: number; lon: number }[] }
 const FEEDS = [{ kind: 'air', source: 'aircraft', every: 5000, keep: 60e3 }, { kind: 'sea', source: 'openwaters', every: 20e3, keep: 600e3 }] as const;
-export const NAMES = [{ id: 'aircraft', name: 'Planes: adsb.fi and adsb.lol' }, { id: 'openwaters', name: 'Ships: Open Waters AIS' }] as unknown as SourceRecord[];
+export const NAMES = [{ id: 'aircraft', name: 'Planes: adsb.fi and adsb.lol' }, { id: 'openwaters', name: 'Ships: Open Waters AIS' }, { id: 'caltrans-cameras', name: 'Road cameras: Caltrans' }, { id: 'alertcalifornia-cameras', name: 'Lookout cameras: ALERTCalifornia' }] as unknown as SourceRecord[];
 
 /** A plain static host has nothing at the feed's address, or its own page: there is no feed to wait for. Any other error page may pass, so is asked again. */
 export const noFeed = (r: Pick<Response, 'ok' | 'status' | 'headers'>) => !r.headers.get('content-type')?.includes('json') && (r.ok || [404, 405, 410].includes(r.status));

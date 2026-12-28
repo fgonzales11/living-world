@@ -27,10 +27,10 @@ export const get: Get = async (url, headers = {}, timeoutMs = 8000) => {
 /** One answer an area, asked for again once it is `ttl` old; those who ask meanwhile wait for the same request. */
 export class Kept<T> {
   private m = new Map<string, { t: number; v?: T; busy?: Promise<T> }>();
-  constructor(private ttl: number, /** an answer this old is still better than none */ private stale: number, private most = 200) {}
+  constructor(private ttl: number | ((v: T) => number), /** an answer this old is still better than none */ private stale: number, private most = 200) {}
   async of(key: string, make: () => Promise<T>, now = Date.now()): Promise<T> {
     let e = this.m.get(key); if (!e) { this.m.set(key, (e = { t: 0 })); if (this.m.size > this.most) this.m.delete(this.m.keys().next().value!); }
-    if (e.v !== undefined && now - e.t < this.ttl) return e.v;
+    if (e.v !== undefined && now - e.t < (typeof this.ttl === 'number' ? this.ttl : this.ttl(e.v))) return e.v;
     const k = e; k.busy ??= make().then((v) => { k.v = v; k.t = Date.now(); return v; }).finally(() => { k.busy = undefined; });
     try { return await k.busy; } catch (err) { if (k.v !== undefined && now - k.t < this.stale) return k.v; throw err; }
   }

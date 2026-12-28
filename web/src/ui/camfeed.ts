@@ -1,5 +1,6 @@
 import type { Entity } from '../../../shared/model.ts';
 import { CITY } from '../../../shared/city.ts';
+import { LIVE } from '../offline.ts';
 import { h, safeUrl, svg } from './dom.ts';
 
 /** A camera worth watching: it says how often its picture is renewed (props.refresh, in seconds), or it sends video. */
@@ -9,7 +10,8 @@ const HLS = 'application/vnd.apple.mpegurl';
 /**
  * The window a camera opens in, over the map. It shows the camera's video where the camera sends one and the browser can
  * play it, and otherwise its newest still, asked for again as often as the camera makes one. Video comes from the camera's
- * owner and only from a site the city file names ("media"); stills come through this site's own relay. The window is
+ * owner and only from a site the city file names ("media"); stills come through this site's own relay, or, on the map of any
+ * place, which has none, from the camera's owner too. The window is
  * dragged by its top and closed by its button or Escape, and one camera is open at a time.
  */
 export class FeedWindow {
@@ -26,14 +28,18 @@ export class FeedWindow {
     if (this.open === e.id) { if (key !== this.key) { this.key = key; this.foot.replaceChildren(...(foot.filter(Boolean) as Node[])); } return; }
     this.stop(); this.id = e.id; this.key = key; this.foot.replaceChildren(...(foot.filter(Boolean) as Node[]));
     const p = e.props as any, image = safeUrl(p.image)!, every = Math.min(300, Math.max(10, +p.refresh || 60));
-    const still = () => '/api/img?u=' + encodeURIComponent(image) + '&t=' + Math.floor(Date.now() / (every * 1000));
+    const nth = () => Math.floor(Date.now() / (every * 1000)), still = () => LIVE ? image + (image.includes('?') ? '&' : '?') + 't=' + nth() : '/api/img?u=' + encodeURIComponent(image) + '&t=' + nth();
     const img = h('img', { alt: e.label, src: still() }), view = h('div', { class: 'fw-view' }, img);
     const stills = () => { this.said.textContent = every < 60 ? `A new still every ${every} seconds` : every === 60 ? 'A new still every minute' : `A new still every ${Math.round(every / 60)} minutes`; };
+    // a camera that sends no picture says so, in place of the browser's sign for a broken one, until one comes
+    let blank = false; img.addEventListener('error', () => { blank = true; img.hidden = true; if (!view.querySelector('video:not([hidden])')) this.said.textContent = 'This camera is sending no picture just now'; });
+    img.addEventListener('load', () => { if (!blank) return; blank = false; if (!view.querySelector('video:not([hidden])')) { img.hidden = false; stills(); } });
     // the next still is loaded aside and shown when it has arrived, so the picture never blinks to nothing. It is kept
     // current under the video too, so that the still is a new one whenever the video gives way to it
     this.timer = setInterval(() => { if (document.hidden || !img.isConnected) return; const n = new Image(); n.onload = () => { if (img.isConnected) img.src = n.src; }; n.src = still(); }, every * 1000);
     stills();
-    const src = safeUrl(p.video); if (src && (CITY.media ?? []).includes(new URL(src).origin)) void this.play(src, view, img, stills);
+    const back = () => { if (blank) this.said.textContent = 'This camera is sending no picture just now'; else { img.hidden = false; stills(); } };
+    const src = safeUrl(p.video); if (src && (CITY.media ?? []).includes(new URL(src).origin)) void this.play(src, view, img, back);
     const top = h('header', { class: 'fw-top' }, h('p', { class: 'kick' }, kick), h('h2', {}, e.label), h('button', { class: 'x', 'aria-label': 'Close', onclick: () => this.close() }, svg('M6 6l12 12M18 6L6 18', 14)));
     this.drag(top);
     this.el.replaceChildren(top, view, h('p', { class: 'fw-cap' }, this.said, p.attribution ? ` · ${p.attribution}` : ''), this.foot);
@@ -47,13 +53,13 @@ export class FeedWindow {
    * until it does, and whenever it fails, the still is what is shown. The stream is HLS. Most browsers need a player for
    * it, which is fetched only now; one that cannot run the player but plays HLS itself (an older iPhone) is left to.
    */
-  private async play(src: string, view: HTMLElement, img: HTMLImageElement, stills: () => void) {
+  private async play(src: string, view: HTMLElement, img: HTMLImageElement, back: () => void) {
     const v = h('video', { muted: true, autoplay: true, playsInline: true, hidden: true }); let player: { destroy(): void } | undefined, over = false, was = -1, idle = 0;
     const wait = setTimeout(() => { if (v.hidden) drop(); }, 20000);
     // video that stops moving is worse than a still that says what it is: twelve seconds without a new moment and the still is back
     const watch = setInterval(() => { if (v.hidden || document.hidden) return; if (v.currentTime !== was) { was = v.currentTime; idle = 0; } else if (++idle >= 3) drop(); }, 4000);
     const quit = () => { if (over) return; over = true; clearTimeout(wait); clearInterval(watch); player?.destroy(); v.pause(); v.removeAttribute('src'); v.load(); v.remove(); if (this.quit === quit) this.quit = null; };
-    const drop = () => { if (over) return; quit(); img.hidden = false; stills(); };
+    const drop = () => { if (over) return; quit(); back(); };
     this.quit = quit; view.append(v);
     v.addEventListener('playing', () => { if (over) return; clearTimeout(wait); v.hidden = false; img.hidden = true; this.said.textContent = 'Live video'; });
     v.addEventListener('ended', drop);
