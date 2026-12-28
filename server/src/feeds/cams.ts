@@ -14,20 +14,22 @@ export const CATALOG = table as unknown as Catalog;
 const FROZEN = 2 * 3600e3, KEEP = 45 * 60e3;
 
 export type Head = (url: string, signal: AbortSignal, redirect: 'manual' | 'error') => Promise<Response | undefined>;
-const ask: Head = (url, signal, redirect) => fetch(url, { method: 'HEAD', redirect, headers: { 'user-agent': userAgent() }, signal: AbortSignal.any([signal, AbortSignal.timeout(15e3)]) }).catch(() => undefined);
+const ask: Head = (url, signal, redirect) => fetch(url, { method: 'HEAD', redirect, headers: { 'user-agent': userAgent() }, signal: AbortSignal.any([signal, AbortSignal.timeout(5e3)]) }).catch(() => undefined);
 /** how many answered, and those to show */
 export interface Checked { ok: number; shown: Entity[] }
 
 /**
- * The list a few at a time: some hundreds of cameras are asked within seconds, without leaning on their server. Once
- * the signal says time is up, those not asked yet, or cut off, are shown as the inventory has them, if any has answered.
+ * The list a few at a time: some hundreds of cameras are asked within seconds, without leaning on their server. A picture
+ * that is gone or old takes its camera off the map. No answer at all says nothing of the camera (from some networks one
+ * connection in two to Caltrans fails), nor does running out of time to ask: those are shown as the inventory has them,
+ * as long as some other camera answered.
  */
-async function check<T>(list: T[], signal: AbortSignal, taken: (x: T) => Promise<number>, entity: (x: T, t: number, expires: number) => Entity): Promise<Checked> {
+async function check<T>(list: T[], signal: AbortSignal, taken: (x: T) => Promise<number | undefined>, entity: (x: T, t: number, expires: number) => Entity): Promise<Checked> {
   const now = Date.now(), shown: Entity[] = [], late: T[] = []; let ok = 0, i = 0;
   await Promise.all(Array.from({ length: 6 }, async () => {
     while (i < list.length) {
-      const x = list[i++], t = signal.aborted ? NaN : await taken(x);
-      if (t) { ok++; if (now - t <= FROZEN) shown.push(entity(x, t, now + KEEP)); } else if (signal.aborted) late.push(x);
+      const x = list[i++], t = signal.aborted ? undefined : await taken(x);
+      if (t === undefined) late.push(x); else if (t) { ok++; if (now - t <= FROZEN) shown.push(entity(x, t, now + KEEP)); }
     }
   }));
   if (ok) for (const x of late) shown.push(entity(x, now, now + KEEP));
@@ -35,13 +37,14 @@ async function check<T>(list: T[], signal: AbortSignal, taken: (x: T) => Promise
 }
 
 export const checkRoads = (list: Road[], signal: AbortSignal, head: Head = ask) => check(list, signal, async (r) => {
-  const a = await head(roadStill(r), signal, 'error'); return a?.ok ? Date.parse(a.headers.get('last-modified') ?? '') : NaN;
+  const a = await head(roadStill(r), signal, 'error'); return !a ? undefined : a.ok ? Date.parse(a.headers.get('last-modified') ?? '') : NaN;
 }, roadCamera);
 
 export const checkLookouts = (list: Lookout[], signal: AbortSignal, head: Head = ask) => check(list, signal, async (r) => {
   // the address of the newest frame answers with the frame's own address, which carries the moment it was taken
-  const a = await head(lookoutStill(r), signal, 'manual'), m = /(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)(?:_\d+)?Z/.exec(a?.headers.get('location') ?? '');
-  return m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`) : a?.ok ? Date.parse(a.headers.get('last-modified') ?? '') : NaN;
+  const a = await head(lookoutStill(r), signal, 'manual'); if (!a) return;
+  const m = /(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)(?:_\d+)?Z/.exec(a.headers.get('location') ?? '');
+  return m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`) : a.ok ? Date.parse(a.headers.get('last-modified') ?? '') : NaN;
 }, (r, t, expires) => lookoutCamera(r, CATALOG.alertcalifornia, t, expires));
 
 export interface Cams { now: number; entities: Entity[]; /** the feeds none of whose cameras here answered */ silent: string[] }

@@ -74,8 +74,9 @@ video where a road camera sends it.
 - **Where they stand** is an inventory of October 2026, `server/src/adapters/streets/_california-cameras.json`, which the baked San
   Francisco and San Diego read too. `node tools/camera-catalog.mjs` makes it from the two inventories that `apps/spatial` in
   spatial_intelligence writes to `data/camera-catalogs/`. A camera put up since is missing until it is made again.
-- **Which work now** is asked by `/feed/cams` (`server/src/feeds/cams.ts`), by the headers of each picture, every ten minutes: one that
-  does not answer, or whose picture is over two hours old, is left out. On a host with no feed behind it all of them are shown.
+- **Which work now** is asked by `/feed/cams` (`server/src/feeds/cams.ts`), by the headers of each picture, every ten minutes: one
+  whose picture is gone or over two hours old is left out. One that could not be reached stays, and so do all of them on a host with no
+  feed behind it; its window then says when no picture comes.
 - **Pictures and video** go from the owner to the visitor's browser. This site neither relays nor keeps them.
 - **Terms.** Caltrans: its Conditions of Use, with credit. ALERTCalifornia: CC BY-NC-ND 4.0, so not for commercial use.
 

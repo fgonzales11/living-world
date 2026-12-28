@@ -30,16 +30,17 @@ export class FeedWindow {
     const p = e.props as any, image = safeUrl(p.image)!, every = Math.min(300, Math.max(10, +p.refresh || 60));
     const nth = () => Math.floor(Date.now() / (every * 1000)), still = () => LIVE ? image + (image.includes('?') ? '&' : '?') + 't=' + nth() : '/api/img?u=' + encodeURIComponent(image) + '&t=' + nth();
     const img = h('img', { alt: e.label, src: still() }), view = h('div', { class: 'fw-view' }, img);
-    const stills = () => { this.said.textContent = every < 60 ? `A new still every ${every} seconds` : every === 60 ? 'A new still every minute' : `A new still every ${Math.round(every / 60)} minutes`; };
-    // a camera that sends no picture says so, in place of the browser's sign for a broken one, until one comes
-    let blank = false; img.addEventListener('error', () => { blank = true; img.hidden = true; if (!view.querySelector('video:not([hidden])')) this.said.textContent = 'This camera is sending no picture just now'; });
-    img.addEventListener('load', () => { if (!blank) return; blank = false; if (!view.querySelector('video:not([hidden])')) { img.hidden = false; stills(); } });
+    // until the first picture arrives, and when none does, the window says so, in place of the browser's sign for a broken one
+    let state = 'waiting', tries = 0; const playing = () => !!view.querySelector('video:not([hidden])'), often = every < 60 ? `A new still every ${every} seconds` : every === 60 ? 'A new still every minute' : `A new still every ${Math.round(every / 60)} minutes`;
+    const stills = () => { if (playing()) return; img.hidden = state !== 'shown'; this.said.textContent = state === 'shown' ? often : state === 'waiting' ? 'Waiting for its picture' : 'This camera is sending no picture just now'; };
+    img.addEventListener('load', () => { state = 'shown'; stills(); });
+    // a connection that failed is often good the second time
+    img.addEventListener('error', () => { state = 'none'; stills(); if (tries++ < 3) setTimeout(() => { if (img.isConnected && state === 'none') img.src = still() + '&r=' + tries; }, 3000); });
     // the next still is loaded aside and shown when it has arrived, so the picture never blinks to nothing. It is kept
     // current under the video too, so that the still is a new one whenever the video gives way to it
     this.timer = setInterval(() => { if (document.hidden || !img.isConnected) return; const n = new Image(); n.onload = () => { if (img.isConnected) img.src = n.src; }; n.src = still(); }, every * 1000);
     stills();
-    const back = () => { if (blank) this.said.textContent = 'This camera is sending no picture just now'; else { img.hidden = false; stills(); } };
-    const src = safeUrl(p.video); if (src && (CITY.media ?? []).includes(new URL(src).origin)) void this.play(src, view, img, back);
+    const src = safeUrl(p.video); if (src && (CITY.media ?? []).includes(new URL(src).origin)) void this.play(src, view, img, stills);
     const top = h('header', { class: 'fw-top' }, h('p', { class: 'kick' }, kick), h('h2', {}, e.label), h('button', { class: 'x', 'aria-label': 'Close', onclick: () => this.close() }, svg('M6 6l12 12M18 6L6 18', 14)));
     this.drag(top);
     this.el.replaceChildren(top, view, h('p', { class: 'fw-cap' }, this.said, p.attribution ? ` · ${p.attribution}` : ''), this.foot);
@@ -53,14 +54,16 @@ export class FeedWindow {
    * until it does, and whenever it fails, the still is what is shown. The stream is HLS. Most browsers need a player for
    * it, which is fetched only now; one that cannot run the player but plays HLS itself (an older iPhone) is left to.
    */
-  private async play(src: string, view: HTMLElement, img: HTMLImageElement, back: () => void) {
+  private async play(src: string, view: HTMLElement, img: HTMLImageElement, stills: () => void) {
     const v = h('video', { muted: true, autoplay: true, playsInline: true, hidden: true }); let player: { destroy(): void } | undefined, over = false, was = -1, idle = 0;
     const wait = setTimeout(() => { if (v.hidden) drop(); }, 20000);
     // video that stops moving is worse than a still that says what it is: twelve seconds without a new moment and the still is back
     const watch = setInterval(() => { if (v.hidden || document.hidden) return; if (v.currentTime !== was) { was = v.currentTime; idle = 0; } else if (++idle >= 3) drop(); }, 4000);
     const quit = () => { if (over) return; over = true; clearTimeout(wait); clearInterval(watch); player?.destroy(); v.pause(); v.removeAttribute('src'); v.load(); v.remove(); if (this.quit === quit) this.quit = null; };
-    const drop = () => { if (over) return; quit(); back(); };
+    const drop = () => { if (over) return; quit(); stills(); };
     this.quit = quit; view.append(v);
+    // a browser does not start by itself a video that is not in view yet, and this one is not until it plays
+    v.addEventListener('canplay', () => { if (!over && v.paused) void v.play().catch(() => {}); });
     v.addEventListener('playing', () => { if (over) return; clearTimeout(wait); v.hidden = false; img.hidden = true; this.said.textContent = 'Live video'; });
     v.addEventListener('ended', drop);
     try {

@@ -1,6 +1,7 @@
 /**
- * California's road and lookout cameras on the map of any place there. The page asks its own site which of them work now
- * (/feed/cams: server/src/feeds/cams.ts). Where no feed stands behind the page, or a camera's owner did not answer it,
+ * California's road and lookout cameras on the map of any place there. They are put on it at once as the inventory has
+ * them, and the page asks its own site which of them work now (/feed/cams: server/src/feeds/cams.ts), which can take
+ * twenty seconds. Where no feed stands behind the page, or a camera's owner did not answer it,
  * the cameras are shown as the inventory has them, unchecked: the pictures come to the visitor's browser from the
  * cameras' owners either way, and the window says so when one does not come.
  */
@@ -31,7 +32,8 @@ export function mount(w: Where, live: Live) {
   };
   const ask = async () => {
     if (document.hidden || busy) return;   // coming back into view asks again
-    busy = true; let told: { entities: Entity[]; silent: string[] } | undefined, none = false;
+    busy = true; if (!due) { const l = await book(); for (const s of SOURCES) show(s, l.filter((e) => e.source === s), 'ok'); }
+    let told: { entities: Entity[]; silent: string[] } | undefined, none = false;
     try {
       const r = await fetch(`/feed/cams?at=${w.lat.toFixed(2)},${w.lon.toFixed(2)}&half=${w.half}`, { signal: AbortSignal.timeout(40e3) });
       none = noFeed(r); if (r.ok && !none) told = await r.json();
