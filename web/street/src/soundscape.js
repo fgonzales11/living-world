@@ -126,6 +126,7 @@ export function createSoundscape({ lite = false, volume = 0.6, context = null, l
     if ((bird -= dt * L.birds / 60) <= 0) { bird = 0.35 + random() * 1.3; if (L.birds > 0) sing(place.green + place.trees); }
     // a line that has come down: a buzz of the mains and the spit of the arc
     const lay = world.incident, level = lay ? q.arc ?? 0 : 0; if (lay && (level > 0.01 || arc)) { arc ??= lasting.arc(); const h = hearAt({ x: lay.tip[0], y: lay.tip[1], z: lay.tip[2] }, ears, 9); put(arc.g.gain, h.loud * (level > 0.01 ? 0.12 + 0.88 * Math.min(1, level) : 0) * LOUD.arc * 4 * down, 0.02); put(arc.p.pan, clamp(h.side, -0.9, 0.9)); put(arc.spit.gain, random() < 0.4 ? 0.9 : 0.2, 0.01); }
+    else if (arc) put(arc.g.gain, 0, 0.1);          // (the next town has none)
     return S;
   }
   /** Starts on the first touch or key (or at once, where the page has been touched before), sleeps while the page is hidden. */
