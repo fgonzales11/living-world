@@ -9,7 +9,7 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), hyp = Math.hypot
 const GREEN = new Set([C.GRASS, C.WOOD, C.FARM, C.CEMETERY]), LOOSE = new Set([C.SAND, C.FOOTPATH, C.LOT]);
 /** How loud each layer is at most (1 = full scale). Everything is subtle: together they stay some 30 dB below full scale. */
 const LEVEL = 0.62;          // (the limiter after it adds some 8 dB of its own)
-export const LOUD = { hum: 0.065, wash: 0.036, wind: 0.07, leaves: 0.017, water: 0.05, rain: 0.04, crickets: 0.007, voices: 0.024, car: 0.075, tram: 0.09, step: 0.14, bird: 0.06, ride: 0.05, arc: 0.16, words: 0.3 };
+export const LOUD = { hum: 0.065, wash: 0.036, wind: 0.07, leaves: 0.017, water: 0.05, rain: 0.04, crickets: 0.007, voices: 0.024, car: 0.075, tram: 0.09, step: 0.14, bird: 0.06, ride: 0.05, coaster: 0.15, arc: 0.16, words: 0.3 };
 
 /** What lies round a place: trees near (0..1), green ground (0..1), how near water is (0..1) and how much of it (0..1), how near a busy road is (0..1). ears: { x, z }. */
 export function around(surface, ears) {
@@ -62,7 +62,7 @@ function noises(ctx, random) {
  * update(dt, state) once a picture: { world, me: { x, y, z, v, heading }, camera, cars, people, standing, ride: null | 'motorcycle' | 'car' | 'horse', grounded, wind, time, blowsAt(x, z) }.
  */
 export function createSoundscape({ lite = false, volume = 0.6, context = null, listen = true, random = Math.random } = {}) {
-  let ctx = null, N = null, master = null, beds = null, movers = [], tram = null, engine = null, arc = null, place = null, look = 0, bird = 4, on = volume, was = null, walked = 0, foot = 1, blown = 0.7, awake = false; const feet = new Map(), panel = new WeakMap();
+  let ctx = null, N = null, master = null, beds = null, movers = [], tram = null, engine = null, arc = null, coaster = null, clack = 0, place = null, look = 0, bird = 4, on = volume, was = null, walked = 0, foot = 1, blown = 0.7, awake = false; const feet = new Map(), panel = new WeakMap();
   const S = { get on() { return Boolean(ctx) && awake; }, levels: {}, steps: 0, songs: 0 };
   const put = (param, v, slow = 0.12) => { if (Math.abs((panel.get(param) ?? 1e9) - v) < Math.max(1e-5, Math.abs(v) * 0.01)) return; panel.set(param, v); param.setTargetAtTime(v, ctx.currentTime, slow); };
   const gain = (v = 0, to = master) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; }, filter = (type, f, q, to) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.connect(to); return b; }, pan = to => { const p = ctx.createStereoPanner(); p.connect(to); return p; };
@@ -75,6 +75,7 @@ export function createSoundscape({ lite = false, volume = 0.6, context = null, l
     awake = true;
   }
   const lasting = { tram: () => { const p = pan(master), g = gain(0, p); loop(N.brown, filter('lowpass', 420, 0.5, g), 1.6); const whine = gain(0.05, g), o = tone('triangle', 310, whine); return { p, g, o }; }, engine: () => { const g = gain(0), f = filter('lowpass', 260, 0.9, g), beat = gain(0.5, f), a = tone('sawtooth', 40, beat), b = tone('square', 20, gain(0.25, f)), n = gain(0, g); loop(N.pink, filter('bandpass', 520, 0.5, n)); return { g, f, a, b, n }; },
+    coaster: () => { const p = pan(master), g = gain(0, p), low = filter('lowpass', 190, 0.8, g); loop(N.brown, low, 1.3); const clatter = gain(0, g), wood = filter('bandpass', 900, 0.8, clatter); loop(N.pink, wood); const air = gain(0, master); loop(N.white, filter('bandpass', 1400, 0.4, air)); return { p, g, low, clatter, wood, air }; },
     arc: () => { const p = pan(master), g = gain(0, p), f = filter('bandpass', 1900, 0.5, g); tone('sawtooth', 120, gain(0.35, f)); const spit = gain(0, f); loop(N.white, spit); return { p, g, spit }; } };
   /** One short sound: noise through a filter, dying away. */
   function hit(to, { f, q = 0.8, type = 'bandpass', loud, long, at = 0, rate = 1 }) { const t = ctx.currentTime + at + 0.005, g = ctx.createGain(), b = ctx.createBiquadFilter(), s = ctx.createBufferSource(); b.type = type; b.frequency.value = f; b.Q.value = q; s.buffer = N.white; s.playbackRate.value = rate; s.connect(b); b.connect(g); g.connect(to); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(loud * 4, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + long); s.start(t, random() * 2, long + 0.05); s.onended = () => { g.disconnect(); }; }
@@ -108,7 +109,7 @@ export function createSoundscape({ lite = false, volume = 0.6, context = null, l
   /** Where something is heard: how loud for its distance (1 at arm's length), and from which side. */
   const right = { x: 1, z: 0 }; const hearAt = (o, ears, reach) => { const dx = o.x - ears.x, dz = o.z - ears.z, d = hyp(dx, dz, (o.y ?? ears.y) - ears.y); return { d, loud: 1 / (1 + (d / reach) ** 2), side: (dx * right.x + dz * right.z) / Math.max(4, d) * 0.85 }; };
   function update(dt, q) {
-    if (!ctx || !awake || !(dt > 0) || !q.world) return S; const { me, camera, world } = q, surface = world.surface, c = world.preset?.conditions || {}, ears = { x: me.x, y: me.y + 1.6, z: me.z }, weather = c.weather || 'clear';
+    if (!ctx || !awake || !(dt > 0) || !q.world) return S; const { camera, world } = q, aboard = q.coaster, me = aboard ? { x: aboard.at[0], y: aboard.at[1] - 1.6, z: aboard.at[2], v: 0 } : q.me, surface = world.surface, c = world.preset?.conditions || {}, ears = { x: me.x, y: me.y + 1.6, z: me.z }, weather = c.weather || 'clear';
     { const e = camera.matrixWorld.elements, l = hyp(e[0], e[2]) || 1; right.x = e[0] / l; right.z = e[2] / l; }          // (left and right are those of the picture)
     const high = Math.max(0, camera.position.y - me.y - 6), all = [...q.people, ...q.standing], down = 1 - ramp(20, 120, high); if ((look -= dt) <= 0 || !place) { look = 0.5; place = around(surface, ears); }
     // the wind as the trees feel it here (life.js)
@@ -127,7 +128,7 @@ export function createSoundscape({ lite = false, volume = 0.6, context = null, l
     if (best && best.h.d < 120) { tram ??= lasting.tram(); const v = tram.of === best.m && tram.at ? Math.min(25, hyp(best.o.x - tram.at.x, best.o.z - tram.at.z) / dt) : tram.v || 0; tram.v = (tram.v || 0) + (v - (tram.v || 0)) * Math.min(1, dt * 3); tram.of = best.m; tram.at = best.o; put(tram.g.gain, best.h.loud * (0.08 + 0.92 * clamp(tram.v / 9)) * LOUD.tram * 4 * down, 0.25); put(tram.p.pan, clamp(best.h.side, -0.9, 0.9), 0.2); put(tram.o.frequency, 180 + 34 * tram.v, 0.3); } else if (tram) { put(tram.g.gain, 0, 0.5); tram.at = null; }
     // one's own feet, or whatever carries one
     const went = was ? hyp(me.x - was.x, me.z - was.z) : 0, pace = went / dt; was = { x: me.x, z: me.z }; const ground = footing(surface.classAt(me.x, me.z), weather);
-    if (went < 3 && q.grounded !== false) { const horse = q.ride === 'horse', far = horse ? (pace < 3 ? 0.42 : pace < 7 ? 0.95 : 1.15) : pacing(pace); if ((!q.ride || horse) && pace > 0.35) { walked += went; if (walked > far) { walked %= far; foot = -foot; step(horse ? 'hoof' : 'foot', horse ? 1 : clamp(0.55 + pace * 0.1, 0, 1.1), foot * 0.12, ground, pace > 3 ? 1.3 : 1); } } else walked = 0.3; }
+    if (went < 3 && q.grounded !== false && !aboard) { const horse = q.ride === 'horse', far = horse ? (pace < 3 ? 0.42 : pace < 7 ? 0.95 : 1.15) : pacing(pace); if ((!q.ride || horse) && pace > 0.35) { walked += went; if (walked > far) { walked %= far; foot = -foot; step(horse ? 'hoof' : 'foot', horse ? 1 : clamp(0.55 + pace * 0.1, 0, 1.1), foot * 0.12, ground, pace > 3 ? 1.3 : 1); } } else walked = 0.3; }
     if (q.ride === 'motorcycle' || q.ride === 'car') { engine ??= lasting.engine(); const v = Math.abs(me.v || 0), big = q.ride === 'motorcycle', gear = v < 5 ? v / 5 : v < 11 ? (v - 5) / 6 * 0.75 + 0.2 : clamp((v - 11) / 14) * 0.7 + 0.3; put(engine.g.gain, (big ? 0.55 + 0.45 * gear : 0.3 + 0.35 * gear) * LOUD.ride * 4, 0.15); put(engine.a.frequency, (big ? 44 : 34) + gear * (big ? 74 : 48), 0.12); put(engine.b.frequency, ((big ? 44 : 34) + gear * (big ? 74 : 48)) / 2, 0.12); put(engine.f.frequency, 190 + gear * 330, 0.15); put(engine.n.gain, 0.06 + 0.5 * clamp(v / 22)); } else if (engine) put(engine.g.gain, 0, 0.3);
     // the footsteps of the two nearest who walk
     const close = q.people.filter(o => o.v > 0.4 && hyp(o.x - ears.x, o.z - ears.z) < 9).sort((a, b) => hyp(a.x - ears.x, a.z - ears.z) - hyp(b.x - ears.x, b.z - ears.z)).slice(0, lite ? 1 : 3); for (const id of feet.keys()) if (!close.some(o => o.id === id)) feet.delete(id);
@@ -136,6 +137,11 @@ export function createSoundscape({ lite = false, volume = 0.6, context = null, l
     // a word from someone who is startled, bumped into or greets
     for (const b of q.barks || []) if (b.id > last.id) { last.id = b.id; if (q.now - b.at > 0.7) continue;          /* (said while the sound was off: too late now) */ const h = hearAt(b.who, ears, 3.2); if (h.d < 24 && down > 0.5) { const region = world.scene?.region; void speak(b, h, q.sexOf?.(b.who) || (b.look > 0.5 ? 'm' : 'f'), !!region && (!region.words || region.words === 'en')); } }
     if ((bird -= dt * L.birds / 60) <= 0) { bird = 0.35 + random() * 1.3; if (L.birds > 0) sing(place.green + place.trees); }
+    // the roller coaster: wheels on rails and timber that answers them, the click of the chain's dogs on the lift, and the wind of it for those aboard
+    let rail = null; if (aboard) rail = { h: { loud: 1, side: 0 }, v: aboard.v, lift: aboard.lift }; else for (const o of q.trains || []) { const h = hearAt(o, ears, 16); if (!rail || h.loud * (o.v + 1) > rail.h.loud * (rail.v + 1)) rail = { h, v: o.v, lift: o.lift }; }
+    if (rail) { coaster ??= lasting.coaster(); const v = rail.v, k = clamp(v / 18); put(coaster.g.gain, rail.h.loud * (v > 0.1 ? 0.12 + 0.88 * k : 0) * LOUD.coaster * 4 * (aboard ? 1 : down), 0.12); put(coaster.p.pan, clamp(rail.h.side, -0.9, 0.9)); put(coaster.low.frequency, 110 + 16 * v, 0.15); put(coaster.clatter.gain, 0.25 + 0.4 * k * (0.6 + 0.4 * Math.sin(t * v * 2.6)), 0.03); put(coaster.wood.frequency, 500 + 45 * v, 0.15); put(coaster.air.gain, aboard ? k * k * 0.05 : 0, 0.2);
+      if (rail.lift && (clack -= dt) <= 0) { clack = 0.24; if (rail.h.loud > 0.05) step('hoof', rail.h.loud * 0.7, rail.h.side); } }
+    else if (coaster) { put(coaster.g.gain, 0, 0.2); put(coaster.air.gain, 0, 0.2); }
     // a line that has come down: a buzz of the mains and the spit of the arc
     const lay = world.incident, level = lay ? q.arc ?? 0 : 0; if (lay && (level > 0.01 || arc)) { arc ??= lasting.arc(); const h = hearAt({ x: lay.tip[0], y: lay.tip[1], z: lay.tip[2] }, ears, 9); put(arc.g.gain, h.loud * (level > 0.01 ? 0.12 + 0.88 * Math.min(1, level) : 0) * LOUD.arc * 4 * down, 0.02); put(arc.p.pan, clamp(h.side, -0.9, 0.9)); put(arc.spit.gain, random() < 0.4 ? 0.9 : 0.2, 0.01); }
     else if (arc) put(arc.g.gain, 0, 0.1);          // (the next town has none)

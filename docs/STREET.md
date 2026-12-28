@@ -70,6 +70,12 @@ verge. The poles (44 m apart), the tree and the limb are placed by rule, not sur
 Only the picture is made: nothing is worked out about the fault itself. `web/street/src/incident.js` lays it out (`layIncident`, arithmetic only) and builds it (`buildIncident`);
 `web/street/tests/incident.mjs` checks both without a browser.
 
+## Santa Cruz's Boardwalk, and a ride on the Giant Dipper
+
+`street.html?ride=giant-dipper` opens the Santa Cruz Beach Boardwalk in the front seat of its wooden roller coaster. On foot, the button *Ride the Giant Dipper* (or `R`) appears near its station; on board, `C` changes between
+the seat and a view from outside, dragging looks around, and `F` gets off. A ride is one lap, a little under two minutes, and puts one down where one got on. How it was made, and how the map's buildings make room for it:
+[BOARDWALK.md](BOARDWALK.md). It is not on the Matrix basemap.
+
 ## What is real and what is invented
 
 | From the map | Invented by rule |
@@ -105,6 +111,7 @@ It is an impression of the place, not a survey: a building has the right shape a
 | `web/street/src/style/grass.js`, `land.js`, `shrubs.js`, `water.js`, `depth.js` | grass, lawns, shrubs, water, and how depth is read |
 | `web/street/src/park-things.js` | where benches and play equipment stand: the same places in every square |
 | `web/street/src/incident.js`, `incidentIn` in `web/src/street/walk.ts` | a line brought down by a broken limb: where it is put, how it is drawn, how the arc burns |
+| `web/street/src/boardwalk/`, `web/src/stream/boardwalk.ts` | Santa Cruz's Boardwalk and the Giant Dipper: at street level, and on the map |
 | `web/street/tools/` | how the models were made from their sources; `check-heights.mjs` counts bad heights in the 29 places of `height-places.mjs`; `shared-ground.mjs` compares what two neighbouring squares show in the same places, `pier-edges.mjs` counts gaps in pier edges, `context-check.mjs` takes the graphics context away and looks whether the street comes back; `walk-check.mjs` measures memory and long steps on a walk |
 | `tools/street-shot.mjs` | takes pictures of the street view, also without a graphics card (`CHROMIUM` names the browser if Playwright's own is not installed) |
 | `web/street/` | HakoniwaCity 0.3.0, with [our changes](../web/street/CHANGES.md) |

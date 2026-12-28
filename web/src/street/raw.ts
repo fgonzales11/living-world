@@ -11,6 +11,7 @@
 import { clipLineRect, clipPolygonRect, mergePieces, polygonArea, ringArea, pointInPolygon, type Pt } from '../../street/src/geo.js';
 import { decodeTile, type Feature } from '../../street/src/mvt.js';
 import { fringeCollector } from '../../street/src/style/fringe.js';
+import { amend, boardwalkIn, inTheWay } from '../../street/src/boardwalk/clearing.js';
 import { farCollector } from '../../street/src/style/far-green.js';
 import { shopName } from '../../street/src/shop-signs.js';
 import { direct } from '../stream/source.ts';
@@ -132,6 +133,8 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
   const houses = buildingsAround(half, near ? 260 : 620, near ? 1100 : 5200);
   // a polygon cut at a tile's edge comes in pieces that share its id: they are cut to their own tiles and joined again
   const joined = new Map<string, { q: Props; kind: string; parts: Pt[][][] }>();
+  // Santa Cruz's Boardwalk is a model of its own (web/street/src/boardwalk): the buildings the map draws over its roller coaster go, and the ground they stood on is levelled as it would be under them
+  const walk = boardwalkIn(lat, lon, half + 6000) as Pt | null, bared: Pt[][][] = [];
 
   type Tile = { box: [number, number, number, number]; around: [number, number, number, number]; at: (p: [number, number], ext: number) => Pt; own: (x: number, z: number) => boolean };
   const tile = (z: number, tx: number, ty: number): Tile => {
@@ -182,6 +185,12 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
 
   const themes: Record<string, { z: number; layers: string[]; need: boolean; take: (t: Tile, layers: ReturnType<typeof decodeTile>, x: number, y: number, z: number) => void | Promise<void> }> = {
     buildings: { z: 14, need: true, layers: ['building', 'building_part'], take(t, L, tx, ty, z) {
+      if (walk) for (const l of [L.building, L.building_part]) if (l) l.features = l.features.filter((ft) => {
+        if (ft.type !== 3) return true; const o = t.at([0, 0], l.extent), e = t.at([l.extent, l.extent], l.extent), id = l === L.building_part ? ft.props.building_id : ft.props.id; let stays = false;
+        const all = ft.geom as [number, number][][][]; for (const g of all) { const rings = g.map((r) => r.map((p) => t.at(p, l.extent)));
+          if (amend(ft.props, id, rings, walk, (r: Pt[]) => { g[0] = r.map(([x, zz]) => [((x - o[0]) / (e[0] - o[0])) * l.extent, ((zz - o[1]) / (e[1] - o[1])) * l.extent]); })) stays = true; else bared.push(rings); }
+        return stays;
+      });
       const a = t.at([0, 0], 1), b = t.at([1, 1], 1), outside = L.building ? fringe.tile(a[0], a[1], Math.min(b[0] - a[0], b[1] - a[1])) : null, off = t.box[0] >= t.box[2] || t.box[1] >= t.box[3]; houses.tile(a[0], a[1], b[0], b[1]);
       for (const l of [L.building, L.building_part]) for (const ft of l?.features ?? []) if (ft.type === 3 && !ft.props.is_underground) for (const g of ft.geom as [number, number][][][]) houses.take(g.map((r) => r.map((p) => t.at(p, l.extent))), ft.props, l === L.building_part);
       if (off) return;                                                                                                   // (a tile beside the square: only for what stands round about)
@@ -321,7 +330,9 @@ export async function fetchTown({ lat, lon, size = 500, name = '', log = () => {
   const boxed = raw.buildings.map((b) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of b.rings[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } return { b, x0, x1, z0, z1 }; });
   raw.trees = raw.trees.filter(([x, z]) => !boxed.some((q) => x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && pointInPolygon(x, z, q.b.rings)));
 
-  const ground = surveyed && settle(surveyed, size, { water: [...wide, ...raw.waterways.filter((w) => w.brunnel !== 'tunnel' && w.class === 'river').map((w) => [ribbon(w.points, 8)])], roofs: raw.buildings.filter((b) => !b.minHeight).map((b) => b.rings), bridges: decks });
+  if (walk) raw.trees = raw.trees.filter(([x, z]) => !inTheWay(x - walk[0], z - walk[1]));
+
+  const ground = surveyed && settle(surveyed, size, { water: [...wide, ...raw.waterways.filter((w) => w.brunnel !== 'tunnel' && w.class === 'river').map((w) => [ribbon(w.points, 8)])], roofs: [...raw.buildings.filter((b) => !b.minHeight).map((b) => b.rings), ...bared.map((r) => clipPolygonRect(r, -half, -half, half, half)).filter(Boolean)], bridges: decks });
   const outside = outsideMask(half, reach, wide, mainland);
   const edge = fringe.finish(), nearby = houses.finish(), beyond = far.finish(), country = Object.entries(countries).sort((a, b) => b[1] - a[1])[0]?.[0] ?? (await countryAt(lat, lon, read).catch(() => null)), region: Region = regionOf(country);
   if (!raw.buildings.length && !raw.roads.length && !raw.water.length && !raw.areas.length && !raw.rails.length) return null;

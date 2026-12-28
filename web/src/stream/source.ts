@@ -8,6 +8,7 @@ import { PMTiles, FetchSource } from 'pmtiles';
 import { VectorTile, type VectorTileFeature } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { type Box, type Frame, toX, toN, txToLon, tyToLat, boxOf, tilesOf } from './frame.ts';
+import { amend, boardwalkIn } from '../../street/src/boardwalk/clearing.js';
 import { type Line, type Paths, type Path, S, clipLine, boundsOf } from './poly.ts';
 import { area as ringArea } from 'clipper2-ts';
 import { type Hung, UNSAID, unsaid } from './cables.ts';
@@ -143,12 +144,13 @@ export class Source {
 
   buildings(x: number, y: number, z = 14): Promise<BTile> {
     return this.keep(`b/${z}/${x}/${y}`, async () => {
-      const vt = await raw('buildings', z, x, y), out: BTile = { x, y, box: boxOf(this.f, z, x, y), b: [] };
+      const vt = await raw('buildings', z, x, y), out: BTile = { x, y, box: boxOf(this.f, z, x, y), b: [] }, walk = boardwalkIn(this.f.lat0, this.f.lon0, this.f.half * 1000 + 6000);
       for (const l of [vt?.layers.building, this.parts ? vt?.layers.building_part : undefined]) {
         if (!l) continue; const a: At = { f: this.f, z, x, y, ext: l.extent }, part = l.name === 'building_part';
         for (let i = 0; i < l.length; i++) {
           const ft = l.feature(i), q = ft.properties as Record<string, any>; if (ft.type !== 3 || q.is_underground || (part && typeof q.building_id !== 'string')) continue;
           const { p, cut } = polygon(a, ft); if (!p.length) continue;
+          if (walk && !amend(q, part ? q.building_id : q.id, [p[0].map((v) => [v.x / S, -v.y / S])], walk, (r: [number, number][]) => { p[0] = r.map(([x2, z2]) => ({ x: Math.round(x2 * S), y: Math.round(-z2 * S) })); })) continue;   // the Boardwalk's own model stands there (web/street/src/boardwalk)
           out.b.push({ col: q.class === 'bridge_structure' && typeof q.facade_color === 'string' ? q.facade_color : '', id: String(q.id), p, cut, h: typeof q.height === 'number' ? q.height : null, fl: typeof q.num_floors === 'number' ? q.num_floors : null, cls: part ? '' : q.class ?? '', sub: part ? '' : q.subtype ?? '', name: part ? '' : q['@name'] ?? '',
             of: part ? q.building_id : '', has: !part && this.parts && (q.has_parts === true || q.has_parts === 'true'), lo: typeof q.min_height === 'number' && q.min_height > 0 ? q.min_height : 0, roof: typeof q.roof_shape === 'string' ? q.roof_shape : '', rh: typeof q.roof_height === 'number' && q.roof_height > 0 ? q.roof_height : 0, mat: typeof q.facade_material === 'string' ? q.facade_material : '' });
         }

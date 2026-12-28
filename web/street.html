@@ -85,7 +85,9 @@ body.photo #top,body.photo #veil{display:none}
 #title{display:none}
 #rides{display:flex;flex-wrap:wrap;gap:6px}
 #rides button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#14181d;font-weight:600}
-#ride{flex:none}
+#ride,#dipper,#dipper-view{flex:none}
+#dipper:not([aria-pressed=true]){background:var(--acc);border-color:var(--acc);color:#14181d;font-weight:600}
+body.aboard :is(#ride,#open,#open-about,#pad){display:none!important}
 :is(#top,#rides) kbd{font:inherit;font-size:11.5px;margin-left:8px;padding:1px 6px;border:1px solid currentColor;border-radius:5px;opacity:.75}
 #notice{color:#f2eee5b3;background:var(--bg);border-radius:11px;padding:8px 14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.matrix{--acc:#5dff93;--bg:#030d07ea;background:#020604}
@@ -106,8 +108,9 @@ body.touch.photo #pad,body.touch #panel:not(.closed)~#pad,body.touch #veil:not(.
 body.touch #top{top:calc(14px + env(safe-area-inset-top));gap:8px}
 body.touch #bar{bottom:calc(10px + env(safe-area-inset-bottom))}
 body.touch kbd{display:none}
-@media (max-width:720px){#facts,#where{display:none}#top :is(#ride,#notice){position:fixed;left:16px;top:60px}#top #ride:not([hidden])~#notice{left:112px}#top:has(~:is(#panel:not(.closed),#about:not([hidden]))) :is(#ride,#notice){display:none}}
-@media (max-width:720px){body.touch #top :is(#ride,#notice){top:calc(60px + env(safe-area-inset-top))}}
+@media (max-width:720px){#facts,#where{display:none}#top :is(#ride,#notice){position:fixed;left:16px;top:60px}#top #ride:not([hidden])~#notice{left:112px}#top:has(~:is(#panel:not(.closed),#about:not([hidden]))) :is(#ride,#dipper,#notice){display:none}
+#dipper{position:fixed;left:16px;top:60px}#top #ride:not([hidden])~#dipper{left:112px}body.aboard #top #ride:not([hidden])~#dipper{left:16px}#dipper-view{position:fixed;left:112px;top:60px}#top #dipper:not([hidden])~#notice{top:112px;left:16px}}
+@media (max-width:720px){body.touch #top :is(#ride,#dipper,#dipper-view,#notice){top:calc(60px + env(safe-area-inset-top))}body.touch #top #dipper:not([hidden])~#notice{top:calc(112px + env(safe-area-inset-top))}}
 @media (max-width:720px){#minimap{width:148px;height:148px}}
 body.touch #minimap{width:148px;height:148px;left:calc(12px + env(safe-area-inset-left));bottom:calc(204px + env(safe-area-inset-bottom))}
 @media (max-height:480px){body.touch #minimap{left:calc(166px + env(safe-area-inset-left));bottom:calc(84px + env(safe-area-inset-bottom))}}
@@ -115,7 +118,7 @@ body.touch #minimap{width:148px;height:148px;left:calc(12px + env(safe-area-inse
 </head>
 <body>
 <div id="view"></div>
-<div id="top"><button id="back" type="button">← Map</button><span id="here"></span><button id="open" type="button" aria-expanded="false" aria-controls="panel">Town</button><button id="open-about" type="button" aria-expanded="false" aria-controls="about">About</button><button id="ride" type="button" hidden></button><span id="notice" role="status" hidden></span></div>
+<div id="top"><button id="back" type="button">← Map</button><span id="here"></span><button id="open" type="button" aria-expanded="false" aria-controls="panel">Town</button><button id="open-about" type="button" aria-expanded="false" aria-controls="about">About</button><button id="ride" type="button" hidden></button><button id="dipper" type="button" hidden></button><button id="dipper-view" type="button" hidden></button><span id="notice" role="status" hidden></span></div>
 <div id="veil"><h1 id="going">Entering</h1><p id="stage" role="status"></p><p id="source">Map data © OpenStreetMap contributors, Overture Maps Foundation</p></div>
 <section id="about" aria-label="About" hidden>
   <header><h1>About</h1><button id="close-about" type="button">Close</button></header>

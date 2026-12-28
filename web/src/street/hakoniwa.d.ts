@@ -30,3 +30,14 @@ declare module '*/street/src/dress.js' {
   export function trades(): { cell: number; words: string[] }[];
   export function words(): Record<string, unknown> | null;
 }
+declare module '*/street/src/boardwalk/clearing.js' {
+  type P = [number, number];
+  export function boardwalkIn(lat: number, lon: number, reach?: number): P | null;
+  export function inTheWay(x: number, z: number): boolean;
+  export function amend(props: Record<string, any>, id: unknown, rings: P[][], at: P, write?: (ring: P[]) => void): boolean;
+}
+declare module '*/street/src/boardwalk/model.js' {
+  import type * as THREE from 'three';
+  export function buildModel(o: { paint: (color: string, look: { name?: string; rough?: number; metal?: number; glow?: number }) => THREE.Material; fine?: number; night?: boolean; people?: boolean }): { group: THREE.Group; clock: number; update(dt: number): void };
+}
+declare module '*/street/src/boardwalk/parts.js' { export function surveyedGround(x: number, z: number): number; }

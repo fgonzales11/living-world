@@ -29,6 +29,7 @@ import { holdWall } from './style/street-glass.js';
 import { createSkyDome, advanceWind } from './style/sky.js';
 import { createPuffs, leafMark, lifeTime, wind } from './life.js';
 import { createFollowRig } from './style/follow-rig.mjs';
+import { createCoasterRide } from './boardwalk/aboard.js';
 
 // What a finish changes in the light itself, per weather: sky colours, sun (key), sky light (fill), reflections (env). See also FINISH_LOOK in post-pipeline.js.
 export const FINISH_LIGHT = {
@@ -41,6 +42,8 @@ export const FINISH_LIGHT = {
   crisp: { sunny: { sky: { top: '#2a78dc', horizon: '#b4d8f0' }, sun: 1.55, fill: 1.15, env: 0.5, bounce: '#d8c9a8', skyMix: ['#efe9df', 0.7] } },
 };
 
+/** Metres from its gate within which one can get on the roller coaster. */
+export const DIPPER_NEAR = 110;
 const MOVE_KEYS = { ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
 
 // finish: 'takabounce' = post-processing (ambient shading, glow, colour grading) and a painted sky / 'anime' = the same plus outlines and colour steps / 'plain' = none (lighter)
@@ -105,6 +108,17 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   // the few people and cars that are about (street-life.js)
   const life = withAnimals(createStreetLife({ lite, code, warm }), { lite, code, warm }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group); const sound = createSoundscape({ lite }), heard = {}, sexOf = o => life.folk?.states.get(o.id)?.rig.body.info.sex, crackle = { of: null, arc: null };
 
+  // the roller coaster on Santa Cruz's Boardwalk (boardwalk/): aboard, the train carries the eye and the character waits at the gate
+  const dipper = createCoasterRide({ camera, canvas }); let dipperWorld = null, dipperFrom = null, onDipper = () => {};
+  const dipperGroup = () => world?.environment.getObjectByName('Santa Cruz Beach Boardwalk');
+  const trainsNear = () => { const b = world?.boardwalk; if (!b || Math.hypot(b.gate[0] - me.x, b.gate[1] - me.z) > 260) return null; const o = dipperGroup().position; return b.boardwalk.heard().map(t => ({ ...t, x: t.x + o.x, y: t.y + o.y, z: t.z + o.z })); };
+  function boardDipper() {
+    if (dipper.on || !world?.boardwalk || !spawn) return false; if (riding) { ride.v = 0; dismount(); if (riding) return false; }
+    if (!dipper.board(world.boardwalk.boardwalk, dipperGroup())) return false; keys.clear(); jumpRequested = false; velocity = 0; grounded = true; dipperFrom = [player.position.x, player.position.z]; player.visible = false; controls.enabled = false; onDipper('aboard'); return true;
+  }
+  dipper.onEnd = () => {
+    player.visible = true; controls.enabled = true; camera.up.set(0, 1, 0); camera.fov = baseFov; camera.updateProjectionMatrix(); const b = world?.boardwalk, h = world ? world.scene.size / 2 - 3 : 0, near = b && Math.abs(b.out[0]) < h && Math.abs(b.out[1]) < h;
+    if (near) { goTo(...b.out); face(-b.look[0], -b.look[1], true); } else if (dipperFrom) goTo(...dipperFrom); onDipper('left'); };
   let world = null, policy = 'free', spawn = null, following = true;
   let mixer = null, actions = {}, active = null, mode = null, model = null, modelTurn = 0, loadVersion = 0;
   let velocity = 0, grounded = true, jumpRequested = false, recording = null, avatarCredit = '';
@@ -172,6 +186,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   const appear = (x, z, h) => { park(x, z, h); puffs.userData.emit('road', x, mount.group.position.y, z, 14, [0, 0], 1.5); };
   /** F: step off (it brakes first), get on when it is near, or have it brought when it is not. */
   function toggleRide() {
+    if (dipper.on) return dipper.leave();
     if (!world || !spawn) return;
     if (riding) { alight = true; return; }
     if (!grounded) return;
@@ -181,7 +196,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   const putBack = () => { const g = mount?.group; if (g && g.position.y > -400) park(g.position.x, g.position.z, g.rotation.y); };
   /** Straight into another saddle, or into the first: what was ridden before is put away. */
   function chooseRide(next) {
-    if (!(next in RIDES) || !world || !spawn || !grounded) return false;
+    if (!(next in RIDES) || !world || !spawn || !grounded || dipper.on) return false;
     if (riding && next === kind) return true;
     const v = riding ? ride.v : 0; unpark(); const facing = heading, at = riding && fits(RIDES[next], player.position.x, player.position.z, heading, 0, rideFree) ? [player.position.x, player.position.z, facing] : roomNear(next);
     if (!at) { if (!riding) putBack(); onRide('tight', next); return false; }
@@ -377,6 +392,8 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   {
     window.addEventListener('keydown', event => { const t = event.target, pick = { Digit1: 'motorcycle', Digit2: 'car', Digit3: 'horse' }[event.code]; if ((event.code !== 'KeyF' && !pick) || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
       if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || t?.isContentEditable) return; event.preventDefault(); if (pick) chooseRide(pick); else toggleRide(); });
+    window.addEventListener('keydown', event => { const t = event.target; if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || t?.isContentEditable) return;
+      if (event.code === 'KeyR' && !dipper.on && api.coaster.far < DIPPER_NEAR) boardDipper(); else if (event.code === 'KeyC' && dipper.on) { dipper.view(); onDipper('view'); } else if (event.code === 'Escape' && dipper.on && !document.body.classList.contains('photo')) dipper.leave(); });
     controls.addEventListener('start', () => { dragged = Infinity; }); controls.addEventListener('end', () => { dragged = 1.6; });
   }
   window.addEventListener('keyup', event => keys.delete(event.code));
@@ -813,8 +830,9 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     if (world) {
       world.walkSurface?.prepare(player.position);
       let mx = 0, mz = 0;
-      for (const code of keys) if (MOVE_KEYS[code]) { mx += MOVE_KEYS[code][0]; mz += MOVE_KEYS[code][1]; }
-      mx += stick.x; mz += stick.y;
+      if (dipperWorld !== world) { if (dipper.on) dipper.carry(world.boardwalk?.boardwalk, dipperGroup()); else if (dipperWorld?.boardwalk && world.boardwalk) world.boardwalk.boardwalk.clock = dipperWorld.boardwalk.boardwalk.clock; dipperWorld = world; if (dipper.on) player.visible = false; }
+      if (!dipper.on) for (const code of keys) if (MOVE_KEYS[code]) { mx += MOVE_KEYS[code][0]; mz += MOVE_KEYS[code][1]; }
+      if (dipper.on) jumpRequested = false; else { mx += stick.x; mz += stick.y; }
       const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(stick.x, stick.y) > 0.92, moving = Boolean(mx || mz);
       if (spawn && riding) {
         const how = RIDES[kind]; if (jumpRequested && how.jump && grounded && !alight) { velocity = how.jump; grounded = false; } jumpRequested = false;
@@ -862,10 +880,10 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       mixer?.update(dt);
       Object.assign(me, player.position, { heading, lamps: riding && !code && kind !== 'horse', pitch: ride.pitch || 0, v: riding ? ride.v : 0, half: riding ? { motorcycle: 0.4, car: 0.85, horse: 0.4 }[kind] : 0.3, long: riding ? { motorcycle: 1, car: 1.9, horse: 1.3 }[kind] : 0.3 }); life.update(dt, me, camera);
       if (sound.on) { if (crackle.of !== world) { crackle.of = world; crackle.arc = world.incident ? world.environment.getObjectByName('Incident')?.userData.arc : null; }          // what there is to hear of all that (soundscape.js)
-        sound.update(dt, Object.assign(heard, { world, me, camera, cars: life.sim.cars, people: life.sim.people, standing: life.folk?.standing || [], barks: life.sim.barks.heard, now: life.sim.clock, sexOf, ride: riding ? kind : null, grounded, wind: wind.value, time: lifeTime.value, arc: crackle.arc?.level || 0 })); }
+        sound.update(dt, Object.assign(heard, { coaster: dipper.on ? dipper.now : null, trains: trainsNear(), world, me, camera, cars: life.sim.cars, people: life.sim.people, standing: life.folk?.standing || [], barks: life.sim.barks.heard, now: life.sim.clock, sexOf, ride: riding ? kind : null, grounded, wind: wind.value, time: lifeTime.value, arc: crackle.arc?.level || 0 })); }
       pipeline.movers = whoMoves(avatar, me, life.sim.cars, life.sim.people, KINDS);
       puffs.userData.update(dt);
-      if (following && spawn) {
+      if (following && spawn && !dipper.on) {
         const r = rig.update({ x: player.position.x, y: player.position.y, z: player.position.z, heading }, dt, { grounded });
         shift.set(r.cameraDelta.x, r.cameraDelta.y, r.cameraDelta.z);
         controls.target.add(shift); camera.position.add(shift);
@@ -890,13 +908,14 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
         } else lastDistance = now3;
       }
       if (riding && !following && spawn) { player.rotation.y = heading; avatar.rotation.set(ride.pitch || 0, modelTurn, ride.lean + (ride.roll || 0), 'YXZ'); } else if (!following) avatar.rotation.set(0, modelTurn, 0, 'YXZ');   // seen from the overview too, the rider sits as the machine stands
-      world.update(dt, following ? player.position : controls.target, camera.position);
+      if (dipper.on) { world.boardwalk.update(dt); const now = dipper.update(dt); if (now) { controls.target.copy(camera.getWorldDirection(direction)).multiplyScalar(camera.userData.reach).add(camera.position); const wide = (dipper.outside ? 50 : 64 + now.v * 0.75) * (camera.aspect < 1 ? 1.22 : 1); if (Math.abs(camera.fov - wide) > 0.05) { camera.fov += (wide - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); } } }
+      world.update(dt, dipper.on ? controls.target : following ? player.position : controls.target, camera.position);
       world.foliage?.bake(renderer);                                             // the far pictures of the trees, a kind a frame (style/foliage.js)
       if (finishMode !== 'plain') stabiliseSunShadow(world.sun);
       advanceWind(dt); skyDome?.update(camera);
     }
-    controls.update();
-    if (world) {                                                              // Keep the camera above the ground and the water (when following and when orbiting). Also lift it by what the near clipping plane needs
+    if (!dipper.on) controls.update();
+    if (world && !dipper.on) {                                                              // Keep the camera above the ground and the water (when following and when orbiting). Also lift it by what the near clipping plane needs
       const s = surface(), reach = camera.near * 1.3 + 0.6; let floor = -Infinity;
       for (const [ox, oz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = camera.position.x + ox * reach, z = camera.position.z + oz * reach; floor = Math.max(floor, s.wet.at(x, z) ? s.originalAt(x, z) : s.heightAt(x, z)); }
       floor += 0.45 + camera.near * 0.75;
@@ -966,10 +985,13 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     rig.reset({ x: player.position.x, y: player.position.y, z: player.position.z, heading }); return true; }
   const api = { sound, renderer, camera, controls, pipeline, player, canvas, setWorld, goTo, face, background, ready, set hurry(on) { hurry = on; },
     /** The way one is going, as [x, z] in metres a second. */
-    get going() { return riding ? [Math.sin(ride.heading) * ride.v, Math.cos(ride.heading) * ride.v] : steering() && spawn ? [Math.sin(heading) * 4.6, Math.cos(heading) * 4.6] : [0, 0]; },
+    get going() { return dipper.on ? [0, 0] : riding ? [Math.sin(ride.heading) * ride.v, Math.cos(ride.heading) * ride.v] : steering() && spawn ? [Math.sin(heading) * 4.6, Math.cos(heading) * 4.6] : [0, 0]; },
     /** What one rides. kind: 'motorcycle', 'car' or 'horse'. toggle(): get on or off (F); choose(kind): straight into that saddle. onRide is told what happened, 'riding', 'walking',
      *  'near' (it was brought) or 'tight' (there is no room for it here), and the kind. */
     ride: { get on() { return riding; }, get kind() { return kind; }, kinds: Object.keys(RIDES), get speed() { return ride.v; }, /** no faster than this under power, for a stretch that is not built yet */ set limit(v) { slowTo = v; }, get bike() { return mount?.group || null; }, toggle: toggleRide, choose: chooseRide, set onRide(f) { onRide = f; } },
+    /** The roller coaster on Santa Cruz's Boardwalk. here: whether this town has it; far: metres to its gate; on: whether one is aboard. onChange is told 'aboard' or 'left'. */
+    coaster: { get here() { return Boolean(world?.boardwalk); }, get on() { return dipper.on; }, get outside() { return dipper.outside; }, get now() { return dipper.now; }, get gate() { return world?.boardwalk?.gate || null; }, near: DIPPER_NEAR, get far() { const g = world?.boardwalk?.gate; return g ? Math.hypot(g[0] - player.position.x, g[1] - player.position.z) : Infinity; },
+      board: boardDipper, leave() { dipper.leave(); }, view: next => dipper.view(next), set onChange(f) { onDipper = f; } },
     /** The people and cars about: share is how much of the usual number there is, 0 for none. */
     people: { stats: peopleStats, get folk() { return life.folk; }, get player() { return walker; }, get drawing() { return { ...renderer.info.memory, ...renderer.info.render }; } },
     life: { get sim() { return life.sim; }, get cars() { return life.sim.cars; }, get fleet() { return life.fleet; }, get kerb() { return life.kerb; }, get people() { return life.sim.people; }, get lanes() { return life.sim.lanes; }, get walks() { return life.sim.walks; }, get share() { return life.sim.share; }, set share(v) { life.sim.share = v; }, group: life.group, animals: life.animals },

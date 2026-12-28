@@ -21,6 +21,7 @@ import { groundPainter, groundSteps, buildWater, buildBridges, buildKerbs, build
 import { buildRails } from './rails.js';
 import { buildHung } from './hung-bridges.js';
 import { buildIncident, layIncident } from './incident.js';
+import { buildBoardwalk, layBoardwalk } from './boardwalk/street.js';
 import { backdropTexture, setWindowLights } from './textures.js';
 import { claimBridges } from './landmarks.js';
 import { beyondField, reliefOf, settledField, ringsBeyond } from './beyond.js';
@@ -65,6 +66,7 @@ export function* townSteps(scene, preset, options = {}) {
   const hung = yield* buildHung(scene, surface);
   { const lay = layIncident(scene, surface); if (lay) { (scene.quiet ||= []).push({ x: lay.at[0], z: lay.at[1], r: 75 }); const [sx, sz] = lay.stand, [ax, az] = lay.at;   // the street's own poles and wires give way to the line of an incident
       (scene.clear ||= []).push({ x: sx, z: sz, r: 7 }, { x: sx + (sx - ax) * 0.5, z: sz + (sz - az) * 0.5, r: 4 }, { x: (sx + ax) / 2, z: (sz + az) / 2, r: 4 }); } }   // and nothing is planted between it and the one who looks on
+  const boardwalkAt = layBoardwalk(scene, surface);                      // the Giant Dipper's place is kept free before anything is set out
   const buildings = yield* buildingSteps(scene, preset, surface, info); yield 'buildings';
   if(preset.architecturalDetail && surface.transit?.bays.length>=3)surface.stationSquare=stationSquare(scene,surface);
   const ground=yield* groundSteps(scene,preset,surface,options,paint); yield 'ground';
@@ -378,6 +380,8 @@ export function* townSteps(scene, preset, options = {}) {
   if (precipitation) environment.add(precipitation);
   const incident = buildIncident(scene, preset, surface);
   if (incident) environment.add(incident);
+  const boardwalk = buildBoardwalk(scene, preset, surface, boardwalkAt);
+  if (boardwalk) environment.add(boardwalk);
 
   yield 'life';
   const flow = water?.userData.flow;
@@ -402,7 +406,7 @@ export function* townSteps(scene, preset, options = {}) {
     if (backdrop && !backdropOn) backdrop.visible = false;
     else if (backdrop && eye) { const up = eye.y - surface.heightAt(eye.x, eye.z), k = 1 - Math.min(1, Math.max(0, (up - 22) / 70)); backdrop.material.opacity = k * k * (3 - 2 * k); backdrop.visible = k > 0.01; }
     precipitation?.userData.update(dt, eye || focus || sky.position);
-    incident?.userData.update(dt, eye || focus);
+    incident?.userData.update(dt, eye || focus); if (!boardwalk?.userData.boardwalk.driven) boardwalk?.userData.update(dt);
     nearLife?.userData.update(ground.land ? eye || focus : focus); birds?.userData.update(focus); air?.userData.update(dt, eye || focus || sky.position, surface); mist?.userData.update(dt); rainbow?.userData.update(eye || focus || sky.position); skyShow?.userData.update(eye || focus || sky.position);
     if (flow) { const ripple = water.userData.ripple; ripple.offset.x -= dt * 0.021; ripple.offset.y += dt * 0.047; water.userData.update?.(dt); }   // the water pattern is carried along the flow (ground.js); only the ripples move separately
     if (focus) {
@@ -504,7 +508,7 @@ export function* townSteps(scene, preset, options = {}) {
   if(preset.architecturalDetail)groundContact(ground);
   yield 'contact';
   const visibility=preset.architecturalDetail?yield* wallSteps(city,THREE):null;
-  return { incident: incident?.userData.lay || null, foliage: trees.userData.lod, roadGraph: graphNow, walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setQuality, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, openLand, comeFrom, get fogDensity() { return hazeNow(); }, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
+  return { boardwalk: boardwalk?.userData || null, incident: incident?.userData.lay || null, foliage: trees.userData.lod, roadGraph: graphNow, walkSurface, visibility, urbanNight, skyAccess:access, lightField, lots: buildings.lots, glazing:buildings.glazing, previewTime, setQuality, pedestrianCrossings, levelCrossings, solids, signals, setSignalClock, setTrainClock, setTrainSchedule, setClock, exportSim, interventions: changes.api, setOsm(osm) { scene.osm = osm || null; roadGraph = null; }, setBackdrop(on) { backdropOn = on; }, scene, preset, surface, city, environment, water, ground, fog, openLand, comeFrom, get fogDensity() { return hazeNow(); }, look, skyTint, sunDirection: direction, sun, hemi, paintedSky: sky, exposure: mood.exposure ?? 1, update, stats };
 }
 
 /** Frees what a town holds on the graphics card. after: the town that has taken its place, if it was built before this one went; what the two share is left alone. */

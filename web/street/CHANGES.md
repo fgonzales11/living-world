@@ -54,3 +54,5 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
 - **People who go somewhere.** `src/wayfinding.js` (new; used in `traffic`): the pieces of pavement and path one can walk, in both directions, and what leads on from each. `src/traffic.js`: trips from door to door, twos and threes, varied pace and
   line, cut corners, fear by degrees, little thought for whoever is far off; `src/manners.js`: needs, nerves, words; `src/people.js`: about half as many people, few who stand, shelter, running, the head before the body; `src/buildings.js` notes
   shop fronts and awnings (`simWindows`, `simAwnings`); `src/soundscape.js` plays the words of `models/people/voices.bin` (`tools/make-voices.py`, new).
+- **The Santa Cruz Beach Boardwalk, with a roller coaster to ride.** `src/boardwalk/` (new; used in `world`, `play`): the Giant Dipper from surveyed track, its timetable, its timbers, the rides beside it, the buildings that make room for it, and
+  the seat (`game.coaster`); its chain, wheels and riders in `src/soundscape.js`. Test: `tests/boardwalk.mjs`. See `docs/BOARDWALK.md`.
