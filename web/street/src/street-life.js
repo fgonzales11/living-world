@@ -7,6 +7,7 @@ import { C } from './surface.js';
 import { keepClear } from './style/code-look.js';
 import { makeTraffic, plan, TRAFFIC, TRAFFIC_LITE } from './traffic.js';
 import { createPeople, lightPeople } from './people.js';
+import { crowd } from './manners.js';
 import { createFleet, drawCar } from './vehicles.js';
 import { KINDS } from './vehicle-kinds.js';
 import { quality, QUALITY } from './style/quality.js';
@@ -63,7 +64,7 @@ export function createStreetLife({ lite = false, code = false, warm = null } = {
   const turn = (into, parent, x, y, z, rx, rz = 0) => into.multiplyMatrices(parent, joint.compose(p.set(x, y, z), q.setFromEuler(e.set(rx, 0, rz)), one)), eye = { x: 0, z: 0, sees(x, z, y) { ball.center.set(x, (y ?? 0) + 1, z); return frustum.intersectsSphere(ball); } };
 
   // as people (people.js) once their bodies are there; the simple figures until then, and in the 'code' style
-  const folk = code ? null : createPeople({ lite, warm }), figures = limits.people; if (folk) group.add(folk.group);
+  const folk = code ? null : createPeople({ lite, warm, sim }), figures = limits.people; if (folk) group.add(folk.group);
   function drawPeople(dt) {
     let n = 0; for (const o of sim.people) { if (folk?.has(o)) continue;
       const look = o.look, tone = k => frac(look * k), swing = Math.min(1, o.v / 1.2) * 0.5; o.phase = (o.phase ?? look * 6) + dt * o.v / (0.67 * o.tall);
@@ -98,7 +99,7 @@ export function createStreetLife({ lite = false, code = false, warm = null } = {
   }
   return { group, sim, folk, fleet, get kerb() { return kerb; },
     /** What the simulation needs to know of a town. */
-    describe(world) { const s = world.surface; return { graph: world.roadGraph(), roads: world.scene.roads, side: world.scene.region?.side === 'right' ? 'right' : 'left', half: s.half, origin: world.scene.origin || null, ground: (x, z, y) => s.groundAt(x, z, y), kind: (x, z) => s.classAt(x, z), level: s.levelOn, walkable: (x, z, y) => s.canWalk(x, z, y ?? null, 'free') && !s.railAt(x, z) && [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]].every(([a, b]) => s.classAt(x + a, z + b) !== C.BUILDING), rail: s.railAt, signals: () => world.signals(), crossings: () => world.levelCrossings(), movers: s.solids.movers }; },
+    describe(world) { const s = world.surface, c = world.preset?.conditions || {}; return { hour: c.hour, weather: c.weather, /* a live wire on the ground, as a line: nobody goes near it */ danger: () => world.incident ? [world.incident.at, ...world.incident.hot.map(p => [p[0], p[2]])] : null, graph: world.roadGraph(), roads: world.scene.roads, side: world.scene.region?.side === 'right' ? 'right' : 'left', half: s.half, origin: world.scene.origin || null, ground: (x, z, y) => s.groundAt(x, z, y), kind: (x, z) => s.classAt(x, z), level: s.levelOn, walkable: (x, z, y) => s.canWalk(x, z, y ?? null, 'free') && !s.railAt(x, z) && [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]].every(([a, b]) => s.classAt(x + a, z + b) !== C.BUILDING), rail: s.railAt, signals: () => world.signals(), crossings: () => world.levelCrossings(), movers: s.solids.movers }; },
     /** Beforehand, for the next town: its routes (see ready in play.js). */
     prepare(world) { world.life = this.describe(world); world.lifeRoutes = plan(world.life); },
     /** What kerb-parking.js is told of a town: its map, what stands in it already, and settle(place): whether its ground lets a car stand there (which also gives the place its height and lean). */
@@ -126,7 +127,7 @@ export function createStreetLife({ lite = false, code = false, warm = null } = {
         kerb.slots = last ? joinKerb(carried, own, here.x + last.shift[0], here.z + last.shift[1], last.shift, last.half) : own; } catch (error) { console.warn('No cars along the kerb:', error?.message || error); }
       night = world.look === 'night' ? 1 : world.look === 'rain' || world.look === 'snow' ? 0.35 : 0; lamps = night; front.emissiveIntensity = 5 * night; back.emissiveIntensity = 2.6; pool.opacity = 0.16; if (night < 1) night = 0; },
     /** me: see step in traffic.js; lamps: whether one rides something that lights the road, pitch: how it tilts. */
-    update(dt, me, camera) { if (!town) return; here.x = (me || camera.position).x; here.z = (me || camera.position).z; camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), undefined, camera.reversedDepth); eye.x = camera.position.x; eye.z = camera.position.z; const first = town.fresh; town.fresh = false; if (folk) limits.people = folk.most(figures); if (first) sim.step(1 / 60, me, eye, true); else sim.step(dt, me, eye); stand(me || eye); drawCars(me, dt, camera); folk?.update(dt, sim.people, camera, frustum, me); drawPeople(dt); },
+    update(dt, me, camera) { if (!town) return; here.x = (me || camera.position).x; here.z = (me || camera.position).z; camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), undefined, camera.reversedDepth); eye.x = camera.position.x; eye.z = camera.position.z; const first = town.fresh; town.fresh = false; if (folk) limits.people = Math.round(folk.most(figures) * crowd(town.hour, town.weather)); if (first) sim.step(1 / 60, me, eye, true); else sim.step(dt, me, eye); stand(me || eye); drawCars(me, dt, camera); folk?.update(dt, sim.people, camera, frustum, me); drawPeople(dt); },
     blocks: (x, z, y, from, body) => sim.blocks(x, z, y, from, body) || Boolean(folk?.blocks(x, z, y, from, body)) };
 }
 /** The light of a pair of headlamps on the road before a car: brightest near it, fading ahead and to the sides. */

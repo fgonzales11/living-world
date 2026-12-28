@@ -31,9 +31,9 @@ export function createAnimals({ sim, lite = false, warm = null }) {
   const dogOf = p => { const k = frac(p.look * 57.31); return k < 0.34 ? (frac(p.look * 91.7) < 0.52 ? 'shepherd' : 'beagle') : null; };
   function dogsOut(first) {
     const most = Math.round(quality.animals * 0.6); for (const [p, d] of dogs) if (!sim.people.includes(p)) dogs.delete(p); else if (dogs.size > most && hidden(d.x, d.y, d.z)) dogs.delete(p);
-    for (const p of sim.people) { if (dogs.size >= most) break; if (dogs.has(p) || !dogOf(p)) continue; const kind = dogOf(p), h = herd(kind); if (!h || !(first || !p.metDog && clock < 1 || hidden(p.x, p.y, p.z))) continue;
+    for (const p of sim.people) { if (dogs.size >= most) break; if (dogs.has(p) || p.alone || p.with || p.goal || p.carry === 'phone' || !dogOf(p)) continue; const kind = dogOf(p), h = herd(kind); if (!h || !(first || !p.metDog && clock < 1 || hidden(p.x, p.y, p.z))) continue;
       const side = frac(p.look * 13.7) < 0.7 ? 1 : -1, x = p.x + cos(p.heading) * side * 0.6, z = p.z - sin(p.heading) * side * 0.6; if (!canStand(x, z, p.y)) continue;
-      dogs.set(p, { kind, body: new Quadruped(kind, h.model.joints, frac(p.look * 7.7)), side, color: tint(COATS[kind][Math.floor(frac(p.look * 41.3) * 4)]), x, z, y: ground(x, z, p.y), h: p.heading, v: p.v, still: 0, mood: 0, state: {}, lead: frac(p.look * 3.3), ahead: 0.25 + frac(p.look * 19) * 0.45 }); }
+      p.dog = true; dogs.set(p, { kind, body: new Quadruped(kind, h.model.joints, frac(p.look * 7.7)), side, color: tint(COATS[kind][Math.floor(frac(p.look * 41.3) * 4)]), x, z, y: ground(x, z, p.y), h: p.heading, v: p.v, still: 0, mood: 0, state: {}, lead: frac(p.look * 3.3), ahead: 0.25 + frac(p.look * 19) * 0.45 }); }
   }
   function walkDog(d, p, dt, me) {
     // where it would like to be: beside its owner, a little ahead, on the other side when a wall or the kerb's furniture is in the way

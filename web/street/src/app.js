@@ -353,6 +353,10 @@ export async function boot() {
   byId('quality-auto').onchange = () => { game.setAuto(byId('quality-auto').checked); keep({ auto: byId('quality-auto').checked }); game.canvas.focus(); };
   byId('vegetation').oninput = () => { game.setVegetation(Number(byId('vegetation').value)); keep({ vegetation: Number(byId('vegetation').value) }); showQuality(); };
   byId('vegetation-reset').onclick = () => { game.setVegetation(null); keep({ vegetation: null }); showQuality(); game.canvas.focus(); };
+  // How loud the street is (soundscape.js); kept for the next visit. A browser lets it be heard from the first touch or key on.
+  const showSound = () => { const v = Math.round(game.sound.volume * 100); byId('sound').value = v; byId('sound-label').textContent = v ? v + ' %' : t('panel.soundOff'); };
+  if (typeof kept.sound === 'number') game.sound.volume = kept.sound; showSound();
+  byId('sound').oninput = () => { game.sound.volume = Number(byId('sound').value) / 100; keep({ sound: game.sound.volume }); showSound(); };
   if (kept.vegetation) game.setVegetation(kept.vegetation);
   byId('quality-auto').checked = kept.auto !== false; if (kept.auto === false) game.setAuto(false);
   game.setQuality(QUALITY[kept.level] ? kept.level : start.quality || (game.gpu.software || lite ? 'low' : 'ultra')); showQuality();   // no graphics chip at all, or a phone's: start light

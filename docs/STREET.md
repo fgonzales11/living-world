@@ -38,6 +38,15 @@ free libraries ([who made what](../web/street/ASSETS.md)).
 red lights and level crossings, take a junction one at a time and stop for whoever is in the way. Others stand along the kerb where a whole car fits between kerb and lane; they stay the same cars in the same
 places when one walks on into the next square, and none comes or goes close by. The people walk round their block, step aside, go round whoever stands about and pass each other on the right. All are invented; none stands for anyone real.
 
+**What people do.** Everyone has an errand, by the hour and the weather (`web/street/src/manners.js`): to work, shopping, a stroll, home, on the telephone. It sets their pace, what they carry (a cup, a shopping bag, a telephone, an umbrella
+in the rain) and what they stop for: a window, a message, a picture, a few words with a friend. Some walk two and two, abreast where the pavement is wide enough and one behind the other where it is not. Two who talk take turns; those who
+stand shift their weight and look about; whoever sits on a bench gets up after a while and walks on, and someone who walks by may sit down. Fewer are out at night and in the rain, and nobody sits on a wet bench. Someone may nod or wave to
+a visitor who stops before them. Near a wire that is down people stop, look, and turn back ten metres off. Nobody stands in a road, as before.
+
+**Sound.** The street can be heard, quietly: traffic, the wind and the leaves, rain, water near by, birds in the morning, crickets on a warm evening, people who talk, footsteps on the ground there is, trams, whatever one rides, and the arc of a
+downed line. It is all made in the browser out of noise and tones (`web/street/src/soundscape.js`); no recording is fetched. A browser lets a page be heard only after a click, a touch or a key, so it begins then. *Sounds of the street* in the
+settings panel makes it louder, softer or silent, and is remembered. `node web/street/tools/hear.mjs [folder]` measures fourteen scenes without loudspeakers and writes them as .wav files.
+
 ## A windy day, and a line brought down
 
 `&wind=` sets how hard it blows. Trees sway further and faster and lean away from the wind, grass lies over, the trees far off move with the near ones, and from `windy` up torn leaves fly
@@ -81,6 +90,7 @@ It is an impression of the place, not a survey: a building has the right shape a
 | `web/src/ui/enter.ts` | the button on the map |
 | `web/street/src/style/code-look.js`, `code-signs.js`, `rider.js` | the Matrix streets: the writing, the signs, the rider |
 | `web/street/src/ride.js`, `mounts.js`, `rider.js` | how each mount goes, the car and the horse, the motorcycle |
+| `web/street/src/manners.js`, `soundscape.js` | what people are about, and what one hears |
 | `web/street/src/traffic.js`, `street-life.js` | the cars and people about: where they go, and how they are drawn |
 | `web/street/src/kerb-parking.js` | the cars along the kerb: where one may stand, which stand near, and how they are carried into the next square |
 | `web/street/src/people.js`, `vehicles.js`, `animals.js`, `creatures.js` | their bodies: files, levels of detail, movement and light |
