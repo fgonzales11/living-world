@@ -8,25 +8,26 @@ const CELL = 12, JOIN = 7;          // (JOIN: how far apart two pieces may end a
 
 /** A corner as people take it: cut, not walked to its point. The first `fixed` points stay; a point that would leave the ground one may walk on (ok) stays too. */
 export function rounded(pts, ok, fixed = 1, times = 4) {
-  let out = pts; for (let n = 0; n < times; n++) { const was = out; out = was.map((p, i) => { if (i < fixed || i === was.length - 1) return p; const a = was[i - 1], b = was[i + 1], q = [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4]; return hyp(q[0] - p[0], q[1] - p[1]) < 0.01 || ok(q[0], q[1]) ? q : p; }); }
+  const line = (a, b) => { const n = Math.ceil(hyp(b[0] - a[0], b[1] - a[1]) / 0.2); for (let k = 0; k <= n; k++) if (!ok(a[0] + (b[0] - a[0]) * k / (n || 1), a[1] + (b[1] - a[1]) * k / (n || 1))) return false; return true; };          // (all the way from one point to the next, not only at the points)
+  let out = pts; for (let n = 0; n < times; n++) { const was = out; out = was.map((p, i) => { if (i < fixed || i === was.length - 1) return p; const a = was[i - 1], b = was[i + 1], q = [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4]; return hyp(q[0] - p[0], q[1] - p[1]) < 0.01 || (line(a, q) && line(q, b)) ? q : p; }); }
   return out;
 }
-/** town: { half, walkable, ground }; ground rules of traffic.js: roadway(x, z), kerbside(x, z), island(x, z), level(way, x, z). */
-export function makePaths(town, walks, { roadway, kerbside, island, level }) {
+/** town: { half, walkable, ground }; ground rules of traffic.js: roadway(x, z), island(x, z), level(way, x, z). */
+export function makePaths(town, walks, { roadway, island, level }) {
   const cells = new Map(), known = new Map(), base = walks.filter(w => { if (w.back && known.has(w.back)) return false; known.set(w, null); return true; });
   for (const w of base) { const t = track(w.pts), seen = new Set(); for (let d = 0; d <= t.length; d += 4) { const p = placeOn(t, d), k = Math.floor(p[0] / CELL) + ',' + Math.floor(p[1] / CELL); if (!seen.has(k)) { seen.add(k); (cells.get(k) || cells.set(k, []).get(k)).push(w); } } }
-  const inside = (x, z) => Math.abs(x) < town.half - 2 && Math.abs(z) < town.half - 2, foot = (x, z) => !roadway(x, z) || kerbside(x, z);
+  const inside = (x, z) => Math.abs(x) < town.half - 2 && Math.abs(z) < town.half - 2, foot = (x, z) => !roadway(x, z);
   /** The pieces of a way that can be walked, each { way, hand, pts, track, back }: hand 1 the way it is drawn, -1 the other (what is beside it is told from the way as drawn: on a pavement + is the houses' side). */
   function pieces(way) {
     const w = known.has(way) ? way : way.back; if (known.get(w)) return known.get(w); const t = track(w.pts), out = []; let run = [], y = level(w, ...w.pts[0]);
     const close = () => { if (run.length >= 3) { const a = { way: w, hand: 1, pts: run, track: track(run) }, b = { way: w, hand: -1, pts: run.slice().reverse() }; b.track = track(b.pts); a.back = b; b.back = a; if (a.track.length > 2) out.push(a); } run = []; };
-    for (let d = 0; d <= t.length + 0.6; d += 1.2) { const at = Math.min(d, t.length), p = placeOn(t, at), q0 = placeOn(t, at + 0.2), l = hyp(q0[0] - p[0], q0[1] - p[1]) || 1, u = [(q0[0] - p[0]) / l, (q0[1] - p[1]) / l]; let ok = null;
-      for (const o of [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 2, -2, 2.8, -2.8]) { const q = [p[0] + u[1] * o, p[1] - u[0] * o]; if (!inside(q[0], q[1]) || !town.walkable(q[0], q[1], y)) continue; const road = roadway(q[0], q[1]); if (!road && !island(q[0], q[1])) { ok = q; break; } if (road && !ok && Math.abs(o) < 1 && kerbside(q[0], q[1])) ok = q; }          // the pavement first; the roadway only along its very edge, where a street has no pavement; a way that leads down the middle of a road or across it ends here
-      if (!ok) { close(); continue; } y = town.ground(ok[0], ok[1], y); const last = run.at(-1); if (!last || hyp(ok[0] - last[0], ok[1] - last[1]) > 0.3) run.push(ok); }
+    for (let d = 0; d <= t.length + 0.6; d += 1.2) { const at = Math.min(d, t.length), p = placeOn(t, at), q0 = placeOn(t, at + 0.2), l = hyp(q0[0] - p[0], q0[1] - p[1]) || 1, u = [(q0[0] - p[0]) / l, (q0[1] - p[1]) / l]; let ok = null; const last = run.at(-1);
+      for (const o of [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 2, -2, 2.8, -2.8]) { const q = [p[0] + u[1] * o, p[1] - u[0] * o]; if (!inside(q[0], q[1]) || !town.walkable(q[0], q[1], y)) continue; if (foot(q[0], q[1]) && !island(q[0], q[1]) && (!last || clear(last, q, y))) { ok = q; break; } }          // never on a roadway, not along its edge either: a way that leads along a road without a pavement, or across one, ends here
+      if (!ok) { close(); continue; } y = town.ground(ok[0], ok[1], y); if (!last || hyp(ok[0] - last[0], ok[1] - last[1]) > 0.3) run.push(ok); }
     close(); known.set(w, out); return out;
   }
   /** Whether one can go straight from a to b. */
-  function clear(a, b, y) { const d = hyp(b[0] - a[0], b[1] - a[1]), n = Math.ceil(d / 0.5); for (let k = 1; k < n; k++) { const x = a[0] + (b[0] - a[0]) * k / n, z = a[1] + (b[1] - a[1]) * k / n; if (!town.walkable(x, z, y) || !foot(x, z)) return false; } return true; }
+  function clear(a, b, y) { const d = hyp(b[0] - a[0], b[1] - a[1]), n = Math.ceil(d / 0.2); for (let k = 1; k < n; k++) { const x = a[0] + (b[0] - a[0]) * k / n, z = a[1] + (b[1] - a[1]) * k / n; if (!town.walkable(x, z, y) || !foot(x, z)) return false; } return true; }
   /** The pieces that pass within reach of a place, in both directions: { run, at, off }. */
   function near(x, z, reach = JOIN) { const found = new Set(), out = [], i0 = Math.floor((x - reach - 2) / CELL), i1 = Math.floor((x + reach + 2) / CELL), j0 = Math.floor((z - reach - 2) / CELL), j1 = Math.floor((z + reach + 2) / CELL);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const w of cells.get(i + ',' + j) || []) found.add(w);

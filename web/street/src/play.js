@@ -862,7 +862,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       mixer?.update(dt);
       Object.assign(me, player.position, { heading, lamps: riding && !code && kind !== 'horse', pitch: ride.pitch || 0, v: riding ? ride.v : 0, half: riding ? { motorcycle: 0.4, car: 0.85, horse: 0.4 }[kind] : 0.3, long: riding ? { motorcycle: 1, car: 1.9, horse: 1.3 }[kind] : 0.3 }); life.update(dt, me, camera);
       if (sound.on) { if (crackle.of !== world) { crackle.of = world; crackle.arc = world.incident ? world.environment.getObjectByName('Incident')?.userData.arc : null; }          // what there is to hear of all that (soundscape.js)
-        sound.update(dt, Object.assign(heard, { world, me, camera, cars: life.sim.cars, people: life.sim.people, standing: life.folk?.standing || [], barks: life.sim.barks.heard, sexOf, ride: riding ? kind : null, grounded, wind: wind.value, time: lifeTime.value, arc: crackle.arc?.level || 0 })); }
+        sound.update(dt, Object.assign(heard, { world, me, camera, cars: life.sim.cars, people: life.sim.people, standing: life.folk?.standing || [], barks: life.sim.barks.heard, now: life.sim.clock, sexOf, ride: riding ? kind : null, grounded, wind: wind.value, time: lifeTime.value, arc: crackle.arc?.level || 0 })); }
       pipeline.movers = whoMoves(avatar, me, life.sim.cars, life.sim.people, KINDS);
       puffs.userData.update(dt);
       if (following && spawn) {

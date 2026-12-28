@@ -170,6 +170,9 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
     if (p.heading == null || !dt) p.heading = want; else { const d = turnBy(p.heading, want); p.heading += Math.max(-2.8 * dt, Math.min(2.8 * dt, d * Math.min(1, dt * 5))); }
     if (p.door && p.s > p.track.length - 3) return;          // (over a doorstep the height of the street stays)
     let y = town.ground(p.x, p.z, p.y ?? level(p.way, p.x, p.z)); if (p.y != null && y < p.y - 0.5) { const on = town.ground(a[0], a[1], p.y); if (on > y + 0.3) { y = on; p.x = a[0]; p.z = a[1]; } }   /* (not over the edge of a narrow bridge) */ p.y = p.y == null ? y : p.y + (y - p.y) * Math.max(0.3, k); }
+  /** Where the pavement gets narrower than someone's distance from the line of their way (their side of it, a step aside), they come in to the line before they would be on the roadway; the line itself never is. */
+  function keepOff(p, dt) { if (p.goal || !(p.side || p.dx || p.dz)) return; const at = d => { const a = placeOn(p.track, p.s + d), u = unit(a, placeOn(p.track, p.s + d + 0.6)), off = p.side * (p.hand || 1); return roadway(a[0] + u[1] * off + p.dx, a[1] - u[0] * off + p.dz); }; const now = at(0); if (!now && !at(0.4 + Math.max(0, p.v) * 0.35) && !at(0.2)) return;
+    const d = hyp(p.dx, p.dz) + Math.abs(p.side), k = Math.max(0, 1 - (now ? 4 : 1.8) * dt / d); p.side *= k; p.dx *= k; p.dz *= k; }
   /** After a change of way: what the new one puts elsewhere becomes something stepped aside, which wears off as one walks on (nobody jumps). */
   function keepPlace(p, x, z) { const a = placeOn(p.track, p.s), b = placeOn(p.track, p.s + 0.6), u = unit(a, b), off = p.side * (p.hand || 1), dx = x - a[0] - u[1] * off, dz = z - a[1] + u[0] * off; const deep = [0.6, 1.4].some(d => { const q = placeOn(p.track, p.s + d); return roadway(q[0] + dx, q[1] + dz) && !kerbside(q[0] + dx, q[1] + dz); }); if (hyp(dx, dz) < 2.2 && !deep) { p.dx = dx; p.dz = dz; } else p.dx = p.dz = 0; }
   const TAIL = 4;
@@ -263,11 +266,11 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
     if (out && !p.goal && !p.over) pace = Math.max(pace, p.pace * 0.7);
     p.v += (pace - p.v) * Math.min(1, dt * (pace < p.v ? 5 : running ? 4.5 : 3.2)); if (Math.abs(p.v) < 0.02 && !pace) p.v = 0; p.s = Math.max(0, p.s + p.v * dt); p.running = running;
     if (!p.goal && p.s >= p.track.length) { if (L) p.s = p.track.length; else ended(p); }
-    putPerson(p, Math.min(1, dt * 7), dt, face);
+    keepOff(p, dt); putPerson(p, Math.min(1, dt * 7), dt, face);
   }
   /** Someone far off: along their way, at their pace, and no more thought than that. */
   function stroll(p, dt) { if (p.with && (p.with.gone || p.with.with || p.with.goal)) p.with = null; const L = p.with; if (L && L.track !== p.track) together(p); if (!L && !p.over) lead(p, dt); p.age = (p.age || 0) + dt; p.regard = null; p.running = false; if (p.act) { if ((p.act.left -= dt + Math.max(0, p.act.lead)) < 0 || L) { if (p.act.back && !L) { p.over = false; turnBack(p); } p.act = null; p.wait = nextStop(p); } }
-    const pace = p.act ? 0 : L ? Math.max(0, L.v + (L.s - p.s - (p.rank === 2 ? 1.15 : 0.5))) : p.pace; p.trip -= p.v * dt; if (!L && !p.act && p.trip < 0 && !roadway(p.x, p.z)) { p.trip = 3 + random() * 2; p.done = true; if (goIn(p, null)) return; } p.v += (pace - p.v) * Math.min(1, dt * 3); p.s += p.v * dt; p.walked += p.v * dt; const k = Math.exp(-dt); if (!roadway(p.x, p.z)) { p.dx *= k; p.dz *= k; } if (p.s >= p.track.length) { if (L) p.s = p.track.length; else ended(p); } putPerson(p, 1, dt); }
+    const pace = p.act ? 0 : L ? Math.max(0, L.v + (L.s - p.s - (p.rank === 2 ? 1.15 : 0.5))) : p.pace; p.trip -= p.v * dt; if (!L && !p.act && p.trip < 0 && !roadway(p.x, p.z)) { p.trip = 3 + random() * 2; p.done = true; if (goIn(p, null)) return; } p.v += (pace - p.v) * Math.min(1, dt * 3); p.s += p.v * dt; p.walked += p.v * dt; const k = Math.exp(-dt); if (!roadway(p.x, p.z)) { p.dx *= k; p.dz *= k; } if (p.s >= p.track.length) { if (L) p.s = p.track.length; else ended(p); } keepOff(p, dt); putPerson(p, 1, dt); }
   /** Someone who walks goes over to a place to stand or sit (before a bench; round: see across); once there, p.arrived is set and people.js takes them over (leave). Returns whether they do. */
   function settle(p, x, z, round = []) {
     if (p.goal || p.with || p.act || people.some(o => o.with === p)) return false; const d = hyp(x - p.x, z - p.z); if (d < 0.5 || d > 7) return false;
@@ -315,7 +318,7 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
     set share(v) { share = v; }, get share() { return share; },
     /** Into another town. With a shift, everyone who has a place in it goes on from where they are. routes: what plan() made beforehand. */
     enter(next, shift = null, routes = plan(next)) {
-      town = next; lanes = routes.lanes; walks = routes.walks; held = new Map(); lamps = new Map(); lampAt = -1; paths = makePaths(town, walks, { roadway, kerbside, island, level }); doors = (town.doors || []).filter(q => q.main && Math.max(Math.abs(q.x), Math.abs(q.z)) < town.half - 6 && !roadway(q.x, q.z)); windows = town.windows || null; scares = []; starved = 0;
+      town = next; lanes = routes.lanes; walks = routes.walks; held = new Map(); lamps = new Map(); lampAt = -1; paths = makePaths(town, walks, { roadway, island, level }); doors = (town.doors || []).filter(q => q.main && Math.max(Math.abs(q.x), Math.abs(q.z)) < town.half - 6 && !roadway(q.x, q.z)); windows = town.windows || null; scares = []; starved = 0;
       if (!shift) { cars.length = 0; for (const p of people) p.gone = true; people.length = 0; return; }
       for (let i = cars.length - 1; i >= 0; i--) { const c = cars[i], x = c.x + shift[0], z = c.z + shift[1]; let best = null, off = 1.6; if (c.y != null) c.y += shift[2] || 0;
         // in the middle of a junction: the way through it that lies under the car
@@ -326,7 +329,7 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
         let best = null; for (const n of paths.near(p.x, p.z, 2.5)) if (Math.cos(headingOf(placeOn(n.run.track, n.at), placeOn(n.run.track, n.at + 0.8)) - p.along) > 0.4 && n.at < n.run.track.length - 1 && (!best || n.off < best.off)) best = n; p.been = []; p.over = false; p.next = null; if (p.scare) p.scare = [p.scare[0] + shift[0], p.scare[1] + shift[1]]; if (p.door) p.door = null;
         if (best) { p.hand = best.run.hand; onto(p, best.run); p.track = best.run.track; p.s = best.at; p.dx = p.dz = 0; const a = placeOn(p.track, p.s), b = placeOn(p.track, p.s + 0.6), u = unit(a, b); p.side = p.hand * Math.max(-1, Math.min(1, (p.x - a[0]) * u[1] - (p.z - a[1]) * u[0])); if (roadway(a[0] + u[1] * p.side * p.hand, a[1] - u[0] * p.side * p.hand)) p.side = 0; }
         else {          // no way of this town's lies there: they go on along their old one as far as it is no roadway here, and find another there
-          const T = p.track, deep = d => { const q = placeOn(T, d); return roadway(q[0], q[1]) && !kerbside(q[0], q[1]); }; let hi = p.s; while (hi < T.length - 0.8 && !deep(hi + 0.8)) hi += 0.8; p.run = null; p.way = { next: null, length: Infinity };
+          const T = p.track, deep = d => { const q = placeOn(T, d); return roadway(q[0], q[1]); }; let hi = p.s; while (hi < T.length - 0.8 && !deep(hi + 0.8)) hi += 0.8; p.run = null; p.way = { next: null, length: Infinity };
           if (hi - p.s < 3 || deep(p.s) || (roadway(p.x, p.z) && !kerbside(p.x, p.z))) { drop(people, i); continue; } const lo = Math.max(0, p.s - 1.2), pts = []; for (let d = lo; d < hi; d += 1.2) pts.push(placeOn(T, d)); pts.push(placeOn(T, hi)); p.track = track(pts); p.s -= lo; } }
       for (const p of people) if (p.with) { const L = p.with, n = nearestOn(L.track, p.x, p.z); if (L.gone || n.off > 2) { p.with = null; continue; } const { x, z } = p; p.track = L.track; p.run = L.run; p.way = L.way; p.hand = L.hand; p.s = n.at; p.side = L.side; keepPlace(p, x, z); }
     },
