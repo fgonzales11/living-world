@@ -79,7 +79,7 @@ describe('people', () => {
     const where = town(), ways = plan(where), next = dice(5), still: any[] = [];
     for (const w of ways.walks) if (next() < 0.5) { const tr = track(w.pts), d = 5 + next() * Math.max(0, tr.length - 10), a = placeOn(tr, d), b = placeOn(tr, d + 0.5), side = (next() - 0.5) * 0.8; still.push({ x: a[0] + (b[1] - a[1]) * 2 * side, z: a[1] - (b[0] - a[0]) * 2 * side, y: a[0] * 0.05, heading: next() * 6, v: 0 }); }
     expect(still.length).toBeGreaterThan(20);
-    const t = makeTraffic({ ...TRAFFIC, cars: 0, people: 60, peopleNear: 0, peopleFar: 240, peopleGone: 400 }, dice(11)); t.enter({ ...where, still }, null, ways);
+    const t = makeTraffic({ ...TRAFFIC, cars: 0, people: 60, peopleNear: 0, peopleFar: 240, peopleGone: 400, peopleFull: Infinity }, dice(11)); t.enter({ ...where, still }, null, ways);
     let through = 0, each = 0, seen = 0, speed = 0;
     run(t, 300, me(44, 40), () => { const P = t.people; for (let a = 0; a < P.length; a++) { seen++; speed += P[a].v; for (const o of still) if (Math.hypot(P[a].x - o.x, P[a].z - o.z) < 0.3) through++; for (let b = a + 1; b < P.length; b++) if (Math.hypot(P[a].x - P[b].x, P[a].z - P[b].z) < 0.3) each++; } });
     expect(t.people.length).toBeGreaterThan(30); expect(seen).toBeGreaterThan(200000);
@@ -105,23 +105,23 @@ describe('people and the roadway', () => {
     if (d < r.width / 2) return r.kind === 'lane' ? 15 : 16; if (d < r.width / 2 + r.sidewalk) best = 12; } return best || (Math.abs(x - 120) < 25 && Math.abs(z - 120) < 25 ? 4 : 0); };
   const road = (x: number, z: number) => kind(x, z) >= 14;
   it('nobody stands, and no walker stops, on a roadway in five minutes: streets with pavements, a lane without, a plaza', () => {
-    const t = makeTraffic({ ...TRAFFIC, people: 60, peopleNear: 0, peopleFar: 240, peopleGone: 400 }, dice(11)), where = town('right', { kind }), who = me(44, 40, { v: 0 }); t.enter(where, null, plan(where));
+    const t = makeTraffic({ ...TRAFFIC, people: 60, peopleNear: 0, peopleFar: 240, peopleGone: 400, peopleFull: Infinity }, dice(11)), where = town('right', { kind }), who = me(44, 40, { v: 0 }); t.enter(where, null, plan(where));
     const places = placesIn(where, t.walks); expect(places.length).toBeGreaterThan(100); for (const p of places) expect(road(p.x, p.z), `${p.kind} at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`).toBe(false);
     const slow = new Map<any, number>(); let on = 0, deep = 0, seen = 0, worst = 0;
     run(t, 300, who, () => { for (const p of t.people) { seen++; if (!road(p.x, p.z)) { slow.delete(p); continue; } on++;
-      if (![[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [1.06, 1.06], [-1.06, 1.06], [1.06, -1.06], [-1.06, -1.06]].some(([a, b]) => !road(p.x + a, p.z + b))) deep++;
+      if (![[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].some(([a, b]) => !road(p.x + a, p.z + b))) deep++;
       const s = p.v < 0.2 ? (slow.get(p) || 0) + 1 / 30 : 0; slow.set(p, s); worst = Math.max(worst, s); } });
     expect(t.people.length).toBeGreaterThan(30); expect(seen).toBeGreaterThan(100000);
     expect(worst).toBeLessThan(1);          // (someone new has no speed yet for a moment)
-    expect(deep).toBe(0);                   // on a roadway only along its edge, where there is no pavement
+    expect(deep).toBe(0);                   // nobody walks on a roadway, not along its edge either
     // and after walking on into the next square (the same streets, one block on): the same holds from the first moment
     const before = t.people.length; t.enter(where, [80, 0], plan(where)); who.x -= 80; expect(t.people.length).toBeGreaterThan(before * 0.4); slow.clear(); worst = 0; deep = 0;
-    run(t, 60, who, () => { for (const p of t.people) { if (!road(p.x, p.z)) { slow.delete(p); continue; } if (![[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [1.06, 1.06], [-1.06, 1.06], [1.06, -1.06], [-1.06, -1.06]].some(([a, b]) => !road(p.x + a, p.z + b))) deep++;
+    run(t, 60, who, () => { for (const p of t.people) { if (!road(p.x, p.z)) { slow.delete(p); continue; } if (![[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].some(([a, b]) => !road(p.x + a, p.z + b))) deep++;
       const s = p.v < 0.2 ? (slow.get(p) || 0) + 1 / 30 : 0; slow.set(p, s); worst = Math.max(worst, s); } });
     expect(worst).toBeLessThan(1); expect(deep).toBe(0);
   }, 60000);
   it('walkers give those who stand, wait or sit a berth: ten minutes, every place taken, no pass under 0.45 m between middles', () => {
-    const t = makeTraffic({ ...TRAFFIC, people: 36, peopleNear: 0, peopleFar: 240, peopleGone: 400 }, dice(5)), where = town('right', { kind }), who = me(44, 40, { v: 0 }); t.enter(where, null, plan(where));
+    const t = makeTraffic({ ...TRAFFIC, people: 36, peopleNear: 0, peopleFar: 240, peopleGone: 400, peopleFull: Infinity }, dice(5)), where = town('right', { kind }), who = me(44, 40, { v: 0 }); t.enter(where, null, plan(where));
     const places = placesIn(where, t.walks), cell = new Map<string, any[]>(); for (const p of places) { const k = `${Math.floor(p.x / 2)},${Math.floor(p.z / 2)}`; (cell.get(k) || cell.set(k, []).get(k)!).push(p); }
     let close = 0, least = 9; const kinds: Record<string, number> = {};
     run(t, 600, who, () => { for (const p of t.people) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of cell.get(`${Math.floor(p.x / 2) + a},${Math.floor(p.z / 2) + b}`) || []) { const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < 0.45) { close++; kinds[q.kind] = (kinds[q.kind] || 0) + 1; } least = Math.min(least, d); } });

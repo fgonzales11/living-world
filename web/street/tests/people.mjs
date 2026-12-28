@@ -50,8 +50,8 @@ for (const [id, name] of [['m08', 'm_walk'], ['f08', 'f_brisk'], ['bm04', 'm_str
 }
 // where people stand: on walkable ground beside a route, pairs face to face, the same each time
 const town = { half: 100, walkable: (x, z) => Math.abs(x) < 90, ground: () => 0 }, routes = [{ pts: [[-80, 0], [0, 0], [80, 0]], length: 160, next: {} }, { pts: [[0, -80], [0, 80]], length: 160, next: null }];
-const places = standingPlaces(routes, town); assert.ok(places.length > 8, `${places.length} places`); assert.deepEqual(places, standingPlaces(routes, town));
-assert.ok(places.every(p => Math.abs(p.x) < 90 && Math.abs(p.z) < 96)); assert.ok(places.some(p => p.kind === 'wait') && places.some(p => p.kind === 'phone'));
+const places = standingPlaces(routes, town); assert.ok(places.length > 4 && places.length < 30, `${places.length} places`); assert.deepEqual(places, standingPlaces(routes, town));
+assert.ok(places.every(p => Math.abs(p.x) < 90 && Math.abs(p.z) < 96)); assert.ok(places.some(p => p.kind === 'phone') && !places.some(p => p.kind === 'wait'), 'who waits does so at a stop');
 const talkers = places.filter(p => p.kind === 'talk'), ears = places.filter(p => p.kind === 'listen'); assert.equal(talkers.length, ears.length);
 talkers.forEach((p, i) => { const q = ears[i], d = Math.hypot(q.x - p.x, q.z - p.z); assert.ok(d > 0.6 && d < 1.1); assert.ok(Math.sin(p.heading) * (q.x - p.x) + Math.cos(p.heading) * (q.z - p.z) > 0.5, 'the one who talks faces the one who listens'); });
 // the one who is played, at any pace: the toe that stands (within 15 mm of the lowest a toe comes) all but stays where it is. (Measured in steps shorter

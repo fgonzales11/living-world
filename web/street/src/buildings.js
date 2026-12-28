@@ -1066,7 +1066,9 @@ export function* buildingSteps(scene, preset, surface, info=buildingInfo(scene))
           fine.box(wood, p[0], p[1], p[2], e.nx, e.nz, 0.34, 0.045, 0.04); fine.box(wood, q[0], q[1], q[2], e.nx, e.nz, 0.03, 0.28, 0.04); }                 // an arm and its wall piece
       }
       const wantsAwning = !visitor && (!mapped || style.awning || [0,1,3,6,16,17].includes(mapped.cell)) && spec.awning && random() < spec.awning, wantsSign = mapped || (spec.sign && random() < spec.sign), wantsSide = !visitor && spec.sideSign && random() < spec.sideSign;
+      if (clear && shopFront && !visitor && e.len > 2.6) { const q = P(e.len * 0.24, 0.8, 0); (scene.simWindows ||= []).push({ x: q[0], z: q[2], facing: [e.nx, e.nz] }); const o = P(e.len * 0.76, 0.8, 0); scene.simWindows.push({ x: o[0], z: o[2], facing: [e.nx, e.nz] }); }          // (what there is to look at: street-life.js)
       if (wantsAwning && clear) {
+        { const q = P(e.len / 2, 0, 0); (scene.simAwnings ||= []).push({ x: q[0], z: q[2], facing: [e.nx, e.nz], len: e.len }); }          // (and to stand under in the rain)
         const color = style.awning || pick(signs.awnings, random), fixedTent = !style.awning && facade === 'shop' && (b.seed >>> 17) % 5 < 3 && e.len > 3;
         if (fixedTent) {
           // A fixed tent, the commonest shelter of a shop front: canvas laced over a frame of steel pipe. A rail on the wall, a rail along the front, pipes

@@ -210,10 +210,10 @@ const tone = new THREE.Color(), UMBRELLAS = ['#17191c', '#17191c', '#1f2b40', '#
 const ARM = { L: [6, 9], R: [14, 17] }, HOLDS = { umbrella: ['L', 'umbrella'], bag: ['L', 'bag'], cup: ['R', 'cup'], call: ['R', 'call'], phone: ['R', 'phone'] }, SAME = { cup: 'cup', call: 'call', phone: 'phone' };
 
 // ------------------------------------------------------------------ those who walk the pavements, and those who stand about
-const TINTS = [[1, 1, 1], [0.68, 0.77, 1], [1, 0.8, 0.66], [0.7, 0.92, 0.75], [0.56, 0.56, 0.6], [1, 0.92, 0.6], [0.9, 0.68, 0.84]], STAND = 0.75, BUSY = 1.5;   // standing and walking people for each one of quality.people
+const TINTS = [[1, 1, 1], [0.68, 0.77, 1], [1, 0.8, 0.66], [0.7, 0.92, 0.75], [0.56, 0.56, 0.6], [1, 0.92, 0.6], [0.9, 0.68, 0.84]], STAND = 0.22, BUSY = 0.7;   // standing (or sitting) and walking people for each one of quality.people: most of those who are out are on their way
 /**
  * The pavements' edges where someone may stand, from the routes people walk (traffic.js walkRoutes: the road is on the right of each): every few metres one
- * place, by the houses; at a route's end, by the crossing. A place is taken or not, and by whom, by its own coordinates, so a town has the same people each time.
+ * place, by the houses. A place is taken or not, and by whom, by its own coordinates, so a town has the same people each time.
  */
 /** A number 0..1 for a spot and a purpose, the same in every square that shows the spot: counted from the origin all squares share (town.origin, as scatter.js
  *  does), to the nearest `grain` metres, so that the last digit of a coordinate cannot change who stands there. */
@@ -225,18 +225,15 @@ const LATTICE = 7;
 export function standingPlaces(walks, town) {
   const out = [], [ox, oz] = town.origin || [0, 0], hash = (x, z, k) => chance(town, x, z, k);
   // someone may stand where a route goes over a line of a lattice that is laid out from the common origin: the same spots in every square, wherever its routes begin
-  const spot = (w, cx, cz, ux, uz, last) => { const h = hash(cx, cz, 1); if (h > 0.45 && !last) return;
-    const wide = w.wide || 0, house = 1.4 * wide + 0.55 + hash(cx, cz, 3) * 0.5, kerb = -(0.6 * wide + 0.55);          // (+: away from the road) beyond the band the walkers of traffic.js keep to: 0.6 wide to the road's side of the line, 1.4 wide to the other
-    const side = last && afoot(town, cx + uz * kerb, cz - ux * kerb, 0.4) ? kerb : house, x = cx + uz * side, z = cz - ux * side;                        // (who waits to cross stands at the kerb where the pavement is broad enough, else with the others)
+  const spot = (w, cx, cz, ux, uz) => { const h = hash(cx, cz, 1); if (h > 0.2) return;          // (few: a pavement is for walking)
+    const side = 1.4 * (w.wide || 0) + 0.55 + hash(cx, cz, 3) * 0.5, x = cx + uz * side, z = cz - ux * side;          // (+: away from the road) by the houses, beyond the band the walkers of traffic.js keep to: 0.6 wide to the road's side of the line, 1.4 wide to the other
     if (Math.max(Math.abs(x), Math.abs(z)) > town.half - 4 || !town.walkable(x, z, null)) return; const along0 = Math.atan2(ux, uz), k = hash(cx, cz, 4);
-    if (last) out.push({ x, z, heading: along0, kind: 'wait', look: hash(cx, cz, 5) });                                                                        // at the corner, looking across
-    else if (k < 0.38) { const dx = ux * 0.42, dz = uz * 0.42; out.push({ x: x - dx, z: z - dz, heading: along0, kind: 'talk', look: hash(cx, cz, 5) }, { x: x + dx, z: z + dz, heading: along0 + Math.PI, kind: 'listen', look: hash(cx, cz, 6) }); }   // two, face to face
-    else out.push({ x, z, heading: along0 + (k < 0.66 ? -Math.PI / 2 : (hash(cx, cz, 7) - 0.5) * 2.4 - Math.PI / 2), kind: k < 0.66 ? 'phone' : k < 0.84 ? 'look' : 'idle', look: hash(cx, cz, 5) }); };   // back to the wall
+    if (k < 0.55) { const dx = ux * 0.42, dz = uz * 0.42; out.push({ x: x - dx, z: z - dz, heading: along0, kind: 'talk', look: hash(cx, cz, 5) }, { x: x + dx, z: z + dz, heading: along0 + Math.PI, kind: 'listen', look: hash(cx, cz, 6) }); }   // two, face to face
+    else out.push({ x, z, heading: along0 + (k < 0.85 ? -Math.PI / 2 : (hash(cx, cz, 7) - 0.5) * 2.4 - Math.PI / 2), kind: k < 0.85 ? 'phone' : 'look', look: hash(cx, cz, 5) }); };   // back to the wall
   for (const w of walks) { const pts = w.pts; let along = 0;
     for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], b = pts[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 1e-3) continue; const ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len, at = [];
       for (const [p, q, o] of [[a[0], b[0], ox], [a[1], b[1], oz]]) { if (Math.abs(q - p) < 1e-6) continue; const lo = Math.min(p, q) + o, hi = Math.max(p, q) + o; for (let n = Math.ceil(lo / LATTICE); n * LATTICE < hi; n++) at.push((n * LATTICE - o - p) / (q - p) * len); }
-      for (const t of at.sort((m, n) => m - n)) if (along + t > 3 && w.length - along - t > 4.5) spot(w, a[0] + ux * t, a[1] + uz * t, ux, uz, false);
-      if (w.next && i + 2 === pts.length && len > 2.5) spot(w, b[0] - ux * 2.5, b[1] - uz * 2.5, ux, uz, hash(b[0], b[1], 8) < 0.4);          // near the corner some wait to cross
+      for (const t of at.sort((m, n) => m - n)) if (along + t > 6 && w.length - along - t > 6) spot(w, a[0] + ux * t, a[1] + uz * t, ux, uz);          // (not at a corner, where people cut across)
       along += len; } }
   return out;
 }
@@ -259,6 +256,7 @@ export function sittingPlaces(city, town) {
     for (const p of o.userData.stops || []) { const c = Math.cos(p.rot), s = Math.sin(p.rot);          // beside the pole, looking the way the bus comes
       for (const [lx, lz, k] of [[0.9, -0.2, 1], [1.7, -0.45, 2], [-2.5, -0.3, 3]]) { const x = p.x + c * lx + s * lz, z = p.z - s * lx + c * lz; if (chance(town, p.x, p.z, 20 + k) < 0.6 && ok(x, z) && town.walkable(x, z, null)) out.push({ x, z, heading: p.rot + (chance(town, p.x, p.z, 30 + k) - 0.3) * 0.9, kind: k === 2 ? 'phone' : 'wait', look: chance(town, p.x, p.z, 40 + k) }); } }
   });
+  for (const a of town.awnings || []) for (const k of a.len > 4.5 ? [-0.27, 0.27] : [0]) { const [nx, nz] = a.facing, x = a.x + nx * 0.55 + nz * a.len * k, z = a.z + nz * 0.55 - nx * a.len * k; if (ok(x, z) && town.walkable(x, z, null)) out.push({ x, z, heading: Math.atan2(nx, nz) + (chance(town, x, z, 50) - 0.5) * 0.9, kind: 'shelter', dry: true, look: chance(town, x, z, 51) }); }          // under an awning, back to the shop, when it rains
   return out;
 }
 /** Whether a place is out of the way of everyone who walks: half a metre and more from the band of each route (any route: at a corner and where paths meet another's runs by). */
@@ -272,7 +270,7 @@ export function clearOf(walks, x, z, berth = 0.5) {
 /** Every place to stand or sit in a town: those of the routes and of the benches and stops, less whatever is not ground to stand on or lies in a parking bay. */
 export function placesIn(town, walks, city = null) {
   const parked = []; city?.traverse(o => { if (o.userData.parked) parked.push(...o.userData.parked); });
-  return [...sittingPlaces(city, town), ...standingPlaces(walks, town)].filter(p => afoot(town, p.x, p.z, p.kind === 'wait' ? 0.4 : 0.5) && clearOf(walks, p.x, p.z) && !parked.some(c => Math.hypot(c.x - p.x, c.z - p.z) < 2.6));
+  return [...sittingPlaces(city, town), ...standingPlaces(walks, town)].filter(p => afoot(town, p.x, p.z, p.kind === 'wait' ? 0.4 : 0.5) && (p.kind === 'shelter' || clearOf(walks, p.x, p.z)) && !parked.some(c => Math.hypot(c.x - p.x, c.z - p.z) < 2.6));
 }
 /** Who stood about in the last square goes on doing so in the next (shift: from its places to the new ones), but for those who are no longer on a pavement or
     a lawn there. Whoever sits keeps the seat only where the next square has it too: without it they sat on air. */
@@ -321,7 +319,7 @@ export function createPeople({ lite = false, warm = null, sim = null, random = M
     const rig = spare.get(body)?.pop() || makeRig(body, { shadow: !lite, first: lite ? 1 : 0 }), sex = body.info.sex, C = lib.clips;
     const high = 1 + (frac(o.look * 3.71) - 0.5) * 0.12, build = high * (1 + (frac(o.look * 9.17) - 0.5) * 0.1);          // six in a hundred taller or shorter, and broader or slighter
     rig.tint.setRGB(...TINTS[tint]); rig.root.scale.set(build, high, build); group.add(rig.root);
-    return { o, rig, tint, bodies: loaded.length, far: 0, walk: gaitOf(o, body, high), mood: makeMood(o.look, random), cur: null, old: null, x: 1, hold: 0, talk: 0, phase: frac(o.look * 37.9), move: o.v > 0.3 ? 1 : 0, down: o.kind === 'sit' && !o.came ? 1 : 0, seen: 0, turn: Math.floor(frac(o.look * 61.7) * 45), lids: 1 + 4 * frac(o.look * 23.9), glance: 0, gaze: 0, eyes: 0, C };
+    return { o, rig, tint, bodies: loaded.length, far: 0, walk: gaitOf(o, body, high), mood: makeMood(o.look, random), cur: null, old: null, x: 1, hold: 0, talk: 0, phase: frac(o.look * 37.9), move: o.v > 0.3 ? 1 : 0, down: o.kind === 'sit' && !o.came ? 1 : 0, seen: 0, turn: Math.floor(frac(o.look * 61.7) * 45), lids: 1 + 4 * frac(o.look * 23.9), glance: 0, gaze: 0, eyes: 0, jog: 0, owed: 0, C };
   }
   /** The recorded walk for someone's pace, and among those that fit equally well one of their own. */
   function gaitOf(o, body, high) {
@@ -339,10 +337,10 @@ export function createPeople({ lite = false, warm = null, sim = null, random = M
   /** Someone new in a place, or two who talk there. */
   function take(p, y, more = null) {
     p.taken = true; const o = { id: 'at' + (++names), x: p.x, y, z: p.z, heading: p.heading, look: p.look, kind: p.kind, up: p.up || 0, v: 0, place: p, carry: null, stay: staying(p.kind, random()) * (0.3 + 0.7 * random()), ...more };
-    if (!more) { const k = frac(o.look * 19.3), wet = town.weather === 'rain'; if (wet && o.kind !== 'sit' && !p.dry && k < 0.75) o.carry = 'umbrella'; else if (o.kind === 'phone' && k < 0.3) o.kind = 'call'; else if (['idle', 'look', 'wait'].includes(o.kind)) { if (k < 0.2) o.kind = 'cup'; else if (k < 0.42) o.carry = 'bag'; } }
+    if (!more) { const k = frac(o.look * 19.3), wet = town.weather === 'rain'; if (o.kind === 'sit') { if (frac(o.look * 83.7) < 0.5) o.carry = 'phone'; } else if (wet && !p.dry && k < 0.75) o.carry = 'umbrella'; else if (o.kind === 'phone' && k < 0.3) o.kind = 'call'; else if (['idle', 'look', 'wait'].includes(o.kind)) { if (k < 0.2) o.kind = 'cup'; else if (k < 0.42) o.carry = 'bag'; } }
     if (o.kind === 'cup' || o.kind === 'call' || o.kind === 'phone') { if (o.carry !== 'umbrella') o.carry = o.kind; } standing.push(o); return o;
   }
-  const wire = () => town.danger?.() || null, full = () => off || !loaded.length ? 0 : Math.round(quality.people * (lite ? 0.25 : STAND) * crowd(town.hour, town.weather)), fair = p => !(p.kind === 'sit' && (town.weather === 'rain' || town.weather === 'snow')) && !nearDanger(wire(), p.x, p.z, KEEP_OFF + 1);
+  const wire = () => town.danger?.() || null, full = () => off || !loaded.length ? 0 : Math.round((quality.people * (lite ? 0.25 : STAND) + (town.weather === 'rain' && town.awnings?.length ? 2 : 0)) * crowd(town.hour, town.weather)), fair = p => !(p.kind === 'sit' && (town.weather === 'rain' || town.weather === 'snow')) && !(p.kind === 'shelter' && town.weather !== 'rain') && !nearDanger(wire(), p.x, p.z, KEEP_OFF + 1);
   const front = o => [o.place.x + Math.sin(o.place.heading) * 0.5, o.place.z + Math.cos(o.place.heading) * 0.5];          // (where someone stands who is about to sit down, or has just got up)
   /** The ways round a bench from its front to behind it, by either end. */
   const round = (o, back = false) => { const { x, z, heading } = o.place, s = Math.sin(heading), c = Math.cos(heading); return [1.6, -1.6, 2.4, -2.4].map(k => { const l = [0.9, -0.95].map(f => [x + c * k + s * f, z - s * k + c * f]); return back ? l.reverse() : l; }); };
@@ -358,9 +356,9 @@ export function createPeople({ lite = false, warm = null, sim = null, random = M
       if (o.carry && o.carry !== p.carry && p.carry !== 'umbrella') p.carry = o.carry; else if (!o.carry && p.carry && p.carry !== 'phone' && p.carry !== 'call') p.carry = null;          // (nothing comes out of the air as one sets off)
       const m = o.mate; if (m) { part(o); m.stay = Math.min(m.stay, 3 + random() * 25); const q = states.get(m.id); if (q && random() < 0.5 && !m.carry) q.mood.ask('wave', q.C[`${q.rig.body.info.sex}_wave`]?.seconds || 2.8); }
       o.place.taken = false; standing.splice(i, 1); }
-    if (standing.length + bound.size < full()) for (const p of people) { if (p.dog || p.with || p.goal || p.act || p.met || random() > 0.05) continue; const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
-      const to = places.find(q => { if (q.taken || q.mate || (q.kind === 'sit' && p.carry === 'umbrella')) return false; const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz); return d > 1 && d < 5 && dx * fx + dz * fz > d * 0.5 && fair(q) && !standing.some(o => Math.hypot(o.x - q.x, o.z - q.z) < 0.8); }); if (!to) continue;
-      const [x, z] = to.kind === 'sit' ? front({ place: to }) : [to.x, to.z]; if (sim.settle(p, x, z, to.kind === 'sit' ? round({ place: to }, true) : [])) { to.taken = true; bound.set(p, to); break; } }
+    if (standing.length + bound.size < full()) for (const p of people) { if (p.dog || p.with || p.goal || p.act || p.met || p.running || p.nerves?.fear || random() > 0.4) continue; const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+      const to = places.find(q => { if (q.taken || q.mate || (q.kind === 'sit' && p.carry === 'umbrella') || p.needs && p.needs.wants(q.kind) < (q.kind === 'shelter' ? 0.3 : 0.75)) return false; const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz); return d > 1 && d < 6.5 && dx * fx + dz * fz > d * 0.35 && fair(q) && !standing.some(o => Math.hypot(o.x - q.x, o.z - q.z) < 0.8); }); if (!to) continue;
+      const [x, z] = to.kind === 'sit' ? front({ place: to }) : [to.x, to.z]; if (sim.settle(p, x, z, to.kind === 'sit' ? round({ place: to }, true) : [])) { to.taken = true; bound.set(p, to); p.needs?.had(to.kind); break; } }          // (each thing of the street is there for a need, manners.js OFFERS: whoever has it goes over)
   }
   const part = o => { const m = o.mate; o.mate = o.talk = null; if (m) { m.mate = m.talk = null; if (m.kind === 'talk' || m.kind === 'listen') m.kind = 'look'; } };
   /** Who stands about now: the nearest places, as many as there may be; someone new comes only out of sight or far off, and stays until left well behind. */
@@ -385,13 +383,13 @@ export function createPeople({ lite = false, warm = null, sim = null, random = M
       carryOver(standing, places, next, shift); for (const o of standing) if (o.mate && !standing.includes(o.mate)) part(o);
     },
     /** Whether someone who stands is in the way at (x, z); one may always move away. */
-    blocks(x, z, y, from, body = 0.3) { for (const o of standing) { if (!states.has(o.id) || Math.abs(o.x - x) > 2 || Math.abs(o.z - z) > 2 || (y != null && Math.abs(y - o.y) > 1.8)) continue; const d = Math.hypot(o.x - x, o.z - z); if (d < body + 0.22 && !(from && d >= Math.hypot(o.x - from.x, o.z - from.z))) return true; } return false; },
+    blocks(x, z, y, from, body = 0.3) { for (const o of standing) { if (!states.has(o.id) || Math.abs(o.x - x) > 2 || Math.abs(o.z - z) > 2 || (y != null && Math.abs(y - o.y) > 1.8)) continue; const d = Math.hypot(o.x - x, o.z - z); if (d < body + 0.22 && !(from && d >= Math.hypot(o.x - from.x, o.z - from.z))) { if (from) sim?.bump(o); return true; } } return false; },
     update(dt, people, camera, frustum, me = camera.position) {
       if (off || !town) return; const t0 = performance.now(), near = quality.near, eye = camera.position, drawn = peopleStats.drawn; fetchNext(people, eye); serial++; let dark = 0, calls = 0; hands.begin(); drawn[0] = drawn[1] = drawn[2] = 0;
       if ((tick -= dt) <= 0) { tick = 0.3; comeAndGo(people); gather(me, frustum); }
       const speed = Math.hypot(me.x - was.x, me.z - was.z) / Math.max(dt, 1e-3), hot = wire(); was.still = speed < 0.2 ? was.still + dt : 0; was.x = me.x; was.z = me.z;
       for (const o of standing) { if (o.talk && o.talk.who !== undefined && o.id < o.mate.id) o.talk.step(dt, o.id, o.mate.id); if (o.want == null) o.want = o.place.heading ?? o.heading; const to = Math.atan2(Math.sin(o.want - o.heading), Math.cos(o.want - o.heading)); o.heading += Math.max(-2 * dt, Math.min(2 * dt, to * Math.min(1, dt * 5))); if (o.came && Math.abs(to) < 0.1) o.came = false; }
-      for (const o of people) if (o.with) (o.with.chat ??= makeTalk(o.id, random)).step(dt, o.id, o.with.id);
+      for (const o of people) if (o.with && o.rank !== 2) (o.with.chat ??= makeTalk(o.id, random)).step(dt, o.id, o.with.id);
       if ((focus -= dt) <= 0) { focus = 0.7; sharpen(); }
       for (const list of [people, standing]) for (const o of list) {
         let s = states.get(o.id);
@@ -400,18 +398,20 @@ export function createPeople({ lite = false, warm = null, sim = null, random = M
         if (!s) { s = enlist(o); if (!s) continue; states.set(o.id, s); }
         if (s.o !== o) { s.o = o; s.walk = gaitOf(o, s.rig.body, s.rig.root.scale.y); }          // (who stood walks now, or the other way about)
         s.seen = serial; const rig = s.rig, size = rig.root.scale.y; rig.root.position.set(o.x, o.y, o.z); rig.root.rotation.y = o.heading;
-        s.move += (smooth(0.05, 0.45, o.v) - s.move) * (1 - Math.exp(-dt * 7)); s.phase = frac(s.phase + dt * o.v / (reach(s.walk, rig) * size * rate(s.walk, s.phase)));
+        s.move += (smooth(0.05, 0.45, Math.abs(o.v)) - s.move) * (1 - Math.exp(-dt * 7)); s.jog += ((o.running && o.v > 1.7 ? 1 : 0) - s.jog) * (1 - Math.exp(-dt * 5)); { const jog = s.C[`${rig.body.info.sex}_run`]; s.phase = frac(s.phase + dt * o.v / ((reach(s.walk, rig) * rate(s.walk, s.phase) * (1 - s.jog) + (s.jog > 0.01 ? reach(jog, rig) * rate(jog, s.phase) * s.jog : 0)) * size)); }
         ball.center.set(o.x, o.y + 1, o.z); const d = s.far = eye.distanceTo(ball.center), seen = frustum.intersectsSphere(ball); rig.root.visible = seen || d < 30;          // (near by, its shadow may still fall into the picture)
         if (!rig.root.visible) continue; if (d < 70 && dark < 96) shades.setMatrixAt(dark++, spot.compose(va.set(o.x, o.y + 0.03, o.z), turn.setFromAxisAngle(UP, o.heading), wide.set(0.62 * size, 1, (0.62 + 0.3 * s.move) * size)));
         const lod = d < near ? 0 : d < near * 2.2 ? 1 : 2; rig.show(lod); drawn[rig.lod]++; calls += rig.parts[rig.lod] * (rig.lod < 2 && !lite ? 2 : 1);
         const kind = doing(o), sex = rig.body.info.sex, sits = o.kind === 'sit' && s.down > 0.5, carry = o.carry && kind !== 'photo' ? o.carry : null, w = HOLDS[carry];
         if (o.kind === 'sit') s.down = Math.max(0, Math.min(1, s.down + (o.rise ? -dt : o.came ? 0 : dt) / 1.3));
+        // far off, or only its shadow in the picture: the limbs move at a third of the pictures (the place at every one)
+        const idle = (lod === 2 || !seen) && o.kind !== 'sit' && (serial + s.turn) % 3 !== 0; s.owed += dt; const other = o.with || (o.v > 0.3 && o.led && people.find(q => q.with === o)) || null; if (!idle) { const dt = s.owed; s.owed = 0;
         s.mood.step(o.kind === 'sit' && !sits ? 'idle' : kind, dt, { hands: !carry || carry === kind, hour: town.hour, seconds: n => Math.min(16, s.C[`${sex}_${n}`]?.seconds || 4) });
-        if (s.move > 0.005) sample(s.walk, s.phase, A); if (s.move < 0.995) { play(s, s.mood.once || s.mood.rest, dt, B); if (s.move > 0.005) blend(A, B, 1 - s.move); else A.set(B); }
-        s.time = (s.time ?? o.look * 30) + dt; const other = o.with || (o.v > 0.3 && people.find(q => q.with === o)) || null, speaks = other && ((o.with || o).chat?.who === o.id);
-        s.hold += ((w && !(o.kind === 'sit') ? SAME[carry] === kind ? s.move : 1 : 0) - s.hold) * (1 - Math.exp(-dt * 6)); if (w && s.hold > 0.01) overlay(A, sample(s.C[`${sex}_${w[1]}`], s.time / s.C[`${sex}_${w[1]}`].seconds, E), s.hold, ...ARM[w[0]]);          // the arm that holds something keeps holding it as one walks
+        if (s.move > 0.005) { sample(s.walk, s.phase, A); if (s.jog > 0.01) blend(A, sample(s.C[`${sex}_run`], s.phase, B), s.jog); } if (s.move < 0.995) { play(s, s.mood.once || s.mood.rest, dt, B); if (s.move > 0.005) blend(A, B, 1 - s.move); else A.set(B); }
+        s.time = (s.time ?? o.look * 30) + dt; const speaks = other && ((o.with || o).chat?.who === o.id);
+        s.hold += ((w && (o.kind !== 'sit' || sits && carry === 'phone') ? SAME[carry] === kind ? s.move : 1 : 0) - s.hold) * (1 - Math.exp(-dt * 6)); if (w && s.hold > 0.01) overlay(A, sample(s.C[`${sex}_${w[1]}`], s.time / s.C[`${sex}_${w[1]}`].seconds, E), s.hold, ...ARM[w[0]]);          // the arm that holds something keeps holding it as one walks
         s.talk += ((speaks && s.move > 0.5 ? 0.75 : 0) - s.talk) * (1 - Math.exp(-dt * 2.5)); if (s.talk > 0.01 && w?.[0] !== 'R') overlay(A, sample(s.C[`${sex}_talk`], s.time / s.C[`${sex}_talk`].seconds, E), s.talk, ...ARM.R);          // (and the free one speaks with them)
-        pose(rig, A);
+        pose(rig, A); }
         const part = o.kind === 'sit' && s.down < 1 ? smooth(0, 1, s.down) : 1, F0 = S; if (part < 1) { const [x, z] = front(o); stood.set(x, o.y, z); }
         if (o.kind === 'sit' && part <= 0) { rig.root.position.copy(stood); if (d < Math.min(near, 25) && seen) plant(rig, town.ground, o.y); }
         else if (o.kind === 'sit') {          // on the seat, the back against the back rest, the feet on the ground that is under them: the shins take up what the bench is lower or higher than the chair of the clip
@@ -435,11 +435,14 @@ export function createPeople({ lite = false, warm = null, sim = null, random = M
         if (d < 24 && seen) {          // a face that lives: the lids shut for a moment every few seconds, whoever one talks with is looked at now and then, and whoever comes close for a while
           if ((s.lids -= dt) < -0.13) s.lids = 1.6 + 4 * frac(s.lids * 91.7 + o.look * 13); rig.face.x = s.lids < 0 ? 1 : 0;
           const to = (x, z) => { const a = Math.atan2(x - o.x, z - o.z) - o.heading; return Math.atan2(Math.sin(a), Math.cos(a)); }, by = Math.hypot(me.x - o.x, me.z - o.z), yaw = to(me.x, me.z), busy = kind === 'phone' || kind === 'photo' || carry === 'phone' && s.move > 0.5; let aim = 0;
+          if (s.move > 0.5 && !s.met && !busy && !other && kind !== 'call' && speed < 2.4 && by < 2.8 && Math.abs(yaw) < 1.2) { s.met = true; if (frac(o.look * 57.9) < 0.3) { s.glance = 1.6; sim?.speak(o, 'greet'); } }          // (now and then someone who comes by says good day)
           if ((s.glance -= dt) < -5 && by < (speed > 4 ? 14 : 4.5) && Math.abs(yaw) < 1.5 && !busy) s.glance = 1.5 + 2 * frac(o.look * 5.3 + serial * 0.01);
-          if (was.still > 1.6 && by < 3.4 && by > 0.6 && Math.abs(yaw) < 1 && s.move < 0.1 && !s.met && !busy && kind !== 'call' && !o.mate && !sits && o.kind !== 'sit') { s.met = true; s.glance = 3.5; const n = frac(o.look * 71.3) < 0.4 && !carry ? 'wave' : 'nod'; s.mood.ask(n, s.C[`${sex}_${n}`]?.seconds || 3); }          // (someone who stops before them is greeted, once)
+          if (was.still > 1.6 && by < 3.4 && by > 0.6 && Math.abs(yaw) < 1 && s.move < 0.1 && !s.met && !busy && kind !== 'call' && !o.mate && !sits && o.kind !== 'sit') { s.met = true; s.glance = 3.5; const n = frac(o.look * 71.3) < 0.4 && !carry ? 'wave' : 'nod'; s.mood.ask(n, s.C[`${sex}_${n}`]?.seconds || 3); if (frac(o.look * 91.1) < 0.6) sim?.speak(o, 'greet'); }          // (someone who stops before them is greeted, once)
           const friend = o.mate || other; if ((s.eyes -= dt) < -1.5 - 3 * frac(o.look * 7.9 + s.phase)) s.eyes = 1.2 + 2.5 * frac(o.look * 3.1 + serial * 0.013);
-          if (s.glance > 0 && by < 15) aim = yaw; else if (friend && s.eyes > 0) aim = to(friend.x, friend.z); else if (hot && !busy && s.eyes > -1 && nearDanger(hot, o.x, o.z, STARE)) aim = to(hot[0][0], hot[0][1]); if (Math.abs(aim) > 2) aim = 0;
-          s.gaze += (Math.max(-1.1, Math.min(1.1, aim)) - s.gaze) * (1 - Math.exp(-dt * 5));
+          if (s.glance > 0 && by < 15) aim = yaw; else if (friend && s.eyes > 0) aim = to(friend.x, friend.z); else if (hot && !busy && s.eyes > -1 && nearDanger(hot, o.x, o.z, STARE)) aim = to(hot[0][0], hot[0][1]);
+          else if (s.move > 0.5 && !busy) { const a = Math.atan2(Math.sin(o.toward - o.heading), Math.cos(o.toward - o.heading)); if (Math.abs(a) > 0.25) aim = a; else { if ((s.about = (s.about ?? 3) - dt) < 0) { s.about = 2.5 + 5 * frac(s.about * 57.3 + o.look * 17 + serial * 0.007); s.aside = frac(serial * 0.137 + o.look * 41) < 0.55 ? (frac(serial * 0.271 + o.look * 23) - 0.5) * 1.7 : 0; } aim = s.about > 1.6 ? 0 : s.aside || 0; } }          // (who walks looks round the corner before they turn, and now and then at the shops)
+          if (o.regard) aim = to(o.regard[0], o.regard[1]); if (Math.abs(aim) > 2.2) aim = o.regard ? Math.sign(aim) * 1.3 : 0; const far = o.regard ? 1.35 : 1.1;
+          s.gaze += (Math.max(-far, Math.min(far, aim)) - s.gaze) * (1 - Math.exp(-dt * 5));
           if (Math.abs(s.gaze) > 0.01) { turnWorld(rig.byName.Neck, qr.setFromAxisAngle(UP, s.gaze * 0.25)); turnWorld(rig.byName.Head, qr.setFromAxisAngle(UP, s.gaze * 0.4)); } rig.face.y = Math.max(-1, Math.min(1, s.gaze * 1.6));
         } else rig.face.set(0, 0);
         // what they hold: a telephone in the higher hand, its face to the eyes; a cup upright; a bag that hangs; an umbrella over the head
