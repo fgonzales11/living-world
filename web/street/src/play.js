@@ -103,7 +103,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     mount = mounts[kind]; mount.group.visible = true;
   }
   // the few people and cars that are about (street-life.js)
-  const life = withAnimals(createStreetLife({ lite, code, warm }), { lite, code, warm }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group); const sound = createSoundscape({ lite }), heard = {}, crackle = { of: null, arc: null };
+  const life = withAnimals(createStreetLife({ lite, code, warm }), { lite, code, warm }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group); const sound = createSoundscape({ lite }), heard = {}, sexOf = o => life.folk?.states.get(o.id)?.rig.body.info.sex, crackle = { of: null, arc: null };
 
   let world = null, policy = 'free', spawn = null, following = true;
   let mixer = null, actions = {}, active = null, mode = null, model = null, modelTurn = 0, loadVersion = 0;
@@ -862,7 +862,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       mixer?.update(dt);
       Object.assign(me, player.position, { heading, lamps: riding && !code && kind !== 'horse', pitch: ride.pitch || 0, v: riding ? ride.v : 0, half: riding ? { motorcycle: 0.4, car: 0.85, horse: 0.4 }[kind] : 0.3, long: riding ? { motorcycle: 1, car: 1.9, horse: 1.3 }[kind] : 0.3 }); life.update(dt, me, camera);
       if (sound.on) { if (crackle.of !== world) { crackle.of = world; crackle.arc = world.incident ? world.environment.getObjectByName('Incident')?.userData.arc : null; }          // what there is to hear of all that (soundscape.js)
-        sound.update(dt, Object.assign(heard, { world, me, camera, cars: life.sim.cars, people: life.sim.people, standing: life.folk?.standing || [], ride: riding ? kind : null, grounded, wind: wind.value, time: lifeTime.value, arc: crackle.arc?.level || 0 })); }
+        sound.update(dt, Object.assign(heard, { world, me, camera, cars: life.sim.cars, people: life.sim.people, standing: life.folk?.standing || [], barks: life.sim.barks.heard, sexOf, ride: riding ? kind : null, grounded, wind: wind.value, time: lifeTime.value, arc: crackle.arc?.level || 0 })); }
       pipeline.movers = whoMoves(avatar, me, life.sim.cars, life.sim.people, KINDS);
       puffs.userData.update(dt);
       if (following && spawn) {
@@ -972,7 +972,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     ride: { get on() { return riding; }, get kind() { return kind; }, kinds: Object.keys(RIDES), get speed() { return ride.v; }, /** no faster than this under power, for a stretch that is not built yet */ set limit(v) { slowTo = v; }, get bike() { return mount?.group || null; }, toggle: toggleRide, choose: chooseRide, set onRide(f) { onRide = f; } },
     /** The people and cars about: share is how much of the usual number there is, 0 for none. */
     people: { stats: peopleStats, get folk() { return life.folk; }, get player() { return walker; }, get drawing() { return { ...renderer.info.memory, ...renderer.info.render }; } },
-    life: { get cars() { return life.sim.cars; }, get fleet() { return life.fleet; }, get kerb() { return life.kerb; }, get people() { return life.sim.people; }, get lanes() { return life.sim.lanes; }, get walks() { return life.sim.walks; }, get share() { return life.sim.share; }, set share(v) { life.sim.share = v; }, group: life.group, animals: life.animals },
+    life: { get sim() { return life.sim; }, get cars() { return life.sim.cars; }, get fleet() { return life.fleet; }, get kerb() { return life.kerb; }, get people() { return life.sim.people; }, get lanes() { return life.sim.lanes; }, get walks() { return life.sim.walks; }, get share() { return life.sim.share; }, set share(v) { life.sim.share = v; }, group: life.group, animals: life.animals },
     /** Where the thumb is on the stick, and a button held: 'Space' jumps, or stops the motorcycle. */
     setStick(x, y) { stick.x = x; stick.y = y; },
     press(code, down) { if (!down) return void keys.delete(code); if (code === 'Space') jumpRequested = true; keys.add(code); },

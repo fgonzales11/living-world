@@ -1,4 +1,5 @@
-// What one hears in the street: quietly, and made here out of noise and tones (Web Audio), so there is nothing to fetch and nobody's recording to credit.
+// What one hears in the street: quietly, and made here out of noise and tones (Web Audio), so there is nothing to fetch and nobody's recording to credit;
+// but for the few words people say when something happens (manners.js BARKS), which a speech model has spoken beforehand (tools/make-voices.py).
 // It follows what is on screen: the traffic that is there, how hard it blows and through how many trees, rain, water near by, birds by the hour and the season,
 // crickets on a warm evening, people who talk, footsteps on the ground there is, and whatever one rides. hear() is arithmetic (what is loud, from what is known of
 // the place; tests/sound.mjs); createSoundscape() plays it. A browser lets a page be heard only after a touch or a key: until then there is no sound and no cost.
@@ -8,7 +9,7 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), hyp = Math.hypot
 const GREEN = new Set([C.GRASS, C.WOOD, C.FARM, C.CEMETERY]), LOOSE = new Set([C.SAND, C.FOOTPATH, C.LOT]);
 /** How loud each layer is at most (1 = full scale). Everything is subtle: together they stay some 30 dB below full scale. */
 const LEVEL = 0.62;          // (the limiter after it adds some 8 dB of its own)
-export const LOUD = { hum: 0.065, wash: 0.036, wind: 0.07, leaves: 0.017, water: 0.05, rain: 0.04, crickets: 0.007, voices: 0.024, car: 0.075, tram: 0.09, step: 0.14, bird: 0.06, ride: 0.05, arc: 0.16 };
+export const LOUD = { hum: 0.065, wash: 0.036, wind: 0.07, leaves: 0.017, water: 0.05, rain: 0.04, crickets: 0.007, voices: 0.024, car: 0.075, tram: 0.09, step: 0.14, bird: 0.06, ride: 0.05, arc: 0.16, words: 0.3 };
 
 /** What lies round a place: trees near (0..1), green ground (0..1), how near water is (0..1) and how much of it (0..1), how near a busy road is (0..1). ears: { x, z }. */
 export function around(surface, ears) {
@@ -86,6 +87,14 @@ export function createSoundscape({ lite = false, volume = 0.6, context = null, l
     else for (let k = 0; k < 4; k++) hit(p, { f: (1500 + random() * 2200) * r, q: 0.9, loud: v * (0.25 + random() * 0.35), long: 0.04 + random() * 0.04, at: k * 0.022 });
     if (ground.wet) hit(p, { f: 3300 * r, q: 0.5, loud: v * 0.35, long: 0.11, at: 0.01 });
   }
+  // what people say (manners.js): each line kept once it has been heard. Where English is not what is spoken only what is an exclamation anywhere
+  let lines = null; const cut = new Map(), last = { id: 0 }, ANYWHERE = { startle: 'oh', flee: 'whoa', bump: 'oh', wire: 'hm' };
+  const words = () => (lines ??= Promise.all(['voices.json', 'voices.bin'].map((n, i) => fetch(new URL(`../models/people/${n}`, import.meta.url)).then(r => r.ok ? i ? r.arrayBuffer() : r.json() : Promise.reject(new Error(`${n} ${r.status}`))))).catch(() => null));
+  async function speak(b, h, sex, english) {
+    const at = ctx.currentTime, line = english ? b.line : ANYWHERE[b.kind]; if (!line) return; const got = await words(); if (!got) return; const [info, bin] = got, list = info.clips.filter(c => c.line === line && c.sex === sex); if (!list.length) return; const own = v => v - Math.floor(v), clip = list[Math.floor(own((b.look || 0) * 19.7) * list.length)];
+    let sound = cut.get(clip); if (!sound) cut.set(clip, sound = ctx.decodeAudioData(bin.slice(clip.at, clip.at + clip.size)).catch(() => null)); sound = await sound; if (!sound || !awake || ctx.currentTime - at > 0.9) return;          // (too late to be an answer: the next time it is ready)
+    const s = ctx.createBufferSource(), p = pan(master), g = gain(h.loud * LOUD.words * 4, p), dull = filter('lowpass', 1500 + 6500 * h.loud, 0.4, g); p.pan.value = clamp(h.side, -0.9, 0.9); s.buffer = sound; s.playbackRate.value = 0.95 + 0.1 * own((b.look || 0) * 37.1); s.connect(dull); s.start(); s.onended = () => { p.disconnect(); }; S.said = (S.said || 0) + 1;
+  }
   /** A bird somewhere in the trees: a sparrow's chirps, a thrush's few whistled notes, or a pigeon. */
   function sing(green) {
     S.songs++; const kind = random(), far = 0.3 + random() * 0.7, p = pan(master); p.pan.value = random() * 1.6 - 0.8; const g = gain(LOUD.bird * far, p), t0 = ctx.currentTime + 0.02; let t = t0;
@@ -123,6 +132,9 @@ export function createSoundscape({ lite = false, volume = 0.6, context = null, l
     // the footsteps of the two nearest who walk
     const close = q.people.filter(o => o.v > 0.4 && hyp(o.x - ears.x, o.z - ears.z) < 9).sort((a, b) => hyp(a.x - ears.x, a.z - ears.z) - hyp(b.x - ears.x, b.z - ears.z)).slice(0, lite ? 1 : 3); for (const id of feet.keys()) if (!close.some(o => o.id === id)) feet.delete(id);
     if (down > 0.5) for (const o of close) { let m = (feet.get(o.id) ?? random() * 0.6) + o.v * dt; if (m > pacing(o.v)) { m = 0; const h = hearAt(o, ears, 2.6); step('foot', h.loud * 0.75, h.side, footing(surface.classAt(o.x, o.z), weather)); } feet.set(o.id, m); }
+    if (!lines && q.barks && close.length) void words();          // (fetched when the first of them comes near, so that the word is there when it is wanted)
+    // a word from someone who is startled, bumped into or greets
+    for (const b of q.barks || []) if (b.id > last.id) { last.id = b.id; const h = hearAt(b.who, ears, 3.2); if (h.d < 24 && down > 0.5) { const region = world.scene?.region; void speak(b, h, q.sexOf?.(b.who) || (b.look > 0.5 ? 'm' : 'f'), !!region && (!region.words || region.words === 'en')); } }
     if ((bird -= dt * L.birds / 60) <= 0) { bird = 0.35 + random() * 1.3; if (L.birds > 0) sing(place.green + place.trees); }
     // a line that has come down: a buzz of the mains and the spit of the arc
     const lay = world.incident, level = lay ? q.arc ?? 0 : 0; if (lay && (level > 0.01 || arc)) { arc ??= lasting.arc(); const h = hearAt({ x: lay.tip[0], y: lay.tip[1], z: lay.tip[2] }, ears, 9); put(arc.g.gain, h.loud * (level > 0.01 ? 0.12 + 0.88 * Math.min(1, level) : 0) * LOUD.arc * 4 * down, 0.02); put(arc.p.pan, clamp(h.side, -0.9, 0.9)); put(arc.spit.gain, random() < 0.4 ? 0.9 : 0.2, 0.01); }

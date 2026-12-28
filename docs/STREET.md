@@ -21,7 +21,7 @@ graphics card, start at *low*. The levels are one table, `QUALITY` in `web/stree
 
 | | ultra | high | medium | low |
 |---|---|---|---|---|
-| People, cars, animals about at once | 24, 14, 12 | 16, 10, 8 | 10, 7, 4 | 6, 5, 2 |
+| People (walking and standing), cars, animals about at once | 17 + 5, 14, 12 | 11 + 4, 10, 8 | 7 + 2, 7, 4 | 4 + 1, 5, 2 |
 | Finest shapes within | 45 m | 28 m | 16 m | 8 m |
 | Trees in some form, leaf by leaf, standing grass | 1500, 160, 60 m | 900, 90, 35 m | 600, 50, 20 m | 350, 25, 8 m |
 | Water | light on the bed | breaking crests | swell and foam | a rippled sheet |
@@ -38,13 +38,18 @@ free libraries ([who made what](../web/street/ASSETS.md)).
 red lights and level crossings, take a junction one at a time and stop for whoever is in the way. Others stand along the kerb where a whole car fits between kerb and lane; they stay the same cars in the same
 places when one walks on into the next square, and none comes or goes close by. The people walk round their block, step aside, go round whoever stands about and pass each other on the right. All are invented; none stands for anyone real.
 
-**What people do.** Everyone has an errand, by the hour and the weather (`web/street/src/manners.js`): to work, shopping, a stroll, home, on the telephone. It sets their pace, what they carry (a cup, a shopping bag, a telephone, an umbrella
-in the rain) and what they stop for: a window, a message, a picture, a few words with a friend. Some walk two and two, abreast where the pavement is wide enough and one behind the other where it is not. Two who talk take turns; those who
-stand shift their weight and look about; whoever sits on a bench gets up after a while and walks on, and someone who walks by may sit down. Fewer are out at night and in the rain, and nobody sits on a wet bench. Someone may nod or wave to
-a visitor who stops before them. Near a wire that is down people stop, look, and turn back ten metres off. Nobody stands in a road, as before.
+**What people do.** People come out of a door, go somewhere, and go in at another; most of those who are out are on their way, and only a few stand or sit. A map draws a pavement or a path in short bits, some of them over
+a road; `web/street/src/wayfinding.js` cuts them to what can be walked and joins their ends, so that nobody turns round where a bit stops, and people choose among the ways that lead on, rather one they have not been along. They do not cross roads.
+Everyone has an errand, by the hour and the weather (`web/street/src/manners.js`): to work, shopping, a stroll, home, on the telephone. It sets how far and how fast they go, what they carry (a cup, a shopping bag, a telephone, an umbrella in the rain) and
+how their needs grow: for a rest, a look at the shops, company, something to see to. What the street has to offer meets them: a bench (some read their telephone there), a shop window, a bus stop, a friend, and in the rain, for whoever has no
+umbrella, an awning. Some walk in twos and threes. Nobody walks like a ruler: pace and line vary a little, corners are cut, the head turns before the body, and people step aside early for each other and for the visitor.
+
+What frightens them does so by degrees: they look, they stop and step back, they run, to a door if there is one; others who hear it look round; and for some twenty seconds afterwards they walk faster and look over their shoulder. That is so for a
+vehicle that is ridden at them or along the pavement. Near a wire that is down they stop, look, and turn back ten metres off. Whoever is walked into, startled or greeted may say a word or two (heard, not written; in English where that
+is spoken, elsewhere only an exclamation), nobody twice within half a minute. Beyond 45 metres (28 on a phone) people are only moved along their way. Nobody stands in a road, as before.
 
 **Sound.** The street can be heard, quietly: traffic, the wind and the leaves, rain, water near by, birds in the morning, crickets on a warm evening, people who talk, footsteps on the ground there is, trams, whatever one rides, and the arc of a
-downed line. It is all made in the browser out of noise and tones (`web/street/src/soundscape.js`); no recording is fetched. A browser lets a page be heard only after a click, a touch or a key, so it begins then. *Sounds of the street* in the
+downed line. It is made in the browser out of noise and tones (`web/street/src/soundscape.js`); only the words people say are fetched (half a megabyte, when the first of them comes near): a speech model spoke them beforehand (`web/street/tools/make-voices.py`). A browser lets a page be heard only after a click, a touch or a key, so it begins then. *Sounds of the street* in the
 settings panel makes it louder, softer or silent, and is remembered. `node web/street/tools/hear.mjs [folder]` measures fourteen scenes without loudspeakers and writes them as .wav files.
 
 ## A windy day, and a line brought down
@@ -90,7 +95,8 @@ It is an impression of the place, not a survey: a building has the right shape a
 | `web/src/ui/enter.ts` | the button on the map |
 | `web/street/src/style/code-look.js`, `code-signs.js`, `rider.js` | the Matrix streets: the writing, the signs, the rider |
 | `web/street/src/ride.js`, `mounts.js`, `rider.js` | how each mount goes, the car and the horse, the motorcycle |
-| `web/street/src/manners.js`, `soundscape.js` | what people are about, and what one hears |
+| `web/street/src/manners.js`, `soundscape.js` | what people are about, need, fear and say, and what one hears |
+| `web/street/src/wayfinding.js` | how people find their way along pavements and paths |
 | `web/street/src/traffic.js`, `street-life.js` | the cars and people about: where they go, and how they are drawn |
 | `web/street/src/kerb-parking.js` | the cars along the kerb: where one may stand, which stand near, and how they are carried into the next square |
 | `web/street/src/people.js`, `vehicles.js`, `animals.js`, `creatures.js` | their bodies: files, levels of detail, movement and light |
