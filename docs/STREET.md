@@ -12,6 +12,9 @@ character (GLB), photographs and video, and exports. On a phone or a tablet a st
 and a finger anywhere else looks round. While one goes on, the next square is fetched and built between the
 frames of this one, and takes its place in one frame when it is ready.
 
+**The small round map** at the lower left shows the streets, buildings, water and green within 125 m, with the names of the streets, and oneself in the middle. It turns with the view: what is ahead is up, and N on its rim
+is north. On a phone it sits above the stick, or beside it when the phone is held sideways. It is hidden while the Town panel is open and in photo mode.
+
 **How real it looks.** It starts at the finest of four levels, *ultra-realistic*, and goes down one level by itself whenever the frames come too slowly for a few seconds. "Realism" in the Town panel
 chooses a level, and the box under it stops the stepping down; "Trees and plants up to" sets how far vegetation is drawn, apart from the level. All are kept for the next visit. A phone or tablet, and a computer without a
 graphics card, start at *low*. The levels are one table, `QUALITY` in `web/street/src/style/quality.js`:
@@ -72,6 +75,7 @@ It is an impression of the place, not a survey: a building has the right shape a
 | `web/src/street/walk.ts` | when the next square is asked for, and where |
 | `web/src/street/raw.ts`, `reader.ts`, `town.worker.ts` | Overture tiles → HakoniwaCity's `raw.json`, read in a worker |
 | `web/street/src/steps.js`, `prepare` in `app.js`, `background` and `ready` in `play.js` | building the next square a few milliseconds at a time |
+| `web/src/street/minimap.ts`, `plan.ts` | the small round map, and what it draws past the square's edge |
 | `web/src/street/terrain.ts` | the ground |
 | `web/src/street/region.ts` | a country's preset, side of the road and language |
 | `web/src/ui/enter.ts` | the button on the map |
