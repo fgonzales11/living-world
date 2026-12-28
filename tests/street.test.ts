@@ -19,6 +19,10 @@ describe('a windy day and a line brought down', () => {
     expect(readStart('?at=1,2').wind).toBeNull(); expect(readStart('?at=1,2&wind=gale').wind).toBe(WIND.gale); expect(readStart('?at=1,2&wind=1.5').wind).toBe(1.5);
     expect(readStart('?at=1,2&wind=99').wind).toBe(4); expect(readStart('?at=1,2&wind=storm').wind).toBeNull(); expect(readStart('?at=1,2&wind=gale&basemap=matrix').wind).toBeNull();
   });
+  it('reads a ride, which has its own place', () => {
+    const s = readStart('?ride=giant-dipper'); expect(s.ride).toBe('giant-dipper'); expect(s.at).toEqual({ lat: 36.96436, lon: -122.0161 }); expect(readStart('?at=48.857,2.359&ride=giant-dipper').at!.lat).toBeCloseTo(36.964, 2);
+    expect(readStart('?at=36.9640,-122.0160&ride=giant-dipper').at).toEqual({ lat: 36.964, lon: -122.016 }); expect(readStart('?ride=ferris').ride).toBeUndefined(); expect(readStart('?at=1,2&ride=giant-dipper&basemap=matrix').ride).toBeUndefined();
+  });
   it('reads a downed line, which comes with a wind', () => {
     const s = readStart('?at=38.5788,-122.5797&incident=downed-line&line=38.5788,-122.5800;38.5788,-122.5790');
     expect(s.incident).toEqual({ kind: 'downed-line', at: { lat: 38.5788, lon: -122.5797 }, line: [{ lat: 38.5788, lon: -122.58 }, { lat: 38.5788, lon: -122.579 }] }); expect(s.wind).toBe(WIND.windy);

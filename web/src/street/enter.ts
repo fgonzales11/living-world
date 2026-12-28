@@ -9,6 +9,7 @@
  *   &wind=gale                                   how hard it blows: calm, breeze, windy, gale, or a number (1 is the usual breeze)
  *   &incident=downed-line&line=38.58,-122.58;38.581,-122.58   a limb has broken off a tree and brought down a wire, which arcs where one enters
  *                                                (street/src/incident.js); line: two points the line runs through, else it follows the nearest street
+ *   &ride=giant-dipper                           straight into the front seat of the Giant Dipper on Santa Cruz's Boardwalk (needs no at)
  *   &there=38.58,-122.58                         where the incident is, if one enters elsewhere; else it is where one enters
  *
  * A town is a square, but the walk does not end at its edge: near it, the square around where one is going is fetched and built, and one walks on.
@@ -23,7 +24,7 @@ import { search } from '../stream/goto.ts';
 import { makeFrame, toLat, toLon, toN, toX } from '../stream/frame.ts';
 import type { Ask, Town } from './raw.ts';
 import { readTown } from './reader.ts';
-import { readStart, nextTown, runway, leftIn, fits, easeOff, stickAt, incidentIn, SIDE, SIDE_LITE, type Start } from './walk.ts';
+import { readStart, nextTown, runway, leftIn, fits, easeOff, stickAt, incidentIn, DIPPER, SIDE, SIDE_LITE, type Start } from './walk.ts';
 import { createMinimap } from './minimap.ts';
 import { isTouch } from '../engine/device.ts';
 
@@ -84,6 +85,20 @@ function rideButton(ride: Ride) {
   el('rides').replaceChildren(...buttons.map(({ b }) => b)); el('ride').onclick = back(() => ride.toggle()); ride.onRide = show; show(ride.on ? 'riding' : 'walking', ride.kind);
 }
 
+// ---------------------------------------------------------------- the Giant Dipper on Santa Cruz's Boardwalk (web/street/src/boardwalk): a button where one can get on it, and what one needs aboard
+interface Coaster { here: boolean; on: boolean; outside: boolean; far: number; near: number; gate: [number, number] | null; board(): boolean; leave(): void; view(): boolean; onChange: (what: 'aboard' | 'left' | 'view') => void }
+let boarded = !start.ride;                                                                                                       // (whether the ride the address asks for has been given)
+function dipperButtons(coaster: Coaster) {
+  const get = el('dipper') as HTMLButtonElement, view = el('dipper-view') as HTMLButtonElement, key = (k: string) => Object.assign(document.createElement('kbd'), { textContent: k }), focus = () => el('view').querySelector('canvas')?.focus(); let was = '';
+  const draw = () => {
+    const now = coaster.on ? (coaster.outside ? 'out' : 'in') : coaster.here && coaster.far < coaster.near ? 'near' : ''; if (now === was) return; was = now; document.body.classList.toggle('aboard', coaster.on);
+    get.hidden = !now; get.setAttribute('aria-pressed', String(coaster.on)); get.replaceChildren(coaster.on ? 'Get off' : 'Ride the Giant Dipper', key(coaster.on ? 'F' : 'R')); view.hidden = !coaster.on; view.replaceChildren(coaster.outside ? 'Front seat' : 'See the train', key('C'));
+  };
+  get.onclick = () => { if (coaster.on) coaster.leave(); else { showAbout(false); coaster.board(); } draw(); focus(); }; view.onclick = () => { coaster.view(); draw(); focus(); };
+  coaster.onChange = (what) => { draw(); if (what === 'aboard') { showAbout(false); show(false); notice(touch ? 'Drag to look around' : 'Drag to look around. C: see the train. F: get off'); } }; clearInterval(dipperTimer); dipperTimer = window.setInterval(draw, 300); draw();
+}
+let dipperTimer = 0;
+
 // ---------------------------------------------------------------- a thumb on the stick, and a button to jump or to brake
 if (touch) {
   document.body.classList.add('touch');
@@ -100,7 +115,7 @@ let current: { game: any; state: any } | null = null;
  *  (style/lighten.js), so it cannot be sent again: the page is opened afresh where one stands, at the hour chosen. Once: a card that keeps failing is left alone. */
 function comeBack() {
   const now = Date.now(), last = Number(sessionStorage.getItem('lb.street.back') || 0); if (now - last < 60000) return; sessionStorage.setItem('lb.street.back', String(now));
-  const w = where(), q = new URLSearchParams(location.search), hour = (document.getElementById('time') as HTMLInputElement | null)?.value;
+  const w = where(), q = new URLSearchParams(location.search); q.delete('ride'); const hour = (document.getElementById('time') as HTMLInputElement | null)?.value;
   if (w) { q.set('at', `${w.lat.toFixed(5)},${w.lon.toFixed(5)}`); if (w.raw.name) q.set('name', w.raw.name); } if (hour && !start.matrix) q.set('hour', hour);
   if (start.incident) q.set('there', `${start.incident.at.lat},${start.incident.at.lon}`);                                          // what has happened stays where it was
   location.replace(`${location.pathname}?${q}`);
@@ -125,7 +140,8 @@ g.HAKONIWA_START = {
   },
   onTown(at: { game: any; state: any }) {
     if (!current) at.game.canvas.addEventListener('webglcontextrestored', comeBack);
-    current = at; unveil(); rideButton(at.game.ride);
+    current = at; unveil(); rideButton(at.game.ride); dipperButtons(at.game.coaster);
+    if (!boarded && at.game.coaster.gate) { boarded = true; at.game.goTo(...at.game.coaster.gate); at.game.coaster.board(); }
     // where something has happened one arrives beside it, looking at it: once, not again when the hour or the weather is changed
     const inc = at.state.world?.incident; if (inc && !shown) { shown = true; if (at.game.goTo(inc.stand[0], inc.stand[1])) { const p = at.game.player.position; at.game.face(inc.look[0] - p.x, inc.look[1] - p.z, true); lookUp(at.game, inc); } }   // (true: the camera comes round behind, so that the view is of it too)
   },
@@ -163,7 +179,7 @@ async function bring(mine: Ahead, name: string, size: number, f: ReturnType<type
   } catch (e) { console.warn('the next streets could not be reached', e); waitUntil = performance.now() + 15000; if (ahead === mine) ahead = null; }
 }
 async function walkOn() {
-  const w = where(); if (!w || !mine.has(w.raw) || swapping) return;
+  const w = where(); if (!w || !mine.has(w.raw) || swapping || current!.game.coaster.on) return;      // (aboard the roller coaster one comes back to where one got on)
   const game = current!.game, h = half(w.raw), riding = Boolean(game.ride.on), going = game.going as [number, number], left = runway(w.x, w.z, going, h);
   if (ahead && ahead.from !== w.raw) ahead = null;
   // it was asked for where one was going then: turned round since, one would be out of it
@@ -194,9 +210,10 @@ function showAbout(on: boolean) { if (on) show(false); about.hidden = !on; openA
 open.onclick = () => show(panel.classList.contains('closed'));
 openAbout.onclick = () => showAbout(about.hidden === true); el('close-about').onclick = () => { showAbout(false); openAbout.focus(); };
 about.addEventListener('keydown', (e) => { if (e.key === 'Escape') { showAbout(false); openAbout.focus(); } });
+const RIDE_NOTE: [string, string][] = start.at && Math.hypot((start.at.lat - DIPPER.lat) * 111, (start.at.lon - DIPPER.lon) * 89) < 12 ? [[touch ? 'Ride' : 'R', 'Ride the Giant Dipper, from the Boardwalk in front of its station']] : [];
 const CONTROLS: [string, string][] = touch
-  ? [['Stick', 'Walk or ride; push it all the way to run'], ['Drag', 'Look around'], ['Jump', 'Jump, or brake on the motorcycle and in the car']]
-  : [['W A S D', 'Walk, ride or drive (arrow keys too)'], ['Shift', 'Run, gallop or go faster'], ['Space', 'Jump, or brake on the motorcycle and in the car'], ['Drag', 'Look around'], ['1 2 3', 'Motorcycle, car, horse'], ['F', 'Get on or off']];
+  ? [['Stick', 'Walk or ride; push it all the way to run'], ['Drag', 'Look around'], ['Jump', 'Jump, or brake on the motorcycle and in the car'], ...RIDE_NOTE]
+  : [['W A S D', 'Walk, ride or drive (arrow keys too)'], ['Shift', 'Run, gallop or go faster'], ['Space', 'Jump, or brake on the motorcycle and in the car'], ['Drag', 'Look around'], ['1 2 3', 'Motorcycle, car, horse'], ['F', 'Get on or off'], ...RIDE_NOTE];
 el('controls').replaceChildren(...CONTROLS.flatMap(([a, b]) => [Object.assign(document.createElement('dt'), { textContent: a }), Object.assign(document.createElement('dd'), { textContent: b })]));
 
 // the faces of the signs, before the first sign is painted

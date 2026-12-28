@@ -12,6 +12,7 @@
  * The city's facts, which a baked city reads from cities/<id>/city.json, are put together here and left in a global for
  * shared/city.ts; then the workers are started and the page proper is loaded.
  */
+import { boardwalkIn } from '../../street/src/boardwalk/clearing.js';
 import type { Packed } from './hung.ts';
 import { nearCalifornia, VIDEO } from '../../../shared/cameras.ts';
 import { install } from './live.ts';
@@ -98,3 +99,4 @@ void import('./cams.ts').then((m) => m.mount({ lat, lon, half }, (globalThis as 
 void import('./goto.ts').then((m) => m.mount({ lat, lon, half, name }, kept));
 void import('./imagery.ts').then((m) => m.mount({ lat, lon, half }));
 { const s = guide?.tour.stops.find((q) => q.n === SIGN); if (s) void import('./sign.ts').then((m) => m.mount((globalThis as any).lb.e, s.x, s.z)); }
+{ const at = boardwalkIn(lat, lon, reach); if (at) void import('./boardwalk.ts').then((m) => m.mount((globalThis as any).lb.e, at[0], at[1])); }
