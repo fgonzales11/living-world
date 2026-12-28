@@ -49,3 +49,5 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
   shoreline follows the map more closely (`raw.outside.shore`), and the ground under its edge (`world`) closes the gaps through which one saw the bed.
   The sea out there stands at the level its sand came down to, also where next to none of it lies inside the square; a lagoon behind the beach or a fountain at the edge does not lift it. Mapped roads and bluffs out there keep their height.
 - **Seas below zero, and piers.** `src/waterline.js` takes the sea's level from its own shore (Baku lies below zero); `src/quays.js` gives a pier one unbroken edge and keeps it level to its end.
+- **People with something to do, and sound.** `src/manners.js` (new; used in `traffic`, `people`, `street-life`): errands, stops, pairs, turns in a talk, sitting down and getting up, a berth for a live wire; more recorded movements in
+  `models/people/clips.bin`; cups, bags, telephones and umbrellas in hand. `src/soundscape.js` (new; used in `play`, `app`): the sound of the street, made in the browser. Tests: `tests/manners.mjs`, `tests/sound.mjs`; `tools/hear.mjs` measures the sound.

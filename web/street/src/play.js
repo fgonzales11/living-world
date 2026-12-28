@@ -6,6 +6,7 @@ import { makeRider, makeHelmeted } from './rider.js';
 import { makeRide, stepRide, fits, RIDES } from './ride.js';
 import { makeMount } from './mounts.js';
 import { createStreetLife } from './street-life.js';
+import { createSoundscape } from './soundscape.js';
 import { makePlayer, peopleStats } from './people.js';
 import { withAnimals } from './animals.js';
 import { buildCodeSigns } from './code-signs.js';
@@ -26,7 +27,7 @@ import { whoMoves } from './style/over-time.js';
 import { KINDS } from './vehicle-kinds.js';
 import { holdWall } from './style/street-glass.js';
 import { createSkyDome, advanceWind } from './style/sky.js';
-import { createPuffs, leafMark } from './life.js';
+import { createPuffs, leafMark, lifeTime, wind } from './life.js';
 import { createFollowRig } from './style/follow-rig.mjs';
 
 // What a finish changes in the light itself, per weather: sky colours, sun (key), sky light (fill), reflections (env). See also FINISH_LOOK in post-pipeline.js.
@@ -102,7 +103,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     mount = mounts[kind]; mount.group.visible = true;
   }
   // the few people and cars that are about (street-life.js)
-  const life = withAnimals(createStreetLife({ lite, code, warm }), { lite, code, warm }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group);
+  const life = withAnimals(createStreetLife({ lite, code, warm }), { lite, code, warm }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group); const sound = createSoundscape({ lite }), heard = {}, crackle = { of: null, arc: null };
 
   let world = null, policy = 'free', spawn = null, following = true;
   let mixer = null, actions = {}, active = null, mode = null, model = null, modelTurn = 0, loadVersion = 0;
@@ -859,7 +860,10 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       if (!model && dt > 0) { const went = Math.hypot(player.position.x - was.x, player.position.z - was.z) / dt; walker.update(dt, went < 25 ? went : 0, !grounded, seat, ride.steer, Object.assign(pose, SEATS[kind], { x: mount?.seatX || 0, y: SEATS[kind].y + (mount?.lift || 0), chest: SEATS[kind].chest - (mount?.rock || 0) * 0.7 })); } was.copy(player.position);
       avatar.position.y = model && riding ? { motorcycle: 0, car: -0.35, horse: 0.62 }[kind] : 0;                                // (a character of one's own has no sitting pose: it stands in the car and on the horse)
       mixer?.update(dt);
-      Object.assign(me, player.position, { heading, lamps: riding && !code && kind !== 'horse', pitch: ride.pitch || 0, v: riding ? ride.v : 0, half: riding ? { motorcycle: 0.4, car: 0.85, horse: 0.4 }[kind] : 0.3, long: riding ? { motorcycle: 1, car: 1.9, horse: 1.3 }[kind] : 0.3 }); life.update(dt, me, camera); pipeline.movers = whoMoves(avatar, me, life.sim.cars, life.sim.people, KINDS);
+      Object.assign(me, player.position, { heading, lamps: riding && !code && kind !== 'horse', pitch: ride.pitch || 0, v: riding ? ride.v : 0, half: riding ? { motorcycle: 0.4, car: 0.85, horse: 0.4 }[kind] : 0.3, long: riding ? { motorcycle: 1, car: 1.9, horse: 1.3 }[kind] : 0.3 }); life.update(dt, me, camera);
+      if (sound.on) { if (crackle.of !== world) { crackle.of = world; crackle.arc = world.incident ? world.environment.getObjectByName('Incident')?.userData.arc : null; }          // what there is to hear of all that (soundscape.js)
+        sound.update(dt, Object.assign(heard, { world, me, camera, cars: life.sim.cars, people: life.sim.people, standing: life.folk?.standing || [], ride: riding ? kind : null, grounded, wind: wind.value, time: lifeTime.value, arc: crackle.arc?.level || 0 })); }
+      pipeline.movers = whoMoves(avatar, me, life.sim.cars, life.sim.people, KINDS);
       puffs.userData.update(dt);
       if (following && spawn) {
         const r = rig.update({ x: player.position.x, y: player.position.y, z: player.position.z, heading }, dt, { grounded });
@@ -960,7 +964,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       const back = Math.min(Math.max(was, 2.5), Math.max(2.5, clearRun(player.position.x, player.position.z, -sin, -cos, 14) - 0.6));
       camera.position.set(controls.target.x - sin * back, controls.target.y + 1.2 + back * 0.22, controls.target.z - cos * back); wantDistance = camera.position.distanceTo(controls.target); lastDistance = -1; controls.update(); }
     rig.reset({ x: player.position.x, y: player.position.y, z: player.position.z, heading }); return true; }
-  const api = { renderer, camera, controls, pipeline, player, canvas, setWorld, goTo, face, background, ready, set hurry(on) { hurry = on; },
+  const api = { sound, renderer, camera, controls, pipeline, player, canvas, setWorld, goTo, face, background, ready, set hurry(on) { hurry = on; },
     /** The way one is going, as [x, z] in metres a second. */
     get going() { return riding ? [Math.sin(ride.heading) * ride.v, Math.cos(ride.heading) * ride.v] : steering() && spawn ? [Math.sin(heading) * 4.6, Math.cos(heading) * 4.6] : [0, 0]; },
     /** What one rides. kind: 'motorcycle', 'car' or 'horse'. toggle(): get on or off (F); choose(kind): straight into that saddle. onRide is told what happened, 'riding', 'walking',

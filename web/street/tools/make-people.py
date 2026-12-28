@@ -3,6 +3,8 @@
 #   /home/user/bpyenv/bin/python web/street/tools/make-people.py <rocketbox checkout> [web/street/models/people] [only ids...]
 #   node web/street/tools/pack-people.mjs          (then: packs the shapes, about a third of their size)
 #
+# With `clips` in place of ids only clips.bin and the clips of people.json are written; the bodies stay as they are.
+#
 # Needs Blender as a module (bpy), numpy and Pillow. The checkout only has to hold the files named in AVATARS and CLIPS
 # (Assets/Avatars/<group>/<name>/Export/<name>.fbx and Textures/*.tga; Assets/Animations/<set>/<clip>.max.fbx).
 #
@@ -34,6 +36,19 @@ CLIPS = [  # name, set, file, kind, frames kept a second
     ('f_sprint', XY, 'f_run_fast_01', 'run', 30), ('f_talk', ST, 'f_gestic_talk_neutral_01', 'idle', 6), ('f_listen', ST, 'f_gestic_listen_neutral_01', 'idle', 6), ('f_phone', ST, 'f_cell_phone_textmessage', 'idle', 6), ('f_wait', ST, 'f_idle_waiting_01', 'idle', 6),
     ('f_idle', ST, 'f_idle_neutral_01', 'idle', 10), ('f_look', ST, 'f_idle_look_around_01', 'idle', 10), ('f_sit', ST, 'f_sit_chair_idle_neutral_01', 'sit', 0),
 ]
+# What people do besides (manners.js): name without the sex, the file without it (or one for each sex), kind. Where the library has a movement for one sex only, both take that one.
+MORE = [
+    ('talk2', 'gestic_talk_neutral_02', 'idle'), ('talk3', 'gestic_talk_relaxed_01', 'idle'), ('excited', 'gestic_talk_excited_01', 'idle'), ('nod', 'gestic_listen_accept_01', 'idle'), ('nod2', 'gestic_listen_accept_02', 'idle'),
+    ('listen2', 'gestic_listen_relaxed_01', 'idle'), ('laugh', 'gestic_laugh_low', 'idle'), ('think', 'gestic_thoughtful_01', 'idle'), ('breathe', 'idle_breathe_01', 'idle'), ('shift', 'idle_neutral_02', 'idle'),
+    ('shift2', 'idle_neutral_05', 'idle'), ('look2', 'idle_look_around_02', 'idle'), ('wait2', ('idle_waiting_02', 'idle_nervous_01'), 'idle'), ('face', 'idle_touch_face_01', 'idle'), ('hair', 'idle_touch_hair_01', 'idle'),
+    ('stretch', 'idle_stretch_arms_01', 'idle'), ('yawn', 'idle_yawn_01', 'idle'), ('photo', 'take_picture', 'idle'), ('umbrella', 'umbrella_idle_01', 'idle'), ('bag', ('hold_bag_idle', 'hold_bag_idle_01'), 'idle'),
+    ('cup', 'drink_idle', 'idle'), ('sip', 'drink_drinking', 'idle'), ('wave', 'wave_01', 'idle'), ('call', ('cell_phone_talk_01', 'm:cell_phone_talk_01'), 'idle'),
+    ('sit_breathe', 'sit_chair_breathe_01', 'seat'), ('sit_look', 'sit_chair_idle_look_around', 'seat'), ('sit_relax', 'sit_chair_idle_relaxed_01', 'seat'), ('sit_think', 'sit_chair_gestic_thoughtful', 'seat'), ('sit_face', 'sit_chair_idle_touch_face', 'seat'),
+    ('walk2', 'walk_neutral_02', 'walk'), ('slow', 'walk_slow_01', 'walk'),
+]
+for _name, _file, _kind in MORE:
+    for _i, _s in enumerate('mf'):
+        _f = _file if isinstance(_file, str) else _file[_i]; CLIPS.append((f'{_s}_{_name}', XY if _kind == 'walk' else ST, _f.replace(':', '_') if ':' in _f else f'{_s}_{_f}', _kind, 30 if _kind == 'walk' else 6))
 BONES = ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head'] + [f'{s} {b}' for s in 'LR' for b in ('Clavicle', 'UpperArm', 'Forearm', 'Hand', 'Thigh', 'Calf', 'Foot', 'Toe0')]
 LODS = [10000, 3000, 900]            # most triangles of each shape
 SIZES = {'body': 1024, 'body_n': 1024, 'head': 1024, 'head_n': 512, 'hair': 512}

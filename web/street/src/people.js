@@ -10,6 +10,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { quality } from './style/quality.js';
 import { helmet } from './rider.js';
+import { mergeColored } from './mesh.js';
+import { makeMood, makeTalk, staying, crowd, nearDanger, KEEP_OFF, STARE } from './manners.js';
 
 const file = name => new URL(`../models/people/${name}`, import.meta.url).href;
 const NB = 22, STRIDE = 3 + NB * 4, PLAYER = 'm08';
@@ -129,6 +131,11 @@ export function blend(into, other, w) {
   for (let q = 3; q < STRIDE; q += 4) { const s = into[q] * other[q] + into[q + 1] * other[q + 1] + into[q + 2] * other[q + 2] + into[q + 3] * other[q + 3] < 0 ? -w : w; into[q] = into[q] * r + other[q] * s; into[q + 1] = into[q + 1] * r + other[q + 1] * s; into[q + 2] = into[q + 2] * r + other[q + 2] * s; into[q + 3] = into[q + 3] * r + other[q + 3] * s; }
   return into;
 }
+/** As blend, but only the bones from..to (in the order of the file) take the other pose: an arm that carries something while the rest walks. */
+export function overlay(into, other, w, from, to) {
+  const r = 1 - w; for (let i = from, q = 3 + from * 4; i <= to; i++, q += 4) { const k = into[q] * other[q] + into[q + 1] * other[q + 1] + into[q + 2] * other[q + 2] + into[q + 3] * other[q + 3] < 0 ? -w : w; for (let c = 0; c < 4; c++) into[q + c] = into[q + c] * r + other[q + c] * k; }
+  return into;
+}
 export function pose(rig, p) {
   const k = 1e-4 * rig.body.tall, bones = rig.bones; rig.pelvis.position.set(rig.rest.x + p[0] * k, rig.rest.y + p[1] * k, rig.rest.z + p[2] * k);
   for (let i = 0, q = 3; i < NB; i++, q += 4) { const x = p[q], y = p[q + 1], z = p[q + 2], w = p[q + 3], l = 1 / Math.hypot(x, y, z, w); bones[i].quaternion.set(x * l, y * l, z * l, w * l); }
@@ -182,6 +189,25 @@ function plant(rig, ground, base) {
     const a = ground(F[i].x + vh.x * 0.16, F[i].z + vh.z * 0.16, base + 0.3), b = ground(F[i].x - vh.x * 0.06, F[i].z - vh.z * 0.06, base + 0.3); if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a - b) > 0.2) continue;
     const tilt = Math.atan2(a - b, 0.22) * down; if (Math.abs(tilt) > 0.02) turnWorld(foot, qr.setFromAxisAngle(side, -tilt)); }
 }
+
+// ------------------------------------------------------------------ what people have in their hands
+/** Umbrellas, cups, bags and telephones, each kind one instanced shape. put(kind, matrix, colour) while drawing, done() after it. */
+function things() {
+  const M = (x, y, z, rx = 0, ry = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, 0)), new THREE.Vector3(1, 1, 1));
+  const canopy = new THREE.LatheGeometry([[0.5, 0.62], [0.47, 0.655], [0.36, 0.735], [0.2, 0.79], [0.001, 0.815]].map(p => new THREE.Vector2(...p)), 8), rod = new THREE.CylinderGeometry(0.006, 0.006, 0.94, 6), loop = new THREE.TorusGeometry(0.055, 0.004, 4, 10, Math.PI);
+  const shapes = {
+    umbrella: mergeColored([{ geometry: canopy, color: '#ffffff' }, { geometry: rod, color: '#8b8f94', matrix: M(0, 0.36, 0) }, { geometry: new THREE.CylinderGeometry(0.014, 0.014, 0.16, 8), color: '#3a2a20', matrix: M(0, -0.03, 0) }]),
+    cup: mergeColored([{ geometry: new THREE.CylinderGeometry(0.041, 0.031, 0.11, 12), color: '#f1eee8', smooth: true }, { geometry: new THREE.CylinderGeometry(0.0405, 0.035, 0.05, 12), color: '#a9794d', matrix: M(0, 0.004, 0).scale(new THREE.Vector3(1.04, 1, 1.04)), smooth: true }, { geometry: new THREE.CylinderGeometry(0.039, 0.044, 0.014, 12), color: '#2b2522', matrix: M(0, 0.06, 0), smooth: true }]),
+    bag: mergeColored([{ geometry: new THREE.BoxGeometry(0.11, 0.3, 0.27), color: '#ffffff', matrix: M(0, -0.27, 0) }, ...[-0.04, 0.04].map(x => ({ geometry: loop, color: '#6b5a48', matrix: M(x, -0.12, 0, 0, Math.PI / 2).multiply(new THREE.Matrix4().makeScale(1, 2.1, 1)) }))]),
+    phone: mergeColored([{ geometry: new THREE.BoxGeometry(0.068, 0.14, 0.009), color: '#15171a' }]),
+  };
+  const group = new THREE.Group(); group.name = 'In hand'; const list = {}, white = new THREE.Color('#ffffff');
+  for (const [k, g] of Object.entries(shapes)) { const m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, side: k === 'umbrella' ? THREE.DoubleSide : THREE.FrontSide, roughness: k === 'phone' ? 0.25 : k === 'umbrella' ? 0.55 : 0.8, metalness: k === 'phone' ? 0.3 : 0 }), 48); m.name = `In hand: ${k}`; m.count = 0; m.frustumCulled = false; m.castShadow = k === 'umbrella' || k === 'bag'; m.setColorAt(0, white); group.add(m); list[k] = m; }
+  return { group, list, put(kind, matrix, color) { const m = list[kind]; if (m.n < 48) { m.setMatrixAt(m.n, matrix); m.setColorAt(m.n++, color ? tone.set(color) : white); } }, begin() { for (const m of Object.values(list)) m.n = 0; }, done() { for (const m of Object.values(list)) { m.count = m.n; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; } } };
+}
+const tone = new THREE.Color(), UMBRELLAS = ['#17191c', '#17191c', '#1f2b40', '#3a3f46', '#5b1f27', '#274436', '#8a8f96', '#b8a27a'], BAGS = ['#b08a5c', '#e8e4da', '#1e2023', '#2a3550', '#7d2f34', '#c9b48c'];
+// the arms in the order of the file: collar bone, upper arm, forearm, hand
+const ARM = { L: [6, 9], R: [14, 17] }, HOLDS = { umbrella: ['L', 'umbrella'], bag: ['L', 'bag'], cup: ['R', 'cup'], call: ['R', 'call'], phone: ['R', 'phone'] }, SAME = { cup: 'cup', call: 'call', phone: 'phone' };
 
 // ------------------------------------------------------------------ those who walk the pavements, and those who stand about
 const TINTS = [[1, 1, 1], [0.68, 0.77, 1], [1, 0.8, 0.66], [0.7, 0.92, 0.75], [0.56, 0.56, 0.6], [1, 0.92, 0.6], [0.9, 0.68, 0.84]], STAND = 0.75, BUSY = 1.5;   // standing and walking people for each one of quality.people
@@ -256,10 +282,10 @@ export function carryOver(standing, places, next, shift) {
     if ((o.kind === 'sit' && !seat) || Math.max(Math.abs(o.x), Math.abs(o.z)) > next.half - 3 || !afoot(next, o.x, o.z, 0.4)) standing.splice(i, 1); }
 }
 /** lite: a phone. Returns { group, has(o), most(cap), enter(town, walks, shift), blocks(x, z, y, from, body), update(dt, people, camera, frustum, me) }: see street-life.js. */
-export function createPeople({ lite = false, warm = null } = {}) {
+export function createPeople({ lite = false, warm = null, sim = null, random = Math.random } = {}) {
   const group = new THREE.Group(); group.name = 'People'; const states = new Map(), spare = new Map(), loaded = [], failed = new Set(), A = hold(), B = hold(), ball = new THREE.Sphere(new THREE.Vector3(), 1.6);
   const shades = shade(96), spot = new THREE.Matrix4(), turn = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), wide = new THREE.Vector3(); group.add(shades);
-  const phones = new THREE.InstancedMesh(new THREE.BoxGeometry(0.068, 0.14, 0.009), new THREE.MeshStandardMaterial({ color: '#15171a', roughness: 0.25, metalness: 0.3 }), 24); phones.count = 0; phones.frustumCulled = false; phones.name = 'Phones in hand'; group.add(phones);
+  const hands = things(); group.add(hands.group); const D = hold(), E = hold(), S = [new THREE.Vector3(), new THREE.Vector3()], stood = new THREE.Vector3(), sat = new THREE.Vector3(), was = { x: 0, z: 0, still: 0 }, bound = new Map();          // (bound: the places people are on their way to)
   let lib = null, loading = false, off = false, serial = 0, town = null, places = [], standing = [], tick = 0, focus = 0, names = 0;
   let cast = [];                                                             // the bodies there are to choose from: all but the one who is played
   loadLibrary().then(l => { lib = l; cast = l.people.filter(p => p.id !== PLAYER); }, () => { off = true; });
@@ -291,21 +317,60 @@ export function createPeople({ lite = false, warm = null } = {}) {
   /** Whether someone within 25 m wears the same body in the same colour. */
   const twin = (o, self) => { for (const s of states.values()) if (s !== self && s.rig.body === self.rig.body && s.tint === self.tint && Math.hypot(s.o.x - o.x, s.o.z - o.z) < 25) return true; return false; };
   function enlist(o, self = null) {
-    if (!loaded.length) return null; const { body, tint } = choose(o, self), rig = spare.get(body)?.pop() || makeRig(body, { shadow: !lite, first: lite ? 1 : 0 }), sex = body.info.sex, C = lib.clips;
-    const walks = ['stroll', 'walk', 'brisk'].map(k => C[`${sex}_${k}`]), high = 1 + (frac(o.look * 3.71) - 0.5) * 0.12, build = high * (1 + (frac(o.look * 9.17) - 0.5) * 0.1);          // six in a hundred taller or shorter, and broader or slighter
-    const walk = walks.reduce((best, c) => Math.abs(c.speed * body.tall * high - (o.pace || 1.2)) < Math.abs(best.speed * body.tall * high - (o.pace || 1.2)) ? c : best);
+    if (!loaded.length) return null; const { body, tint } = choose(o, self); if (loaded.length < 3 && loaded.length + failed.size < want()) for (const s of states.values()) if (s.rig.body === body && Math.hypot(s.o.x - o.x, s.o.z - o.z) < 4) return null;          // (two who are out together do not look the same: the second waits for another body to come)
+    const rig = spare.get(body)?.pop() || makeRig(body, { shadow: !lite, first: lite ? 1 : 0 }), sex = body.info.sex, C = lib.clips;
+    const high = 1 + (frac(o.look * 3.71) - 0.5) * 0.12, build = high * (1 + (frac(o.look * 9.17) - 0.5) * 0.1);          // six in a hundred taller or shorter, and broader or slighter
     rig.tint.setRGB(...TINTS[tint]); rig.root.scale.set(build, high, build); group.add(rig.root);
-    const idle = C[`${sex}_${o.kind || (frac(o.look * 17.7) < 0.5 ? 'idle' : 'look')}`] || C[`${sex}_idle`];
-    return { o, rig, tint, bodies: loaded.length, far: 0, walk, idle, phone: o.kind === 'phone', phase: frac(o.look * 37.9), still: frac(o.look * 11.3), move: o.v > 0.3 ? 1 : 0, seen: 0, turn: Math.floor(frac(o.look * 61.7) * 45), lids: 1 + 4 * frac(o.look * 23.9), glance: 0, gaze: 0 };
+    return { o, rig, tint, bodies: loaded.length, far: 0, walk: gaitOf(o, body, high), mood: makeMood(o.look, random), cur: null, old: null, x: 1, hold: 0, talk: 0, phase: frac(o.look * 37.9), move: o.v > 0.3 ? 1 : 0, down: o.kind === 'sit' && !o.came ? 1 : 0, seen: 0, turn: Math.floor(frac(o.look * 61.7) * 45), lids: 1 + 4 * frac(o.look * 23.9), glance: 0, gaze: 0, eyes: 0, C };
   }
+  /** The recorded walk for someone's pace, and among those that fit equally well one of their own. */
+  function gaitOf(o, body, high) {
+    const v = o.pace || 1.2, sex = body.info.sex, off = ['slow', 'stroll', 'walk', 'walk2', 'brisk'].map(k => lib.clips[`${sex}_${k}`]).filter(Boolean).map(c => [c, Math.abs(c.speed * body.tall * high - v)]).sort((a, b) => a[1] - b[1]), near = off.filter(q => q[1] < off[0][1] + 0.12);
+    return near[Math.floor(frac(o.look * 83.1) * near.length)][0];
+  }
+  /** Goes over to a movement: from the one there is, within half a second. A pose comes out in `into`. */
+  function play(s, name, dt, into) {
+    const sex = s.rig.body.info.sex, clip = s.C[`${sex}_${name}`] || s.C[`${sex}_idle`], step = q => { q.t += dt / (q.clip.seconds || 1); };
+    if (!s.cur || s.cur.clip !== clip) { s.old = s.cur; s.x = s.old ? 0 : 1; s.cur = { clip, t: name === s.mood.once ? 0 : frac(s.o.look * 11.3) }; }
+    step(s.cur); sample(s.cur.clip, s.cur.t, into); if (s.x < 1) { s.x = Math.min(1, s.x + dt / 0.55); step(s.old); blend(into, sample(s.old.clip, s.old.t, D), 1 - smooth(0, 1, s.x)); } return into;
+  }
+  /** What someone is doing who does not walk: the kinds of manners.js. */
+  const doing = o => { if (o.talk && o.mate) return o.talk.who === o.id ? 'talk' : 'listen'; const a = o.act; if (a) return a.kind === 'chat' ? (o.with || o).chat?.who === o.id ? 'talk' : 'listen' : a.show || a.kind; return o.kind === 'talk' || o.kind === 'listen' ? 'idle' : o.kind || 'idle'; };
+  /** Someone new in a place, or two who talk there. */
+  function take(p, y, more = null) {
+    p.taken = true; const o = { id: 'at' + (++names), x: p.x, y, z: p.z, heading: p.heading, look: p.look, kind: p.kind, up: p.up || 0, v: 0, place: p, carry: null, stay: staying(p.kind, random()) * (0.3 + 0.7 * random()), ...more };
+    if (!more) { const k = frac(o.look * 19.3), wet = town.weather === 'rain'; if (wet && o.kind !== 'sit' && !p.dry && k < 0.75) o.carry = 'umbrella'; else if (o.kind === 'phone' && k < 0.3) o.kind = 'call'; else if (['idle', 'look', 'wait'].includes(o.kind)) { if (k < 0.2) o.kind = 'cup'; else if (k < 0.42) o.carry = 'bag'; } }
+    if (o.kind === 'cup' || o.kind === 'call' || o.kind === 'phone') { if (o.carry !== 'umbrella') o.carry = o.kind; } standing.push(o); return o;
+  }
+  const wire = () => town.danger?.() || null, full = () => off || !loaded.length ? 0 : Math.round(quality.people * (lite ? 0.25 : STAND) * crowd(town.hour, town.weather)), fair = p => !(p.kind === 'sit' && (town.weather === 'rain' || town.weather === 'snow')) && !nearDanger(wire(), p.x, p.z, KEEP_OFF + 1);
+  const front = o => [o.place.x + Math.sin(o.place.heading) * 0.5, o.place.z + Math.cos(o.place.heading) * 0.5];          // (where someone stands who is about to sit down, or has just got up)
+  /** The ways round a bench from its front to behind it, by either end. */
+  const round = (o, back = false) => { const { x, z, heading } = o.place, s = Math.sin(heading), c = Math.cos(heading); return [1.6, -1.6, 2.4, -2.4].map(k => { const l = [0.9, -0.95].map(f => [x + c * k + s * f, z - s * k + c * f]); return back ? l.reverse() : l; }); };
+  /** Those who have stood long enough walk on, and some who walk stay for a while where there is room: the same person all along. */
+  function comeAndGo(people) {
+    if (!sim) return; const hot = wire();
+    for (const [p, place] of bound) { if (p.arrived) { bound.delete(p); sim.leave(p); take(place, p.y, { id: p.id, x: place.kind === 'sit' ? place.x : p.x, z: place.kind === 'sit' ? place.z : p.z, heading: p.heading, look: p.look, carry: p.carry, came: true, kind: p.carry === 'call' || p.carry === 'cup' ? p.carry : place.kind }); } else if (p.gone || !p.goal) { bound.delete(p); place.taken = false; } }
+    for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i], s = states.get(o.id); o.stay -= 0.3;
+      if (hot && o.kind !== 'sit' && nearDanger(hot, o.x, o.z, STARE)) { if (!o.stare) { o.stare = true; const k = frac(o.look * 43.7); o.want = Math.atan2(hot[0][0] - o.x, hot[0][1] - o.z) + (k - 0.5) * 0.3; if (!o.carry) o.kind = k < 0.3 ? 'photo' : k < 0.45 ? 'call' : 'look'; if (o.mate) part(o); } }
+      if (hot && nearDanger(hot, o.x, o.z, KEEP_OFF)) o.stay = Math.min(o.stay, random() * 3);
+      if (o.stay > 0) continue; const [x, z] = o.kind === 'sit' ? front(o) : [o.x, o.z], ways = o.kind === 'sit' ? round(o) : []; if (o.kind === 'sit' && s?.down > 0.02 && s.rig.root.visible && (o.rise || sim.join({ ...o, x, z, round: ways }, true))) { o.rise = true; continue; }
+      const p = sim.join({ ...o, x, z, round: ways }); if (!p) { o.rise = false; o.stay = 40 + random() * 60; continue; }
+      if (o.carry && o.carry !== p.carry && p.carry !== 'umbrella') p.carry = o.carry; else if (!o.carry && p.carry && p.carry !== 'phone' && p.carry !== 'call') p.carry = null;          // (nothing comes out of the air as one sets off)
+      const m = o.mate; if (m) { part(o); m.stay = Math.min(m.stay, 3 + random() * 25); const q = states.get(m.id); if (q && random() < 0.5 && !m.carry) q.mood.ask('wave', q.C[`${q.rig.body.info.sex}_wave`]?.seconds || 2.8); }
+      o.place.taken = false; standing.splice(i, 1); }
+    if (standing.length + bound.size < full()) for (const p of people) { if (p.dog || p.with || p.goal || p.act || p.met || random() > 0.05) continue; const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+      const to = places.find(q => { if (q.taken || q.mate || (q.kind === 'sit' && p.carry === 'umbrella')) return false; const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz); return d > 1 && d < 5 && dx * fx + dz * fz > d * 0.5 && fair(q) && !standing.some(o => Math.hypot(o.x - q.x, o.z - q.z) < 0.8); }); if (!to) continue;
+      const [x, z] = to.kind === 'sit' ? front({ place: to }) : [to.x, to.z]; if (sim.settle(p, x, z, to.kind === 'sit' ? round({ place: to }, true) : [])) { to.taken = true; bound.set(p, to); break; } }
+  }
+  const part = o => { const m = o.mate; o.mate = o.talk = null; if (m) { m.mate = m.talk = null; if (m.kind === 'talk' || m.kind === 'listen') m.kind = 'look'; } };
   /** Who stands about now: the nearest places, as many as there may be; someone new comes only out of sight or far off, and stays until left well behind. */
   function gather(me, frustum) {
-    const most = off || !loaded.length ? 0 : Math.round(quality.people * (lite ? 0.25 : STAND));
-    for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i], d = Math.hypot(o.x - me.x, o.z - me.z); if (d > 115 || (standing.length > most && (d > 60 || !frustum.intersectsSphere(ball.set(va.set(o.x, o.y + 1, o.z), 1.6))))) { o.place.taken = false; standing.splice(i, 1); } }
+    const most = full();
+    for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i], d = Math.hypot(o.x - me.x, o.z - me.z); if (d > 115 || (standing.length > most && (d > 60 || !frustum.intersectsSphere(ball.set(va.set(o.x, o.y + 1, o.z), 1.6))))) { part(o); o.place.taken = false; standing.splice(i, 1); } }
     if (standing.length >= most) return; let tries = 0;
-    for (const p of places) { if (p.taken) continue; const d = Math.hypot(p.x - me.x, p.z - me.z); if (d > 100 || d < 5) continue; const y = town.ground(p.x, p.z, me.y); if (!Number.isFinite(y) || Math.abs(y - me.y) > 12) continue;
+    for (const p of places) { if (p.taken || p.mate?.taken || !fair(p)) continue; const d = Math.hypot(p.x - me.x, p.z - me.z); if (d > 100 || d < 5) continue; const y = town.ground(p.x, p.z, me.y); if (!Number.isFinite(y) || Math.abs(y - me.y) > 12) continue;
       if (d < 78 && frustum.intersectsSphere(ball.set(va.set(p.x, y + 1, p.z), 1.6))) continue; if (standing.some(o => Math.hypot(o.x - p.x, o.z - p.z) < 0.6)) continue;
-      p.taken = true; standing.push({ id: 'at' + (++names), x: p.x, y, z: p.z, heading: p.heading, look: p.look, kind: p.kind, up: p.up || 0, v: 0, place: p }); if (standing.length >= most || ++tries > 6) break; }
+      const o = take(p, y); if (p.mate) { const m = take(p.mate, town.ground(p.mate.x, p.mate.z, me.y)); o.mate = m; m.mate = o; m.stay = o.stay; o.talk = m.talk = makeTalk(o.id, random); } if (standing.length >= most || ++tries > 6) break; }
   }
   return { group, get bodies() { return loaded.length; }, get states() { return states; }, get standing() { return standing; }, get places() { return places; },
     /** Whether this one is drawn here (then street-life.js leaves it out). */
@@ -314,28 +379,42 @@ export function createPeople({ lite = false, warm = null } = {}) {
     most: cap => loaded.length ? Math.round(quality.people * (lite ? 1 : BUSY)) : Math.min(cap, quality.people),
     /** Into a town (see enter in street-life.js). With a shift, those who stand go on standing where they are until they are left behind. */
     enter(next, walks, shift = null, city = null) {
-      town = next; places = placesIn(next, walks, city);
+      town = next; bound.clear(); places = placesIn(next, walks, city);
+      for (let i = 0; i < places.length; i++) { const p = places[i]; if (p.kind !== 'talk' && p.kind !== 'listen') continue; const q = places[i + 1]; if (p.kind === 'talk' && q?.kind === 'listen' && Math.hypot(p.x - q.x, p.z - q.z) < 1) { p.mate = q; q.mate = p; i++; } else p.kind = 'look'; }          // (nobody talks to the air: where there is room for only one of two, one stands and looks about)
       if (!shift) { standing.length = 0; return; }
-      carryOver(standing, places, next, shift);
+      carryOver(standing, places, next, shift); for (const o of standing) if (o.mate && !standing.includes(o.mate)) part(o);
     },
     /** Whether someone who stands is in the way at (x, z); one may always move away. */
     blocks(x, z, y, from, body = 0.3) { for (const o of standing) { if (!states.has(o.id) || Math.abs(o.x - x) > 2 || Math.abs(o.z - z) > 2 || (y != null && Math.abs(y - o.y) > 1.8)) continue; const d = Math.hypot(o.x - x, o.z - z); if (d < body + 0.22 && !(from && d >= Math.hypot(o.x - from.x, o.z - from.z))) return true; } return false; },
     update(dt, people, camera, frustum, me = camera.position) {
-      if (off || !town) return; const t0 = performance.now(), near = quality.near, eye = camera.position, drawn = peopleStats.drawn; fetchNext(people, eye); serial++; let dark = 0, held = 0, calls = 0; drawn[0] = drawn[1] = drawn[2] = 0;
-      if ((tick -= dt) <= 0) { tick = 0.3; gather(me, frustum); }
+      if (off || !town) return; const t0 = performance.now(), near = quality.near, eye = camera.position, drawn = peopleStats.drawn; fetchNext(people, eye); serial++; let dark = 0, calls = 0; hands.begin(); drawn[0] = drawn[1] = drawn[2] = 0;
+      if ((tick -= dt) <= 0) { tick = 0.3; comeAndGo(people); gather(me, frustum); }
+      const speed = Math.hypot(me.x - was.x, me.z - was.z) / Math.max(dt, 1e-3), hot = wire(); was.still = speed < 0.2 ? was.still + dt : 0; was.x = me.x; was.z = me.z;
+      for (const o of standing) { if (o.talk && o.talk.who !== undefined && o.id < o.mate.id) o.talk.step(dt, o.id, o.mate.id); if (o.want == null) o.want = o.place.heading ?? o.heading; const to = Math.atan2(Math.sin(o.want - o.heading), Math.cos(o.want - o.heading)); o.heading += Math.max(-2 * dt, Math.min(2 * dt, to * Math.min(1, dt * 5))); if (o.came && Math.abs(to) < 0.1) o.came = false; }
+      for (const o of people) if (o.with) (o.with.chat ??= makeTalk(o.id, random)).step(dt, o.id, o.with.id);
       if ((focus -= dt) <= 0) { focus = 0.7; sharpen(); }
       for (const list of [people, standing]) for (const o of list) {
         let s = states.get(o.id);
         if (s && s.bodies !== loaded.length && (!s.rig.root.visible || s.far > 25)) { s.bodies = loaded.length; if (choose(o, s).body !== s.rig.body) { retire(s); states.delete(o.id); s = null; } }   // a body that has come since may suit better: changed where it is not noticed
         if (s && (serial + s.turn) % 45 === 0 && (!s.rig.root.visible || s.far > 30) && loaded.length > 1 && twin(o, s)) { retire(s); states.delete(o.id); s = null; }          // two alike have come near each other: the one nobody looks at changes
         if (!s) { s = enlist(o); if (!s) continue; states.set(o.id, s); }
+        if (s.o !== o) { s.o = o; s.walk = gaitOf(o, s.rig.body, s.rig.root.scale.y); }          // (who stood walks now, or the other way about)
         s.seen = serial; const rig = s.rig, size = rig.root.scale.y; rig.root.position.set(o.x, o.y, o.z); rig.root.rotation.y = o.heading;
-        s.move += (smooth(0.05, 0.45, o.v) - s.move) * (1 - Math.exp(-dt * 7)); s.phase = frac(s.phase + dt * o.v / (reach(s.walk, rig) * size * rate(s.walk, s.phase))); s.still = frac(s.still + dt / (s.idle.seconds || 1));
+        s.move += (smooth(0.05, 0.45, o.v) - s.move) * (1 - Math.exp(-dt * 7)); s.phase = frac(s.phase + dt * o.v / (reach(s.walk, rig) * size * rate(s.walk, s.phase)));
         ball.center.set(o.x, o.y + 1, o.z); const d = s.far = eye.distanceTo(ball.center), seen = frustum.intersectsSphere(ball); rig.root.visible = seen || d < 30;          // (near by, its shadow may still fall into the picture)
         if (!rig.root.visible) continue; if (d < 70 && dark < 96) shades.setMatrixAt(dark++, spot.compose(va.set(o.x, o.y + 0.03, o.z), turn.setFromAxisAngle(UP, o.heading), wide.set(0.62 * size, 1, (0.62 + 0.3 * s.move) * size)));
         const lod = d < near ? 0 : d < near * 2.2 ? 1 : 2; rig.show(lod); drawn[rig.lod]++; calls += rig.parts[rig.lod] * (rig.lod < 2 && !lite ? 2 : 1);
-        sample(s.walk, s.phase, A); if (s.move < 0.995) blend(A, sample(s.idle, s.still, B), 1 - s.move); pose(rig, A);
-        if (o.kind === 'sit') {          // on the seat, the back against the back rest, the feet on the ground that is under them: the shins take up what the bench is lower or higher than the chair of the clip
+        const kind = doing(o), sex = rig.body.info.sex, sits = o.kind === 'sit' && s.down > 0.5, carry = o.carry && kind !== 'photo' ? o.carry : null, w = HOLDS[carry];
+        if (o.kind === 'sit') s.down = Math.max(0, Math.min(1, s.down + (o.rise ? -dt : o.came ? 0 : dt) / 1.3));
+        s.mood.step(o.kind === 'sit' && !sits ? 'idle' : kind, dt, { hands: !carry || carry === kind, hour: town.hour, seconds: n => Math.min(16, s.C[`${sex}_${n}`]?.seconds || 4) });
+        if (s.move > 0.005) sample(s.walk, s.phase, A); if (s.move < 0.995) { play(s, s.mood.once || s.mood.rest, dt, B); if (s.move > 0.005) blend(A, B, 1 - s.move); else A.set(B); }
+        s.time = (s.time ?? o.look * 30) + dt; const other = o.with || (o.v > 0.3 && people.find(q => q.with === o)) || null, speaks = other && ((o.with || o).chat?.who === o.id);
+        s.hold += ((w && !(o.kind === 'sit') ? SAME[carry] === kind ? s.move : 1 : 0) - s.hold) * (1 - Math.exp(-dt * 6)); if (w && s.hold > 0.01) overlay(A, sample(s.C[`${sex}_${w[1]}`], s.time / s.C[`${sex}_${w[1]}`].seconds, E), s.hold, ...ARM[w[0]]);          // the arm that holds something keeps holding it as one walks
+        s.talk += ((speaks && s.move > 0.5 ? 0.75 : 0) - s.talk) * (1 - Math.exp(-dt * 2.5)); if (s.talk > 0.01 && w?.[0] !== 'R') overlay(A, sample(s.C[`${sex}_talk`], s.time / s.C[`${sex}_talk`].seconds, E), s.talk, ...ARM.R);          // (and the free one speaks with them)
+        pose(rig, A);
+        const part = o.kind === 'sit' && s.down < 1 ? smooth(0, 1, s.down) : 1, F0 = S; if (part < 1) { const [x, z] = front(o); stood.set(x, o.y, z); }
+        if (o.kind === 'sit' && part <= 0) { rig.root.position.copy(stood); if (d < Math.min(near, 25) && seen) plant(rig, town.ground, o.y); }
+        else if (o.kind === 'sit') {          // on the seat, the back against the back rest, the feet on the ground that is under them: the shins take up what the bench is lower or higher than the chair of the clip
           const P = o.place || o, base = Number.isFinite(P.base) ? P.base : o.y, seat = base + o.up;          // (the bench stands level on its own ground, which on a slope is not the ground under the sitter)
           rig.root.updateMatrixWorld(true); rig.pelvis.getWorldPosition(vc); rig.root.position.y += seat + 0.09 * size - vc.y; rig.root.getWorldDirection(vh);
           if (lod === 0 && rig.lods[0] && s.sat !== size) { s.sat = size; rig.root.updateMatrixWorld(true); s.fore = sitBack(rig, vh, seat, P.back ?? 0.2, P.lean || 0); }          // (measured once on the body itself, so that a thick one sits further forward than a thin one)
@@ -347,21 +426,32 @@ export function createPeople({ lite = false, warm = null } = {}) {
               const fx = H.x + vh.x * out, fz = H.z + vh.z * out; T.set(fx, knee - Math.min(drop, shin), fz); H.y = knee + 0.3; H.addScaledVector(vh, 0.3); reachFor(thigh, calf, foot, T, H);
               if (drop <= shin + 0.02) { const a = town.ground(fx + vh.x * 0.16, fz + vh.z * 0.16, seat), b = town.ground(fx - vh.x * 0.06, fz - vh.z * 0.06, seat), toe = rig.toes[rig.legs[0][2] === foot ? 0 : 1]; let tilt = Math.atan2(a - b, 0.22); if (!Number.isFinite(tilt) || Math.abs(tilt) > 0.35) tilt = 0;          // the sole lies as the ground lies, and the toes do not dip into it
                 if (toe) { thigh.updateMatrixWorld(true); toe.getWorldPosition(vd); const g = town.ground(vd.x, vd.z, seat), reach = Math.hypot(vd.x - fx, vd.z - fz) || 0.15, low = (Number.isFinite(g) ? g : floor - 0.1 * size) + 0.022 * size - (vd.y + Math.tan(tilt) * reach); if (low > 0) tilt += Math.min(0.5, low / reach); }
-                if (Math.abs(tilt) > 0.02) { rig.root.getWorldQuaternion(qa); turnWorld(foot, qr.setFromAxisAngle(ve.copy(X).applyQuaternion(qa).normalize(), -tilt)); } } } } }
+                if (Math.abs(tilt) > 0.02) { rig.root.getWorldQuaternion(qa); turnWorld(foot, qr.setFromAxisAngle(ve.copy(X).applyQuaternion(qa).normalize(), -tilt)); } } } }
+          if (part < 1) {          // sitting down or getting up: the hips go between where they are standing before the seat and on it, the feet stay on the ground
+            rig.root.updateMatrixWorld(true); rig.legs.forEach((l, i) => l[2].getWorldPosition(F0[i])); sat.copy(rig.root.position); const seated = E; seated.set(A); sample(s.C[`${sex}_idle`], frac(o.look * 11.3), B);
+            pose(rig, B); rig.root.position.copy(stood); rig.root.updateMatrixWorld(true); rig.legs.forEach((l, i) => l[2].getWorldPosition(F[i])); pose(rig, blend(B, seated, part)); rig.root.position.lerpVectors(stood, sat, part); rig.root.updateMatrixWorld(true); rig.root.getWorldQuaternion(qa); turnWorld(rig.byName.Spine, qr.setFromAxisAngle(ve.copy(X).applyQuaternion(qa).normalize(), 0.55 * Math.sin(Math.PI * part)));          /* (the chest goes forward over the feet) */ rig.root.getWorldDirection(vh);
+            rig.legs.forEach(([thigh, calf, foot], i) => { T.lerpVectors(F[i], F0[i], part); calf.getWorldPosition(H).addScaledVector(vh, 0.3); reachFor(thigh, calf, foot, T, H); }); } }
         else if (d < Math.min(near, 25) && seen) plant(rig, town.ground, o.y);
-        if (d < 12 && seen) {          // a face that lives: the lids shut for a moment every few seconds, and whoever comes close is looked at for a while
+        if (d < 24 && seen) {          // a face that lives: the lids shut for a moment every few seconds, whoever one talks with is looked at now and then, and whoever comes close for a while
           if ((s.lids -= dt) < -0.13) s.lids = 1.6 + 4 * frac(s.lids * 91.7 + o.look * 13); rig.face.x = s.lids < 0 ? 1 : 0;
-          const dx = me.x - o.x, dz = me.z - o.z, by = Math.hypot(dx, dz), to = Math.atan2(dx, dz) - o.heading, yaw = Math.atan2(Math.sin(to), Math.cos(to));
-          if ((s.glance -= dt) < -5 && by < 4.5 && Math.abs(yaw) < 1.5 && !s.phone) s.glance = 1.5 + 2 * frac(o.look * 5.3 + serial * 0.01);
-          s.gaze += ((s.glance > 0 && by < 7 ? Math.max(-1.1, Math.min(1.1, yaw)) : 0) - s.gaze) * (1 - Math.exp(-dt * 5));
+          const to = (x, z) => { const a = Math.atan2(x - o.x, z - o.z) - o.heading; return Math.atan2(Math.sin(a), Math.cos(a)); }, by = Math.hypot(me.x - o.x, me.z - o.z), yaw = to(me.x, me.z), busy = kind === 'phone' || kind === 'photo' || carry === 'phone' && s.move > 0.5; let aim = 0;
+          if ((s.glance -= dt) < -5 && by < (speed > 4 ? 14 : 4.5) && Math.abs(yaw) < 1.5 && !busy) s.glance = 1.5 + 2 * frac(o.look * 5.3 + serial * 0.01);
+          if (was.still > 1.6 && by < 3.4 && by > 0.6 && Math.abs(yaw) < 1 && s.move < 0.1 && !s.met && !busy && kind !== 'call' && !o.mate && !sits && o.kind !== 'sit') { s.met = true; s.glance = 3.5; const n = frac(o.look * 71.3) < 0.4 && !carry ? 'wave' : 'nod'; s.mood.ask(n, s.C[`${sex}_${n}`]?.seconds || 3); }          // (someone who stops before them is greeted, once)
+          const friend = o.mate || other; if ((s.eyes -= dt) < -1.5 - 3 * frac(o.look * 7.9 + s.phase)) s.eyes = 1.2 + 2.5 * frac(o.look * 3.1 + serial * 0.013);
+          if (s.glance > 0 && by < 15) aim = yaw; else if (friend && s.eyes > 0) aim = to(friend.x, friend.z); else if (hot && !busy && s.eyes > -1 && nearDanger(hot, o.x, o.z, STARE)) aim = to(hot[0][0], hot[0][1]); if (Math.abs(aim) > 2) aim = 0;
+          s.gaze += (Math.max(-1.1, Math.min(1.1, aim)) - s.gaze) * (1 - Math.exp(-dt * 5));
           if (Math.abs(s.gaze) > 0.01) { turnWorld(rig.byName.Neck, qr.setFromAxisAngle(UP, s.gaze * 0.25)); turnWorld(rig.byName.Head, qr.setFromAxisAngle(UP, s.gaze * 0.4)); } rig.face.y = Math.max(-1, Math.min(1, s.gaze * 1.6));
         } else rig.face.set(0, 0);
-        if (s.phone && d < 40 && held < 24) {          // what is looked at: in the higher hand, its face to the eyes
-          rig.root.updateMatrixWorld(true); const hands = [rig.byName.L_Hand, rig.byName.R_Hand], h = hands[0].getWorldPosition(va).y > hands[1].getWorldPosition(vb).y ? hands[0] : hands[1];
-          h.getWorldPosition(va); h.parent.getWorldPosition(vb); va.addScaledVector(vb.subVectors(va, vb).normalize(), 0.1); rig.byName.Head.getWorldPosition(vc); vc.y += 0.06;
-          phones.setMatrixAt(held++, spot.lookAt(va, vc, UP).setPosition(va)); }
+        // what they hold: a telephone in the higher hand, its face to the eyes; a cup upright; a bag that hangs; an umbrella over the head
+        const screen = kind === 'phone' || kind === 'photo' || kind === 'call' ? kind : carry === 'phone' || carry === 'call' ? carry : null;
+        if (screen && d < 40 && (SAME[screen] !== kind || s.x > 0.6)) { rig.root.updateMatrixWorld(true); const L = rig.byName.L_Hand, R = rig.byName.R_Hand, h = carry !== 'umbrella' && carry !== 'bag' && L.getWorldPosition(va).y > R.getWorldPosition(vb).y ? L : R;
+          h.getWorldPosition(va); h.parent.getWorldPosition(vb); va.addScaledVector(vb.subVectors(va, vb).normalize(), 0.1); rig.byName.Head.getWorldPosition(vc); vc.y += 0.06; hands.put('phone', spot.lookAt(va, vc, UP).setPosition(va)); }
+        if (d < 40 && (carry === 'cup' || kind === 'cup') && o.kind !== 'sit') { const h = rig.byName.R_Hand; h.updateWorldMatrix(true, false); h.getWorldPosition(va); h.parent.getWorldPosition(vb); va.addScaledVector(vb.subVectors(va, vb).normalize(), 0.085); h.getWorldQuaternion(qb); vd.set(0, 0, 1).applyQuaternion(qb); vd.y += 0.7; vd.normalize(); turn.setFromUnitVectors(UP, vd); va.addScaledVector(vd, 0.02); hands.put('cup', spot.compose(va, turn, wide.set(1, 1, 1))); }
+        if (carry === 'bag' && d < 90 && o.kind !== 'sit') { const h = rig.byName.L_Hand; h.updateWorldMatrix(true, false); h.getWorldPosition(va); va.y -= 0.05; turn.setFromAxisAngle(UP, o.heading); hands.put('bag', spot.compose(va, turn, wide.set(1, 1, 1).multiplyScalar(0.8 + 0.35 * frac(o.look * 47.9))), BAGS[Math.floor(frac(o.look * 67.3) * BAGS.length)]); }
+        if (carry === 'umbrella' && o.kind !== 'sit') { const h = rig.byName.L_Hand; h.updateWorldMatrix(true, false); h.getWorldPosition(va); rig.byName.Head.getWorldPosition(vc); h.parent.getWorldPosition(vb); va.addScaledVector(vb.subVectors(va, vb).normalize(), 0.07); vd.set((vc.x - va.x) * 0.75, 0.86, (vc.z - va.z) * 0.75).normalize(); turn.setFromUnitVectors(UP, vd); hands.put('umbrella', spot.compose(va, turn, wide.set(1, 1, 1)), UMBRELLAS[Math.floor(frac(o.look * 67.3) * UMBRELLAS.length)]); }
       }
-      shades.count = dark; shades.instanceMatrix.needsUpdate = true; phones.count = held; phones.instanceMatrix.needsUpdate = true;
+      hands.done();
+      shades.count = dark; shades.instanceMatrix.needsUpdate = true;
       for (const [id, s] of states) if (s.seen !== serial) { states.delete(id); retire(s); }
       peopleStats.standing = standing.length; peopleStats.calls = calls; peopleStats.ms += (performance.now() - t0 - peopleStats.ms) * 0.1;
     } };
