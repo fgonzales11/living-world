@@ -94,7 +94,7 @@ body.matrix #top button:hover{background:#0b2415}
 body.matrix #bar>*{background:#030d07cc}
 #minimap{position:fixed;left:16px;bottom:16px;width:208px;height:208px;border-radius:50%;pointer-events:none;box-shadow:0 0 0 2px #f2eee540,0 6px 24px #0008}
 body.matrix #minimap{box-shadow:0 0 0 2px #5dff9366,0 0 22px #5dff9333}
-body.photo #minimap,#panel:not(.closed)~#minimap,#veil:not(.out)~#minimap{display:none}
+body.photo #minimap,#panel:not(.closed)~#minimap,#about:not([hidden])~#minimap,#veil:not(.out)~#minimap{display:none}
 #pad{display:none}
 body.touch{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 body.touch #pad{display:block}
@@ -105,13 +105,12 @@ body.touch.photo #pad,body.touch #panel:not(.closed)~#pad,body.touch #veil:not(.
 #hop{right:calc(22px + env(safe-area-inset-right));width:80px;height:80px;border-radius:50%;padding:0;color:var(--acc);font-weight:600}
 body.touch #top{top:calc(14px + env(safe-area-inset-top));gap:8px}
 body.touch #bar{bottom:calc(10px + env(safe-area-inset-bottom))}
-body.touch :is(#top kbd,#keys){display:none}
-@media (max-width:900px){#keys,#rides kbd{display:none}}
-@media (max-width:720px){#rides{position:fixed;left:16px;top:60px}#facts,#where{display:none}#credit{max-width:100%;white-space:nowrap;overflow-x:auto;scrollbar-width:none;text-align:left}}
-@media (max-width:720px){#minimap{width:148px;height:148px;bottom:48px}}
+body.touch kbd{display:none}
+@media (max-width:720px){#facts,#where{display:none}#top :is(#ride,#notice){position:fixed;left:16px;top:60px}#top #ride:not([hidden])~#notice{left:112px}#top:has(~:is(#panel:not(.closed),#about:not([hidden]))) :is(#ride,#notice){display:none}}
+@media (max-width:720px){body.touch #top :is(#ride,#notice){top:calc(60px + env(safe-area-inset-top))}}
+@media (max-width:720px){#minimap{width:148px;height:148px}}
 body.touch #minimap{width:148px;height:148px;left:calc(12px + env(safe-area-inset-left));bottom:calc(204px + env(safe-area-inset-bottom))}
 @media (max-height:480px){body.touch #minimap{left:calc(166px + env(safe-area-inset-left));bottom:calc(84px + env(safe-area-inset-bottom))}}
-@media (max-width:720px){body.touch #rides{top:calc(60px + env(safe-area-inset-top))}}
 </style>
 </head>
 <body>
