@@ -65,6 +65,21 @@ that only serves files the page works without them.
 - **Terms.** adsb.fi and Open Waters AIS are free for personal use. For anything else set `AIRCRAFT_PROVIDER=adsb.lol` (ODbL) and
   arrange the ships with Open Waters: [DATA_LICENSES.md](../DATA_LICENSES.md).
 
+### Cameras in California
+
+A map of any place in California shows the public cameras that stand on it: 2,173 road cameras of Caltrans and 1,285 lookout cameras
+of ALERTCalifornia. Los Angeles has about 115, San Francisco and Oakland about 45 each. A click opens one: its newest still, and
+video where a road camera sends it.
+
+- **Where they stand** is an inventory of October 2026, `server/src/adapters/streets/_california-cameras.json`, which the baked San
+  Francisco and San Diego read too. `node tools/camera-catalog.mjs` makes it from the two inventories that `apps/spatial` in
+  spatial_intelligence writes to `data/camera-catalogs/`. A camera put up since is missing until it is made again.
+- **Which work now** is asked by `/feed/cams` (`server/src/feeds/cams.ts`), by the headers of each picture, every ten minutes: one
+  whose picture is gone or over two hours old is left out. One that could not be reached stays, and so do all of them on a host with no
+  feed behind it; its window then says when no picture comes.
+- **Pictures and video** go from the owner to the visitor's browser. This site neither relays nor keeps them.
+- **Terms.** Caltrans: its Conditions of Use, with credit. ALERTCalifornia: CC BY-NC-ND 4.0, so not for commercial use.
+
 ### Guided tours
 
 Each of the 27 places in `tools/live_places.json` has a tour of its landmarks: the flag button, `G`, or Places. The camera goes from
