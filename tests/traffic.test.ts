@@ -85,7 +85,7 @@ describe('people', () => {
     expect(t.people.length).toBeGreaterThan(30); expect(seen).toBeGreaterThan(200000);
     expect(through / seen, 'walking through someone who stands').toBeLessThan(2e-5); expect(each / seen, 'walking through each other').toBeLessThan(5e-5);   // (before: about 2e-3 and 2e-4)
     expect(speed / seen).toBeGreaterThan(1.05);                              // and nobody is held up by it
-  });
+  }, 60_000);   // five minutes of walking, sixty people: 8 to 14 seconds of work on GitHub's machines
   it('walk on the pavements, step aside, and are never walked through', () => {
     const t = makeTraffic({ ...TRAFFIC, cars: 0 }, dice(7)); t.enter(town()); run(t, 120, me(), () => { for (const p of t.people) { const to = Math.min(...[-160, -80, 0, 80, 160].flatMap((a) => [Math.abs(p.x - a), Math.abs(p.z - a)])); expect(to).toBeGreaterThan(2.6); } });
     expect(t.people.length).toBe(TRAFFIC.people); const p = t.people[0], at = me(p.x + Math.sin(p.heading) * 3, p.z + Math.cos(p.heading) * 3); expect(t.blocks(p.x, p.z, p.y, at)).toBe(true); expect(t.blocks(at.x, at.z, p.y, at)).toBe(false);
