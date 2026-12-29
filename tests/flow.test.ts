@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain JavaScript
 import { CITIES, COUNTRIES, HOLIDAYS, HOURS, LANES, REGIONS, WEATHER } from '../web/street/src/flow-data.js';
 // @ts-expect-error plain JavaScript
-import { easter, flowAt, holidayOn, onDay, placeFor } from '../web/street/src/flow.js';
+import { easter, flowAt, hireAt, holidayOn, onDay, placeFor } from '../web/street/src/flow.js';
 
 const sum = (l: number[]) => l.reduce((a, b) => a + b, 0), named = (n: string) => { const c = CITIES.find((o: any) => o.name === n)!; return { lat: c.lat, lon: c.lon }; };
 const at = (city: string, country: string) => placeFor({ ...named(city), country }), flow = (p: any, w: any, weather?: string) => flowAt(p, w, weather), street = (p: any, w: any) => flowAt(p, w).arterial.flow;
@@ -39,6 +39,9 @@ describe('typical traffic', () => {
   });
   it('has its winter in July in Sydney', () => { const july = [2027, 7, 13, 17] as const, december = [2027, 12, 14, 17] as const; expect(street(sydney, onDay(...july))).toBeLessThan(street(sydney, onDay(...december))); expect(street(london, onDay(...july))).toBeGreaterThan(street(london, onDay(...december))); });
   it('fills Santa Cruz on a summer Saturday', () => { expect(cruz.city).toBe('Santa Cruz'); expect(street(cruz, onDay(2027, 7, 17, 12))).toBeGreaterThan(1.3 * street(cruz, onDay(2027, 1, 16, 12))); });
+  it('is fuller in Santa Cruz on a Saturday in July than on the Wednesday before', () => { expect(street(cruz, onDay(2027, 7, 17, 12))).toBeGreaterThan(street(cruz, onDay(2027, 7, 14, 12))); expect(street(cruz, onDay(2027, 1, 16, 12))).toBeLessThan(1.1 * street(cruz, onDay(2027, 1, 13, 12))); });
+  it('does not make a day off busier because a holiday falls on it', () => { const sunday = onDay(2028, 12, 24, 14), before = onDay(2028, 12, 17, 14); expect(flow(ny, sunday).holiday).toBeTruthy(); expect(street(ny, sunday)).toBeLessThanOrEqual(1.001 * street(ny, before)); });
+  it('has more cars for hire in the middle of a city than at its edge', () => { const f = flow(ny, onDay(2027, 3, 9, 14)); expect(hireAt(f, 1).all).toBeGreaterThan(1.8 * hireAt(f, 25).all); });
   it('crawls in the rush hour of Los Angeles, more than in a small town', () => {
     const rush = flow(la, onDay(2027, 3, 9, 17.5)), night = flow(la, onDay(2027, 3, 9, 3)), town = flow(placeFor({ lat: 40.8, lon: -100.7, country: 'US' }), onDay(2027, 3, 9, 17.5));
     expect(rush.highway.speed).toBeLessThan(0.7 * night.highway.speed); expect(rush.highway.speed).toBeLessThan(town.highway.speed); expect(rush.highway.busy).toBeGreaterThan(town.highway.busy);

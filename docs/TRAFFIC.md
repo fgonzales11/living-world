@@ -70,6 +70,7 @@ The dates of Chuseok, Seollal, the Mid-Autumn Festival, Eid and Yom Kippur were 
 
 - One region stands for many countries. Tokyo has Hong Kong's hours, and Buenos Aires has Medellín's.
 - Winter seasons of beach and desert cities (Miami, Phoenix) and ski towns are not in it, because we found no figures we could use.
-- A city cannot have weekdays of its own. In Santa Cruz a summer Saturday is busier than a winter one, but not busier than the summer weekdays around it, although the [county's transport plan](https://sccrtc.org/wp-content/uploads/2022/02/Chapter%203%20Travel%20Patterns.pdf) says that Highway 17 is.
+- A city has the weekdays of its region. Only Santa Cruz has fuller weekends in summer, as the [county's transport plan](https://sccrtc.org/wp-content/uploads/2022/02/Chapter%203%20Travel%20Patterns.pdf) says of Highway 17; by how much is our estimate.
+- On foot, there are 1.6 times as many vehicles as the figures give, because one sees only a few blocks. Where more are usual than the device can draw (36 on a computer, 5 on a phone), a busy hour is shown with that many.
 - Ramadan changes the hours of a whole month. That is not in it.
 - Feasts that follow the moon are listed to 2030. Eid may fall a day later where the moon is sighted.
