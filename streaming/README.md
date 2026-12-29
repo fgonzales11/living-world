@@ -56,6 +56,9 @@ seconds and withholds what must not be shown (military, privacy-listed and priva
 these itself; a site on Vercel does it in one function (`live/api/feed.ts`), which `npm run live:build` puts beside the page too. On a host
 that only serves files the page works without them.
 
+- **The list.** A click on the count of planes at the lower left, the plane among the tools or the B key opens Flights: who is landing,
+  taking off, overhead and on the ground, with height, type, scheduled route, and distance from the middle of the map. A click on
+  a row flies to the plane and follows it. What it says is `board` in `web/src/ui/flights.ts`; baked cities with a server have it too.
 - **Landings and take-offs.** `server/src/feeds/airports.json` holds the runways of 4,009 airports (OurAirports; made by
   `node tools/airports.mjs`). A plane low, in line with a runway and descending or climbing is said to be landing at or taking off from it.
 - **Height.** True up to 1,500 m above the ground, compressed above. Pressure altitude is put right for the day's pressure.
