@@ -1,7 +1,7 @@
 import { defineAdapter } from '../../core/adapter.ts';
-import { inBounds, type Entity, type EntityKind } from '../../../../shared/model.ts';
+import { inBounds, type Entity } from '../../../../shared/model.ts';
 import { CITY } from '../../../../shared/city.ts';
-import { gtfsRoutes, vehiclePositions, type GtfsRoute } from './_gtfs.ts';
+import { gtfsRoutes, kindOf, OCC, vehiclePositions, type GtfsRoute } from './_gtfs.ts';
 
 /**
  * Buses, trains and trams from any agency that publishes GTFS-realtime vehicle positions. A city lists its agencies in
@@ -11,17 +11,6 @@ import { gtfsRoutes, vehiclePositions, type GtfsRoute } from './_gtfs.ts';
  * `props.route` matches the keys tools/bake/shapes.py writes (route_id for rail, the short name for buses), so vehicles
  * follow their baked lines. An agency with a richer API of its own deserves its own feed in the city's folder.
  */
-const OCC = ['EMPTY', 'MANY_SEATS_AVAILABLE', 'FEW_SEATS_AVAILABLE', 'STANDING_ROOM_ONLY', 'CRUSHED_STANDING_ROOM_ONLY', 'FULL', 'NOT_ACCEPTING_PASSENGERS'];
-/** GTFS route_type, basic and extended, to the kind of vehicle drawn. */
-export function kindOf(t: number | undefined): EntityKind {
-  if (t == null) return 'bus';
-  if (t === 0 || t === 5 || t === 12 || (t >= 900 && t < 1000)) return 'lightrail';
-  if (t === 1 || (t >= 400 && t < 500)) return 'subway';
-  if (t === 2 || (t >= 100 && t < 200)) return 'commuter';
-  if (t === 4 || (t >= 1000 && t < 1100)) return 'ferry';
-  return 'bus';
-}
-
 export default (CITY.transit ?? []).map((f) => {
   const id = 'transit-' + f.id; let routes: { at: number; r: Record<string, GtfsRoute> } | undefined;
   return defineAdapter({
