@@ -17,6 +17,7 @@ import type { Packed } from './hung.ts';
 import { nearCalifornia, VIDEO } from '../../../shared/cameras.ts';
 import { install } from './live.ts';
 import { guideFor, SIGN } from './guide.ts';
+import { CREDITS, NAMED } from './more-sources.ts';
 
 const q = new URLSearchParams(location.search), at = (q.get('at') ?? '').split(',').map(Number);
 /** Where the page opens when the address names no place, and how: Santa Cruz, looking down over the town to the wharf and Monterey Bay. */
@@ -48,12 +49,13 @@ async function sky(): Promise<{ tz: string; env: unknown[] }> {
     if (!c) return { tz: d.timezone, env: [] };
     // as server/src/adapters/env/weather.ts reads the same answer
     const code = c.weather_code ?? 0, cloud = (c.cloud_cover ?? 0) / 100, per = 3600 / (c.interval || 900);
-    const wx = code >= 95 ? 'thunder' : [56, 57, 66, 67].includes(code) ? 'sleet' : (code >= 71 && code <= 77) || code === 85 || code === 86 ? 'snow' : (code >= 51 && code <= 65) || (code >= 80 && code <= 82) ? 'rain' : code === 45 || code === 48 ? 'fog' : code >= 3 || cloud >= 0.6 ? 'cloudy' : 'clear';
+    const warm = (c.temperature_2m ?? 0) > 5;   // the model names snow for its own grid height; at 10 degrees on the ground it is rain
+    const wx = code >= 95 ? 'thunder' : !warm && [56, 57, 66, 67].includes(code) ? 'sleet' : !warm && ((code >= 71 && code <= 77) || code === 85 || code === 86) ? 'snow' : (code >= 51 && code <= 77) || (code >= 80 && code <= 86) ? 'rain' : code === 45 || code === 48 ? 'fog' : code >= 3 || cloud >= 0.6 ? 'cloudy' : 'clear';
     const WORDS: Record<string, string> = { clear: 'Clear', cloudy: 'Cloudy', fog: 'Fog', rain: 'Rain', snow: 'Snow', sleet: 'Sleet', thunder: 'Thunderstorm' };
     const out: Record<string, unknown> = {
       tempC: c.temperature_2m, feelsC: c.apparent_temperature, dewC: c.dew_point_2m, humidity: c.relative_humidity_2m, windMps: c.wind_speed_10m, windDir: c.wind_direction_10m, gustMps: c.wind_gusts_10m, pressureHpa: c.pressure_msl, visibilityM: c.visibility,
       cloud, cloudLow: (c.cloud_cover_low ?? 0) / 100, cloudMid: (c.cloud_cover_mid ?? 0) / 100, cloudHigh: (c.cloud_cover_high ?? 0) / 100,
-      precipMmH: (c.precipitation ?? 0) * per, rainMmH: (c.rain ?? 0) * per, snowMmH: (c.snowfall ?? 0) * 10 * per, snowDepthM: c.snow_depth, text: WORDS[wx], isDay: c.is_day === 1, wx, sources: ['Open-Meteo current (model)'],
+      precipMmH: (c.precipitation ?? 0) * per, rainMmH: (c.rain ?? 0) * per, snowMmH: warm ? 0 : (c.snowfall ?? 0) * 10 * per, snowDepthM: c.snow_depth, text: WORDS[wx], isDay: c.is_day === 1, wx, sources: ['Open-Meteo current (model)'],
     };
     for (const k of Object.keys(out)) if (out[k] === undefined || out[k] === null) delete out[k];
     return { tz: d.timezone, env: [{ key: 'weather', value: out, t: Date.now(), source: 'weather-now', basis: 'estimated' }] };
@@ -86,9 +88,10 @@ const reach = half * 1000, mLat = 111320, mLon = 111320 * Math.cos((lat * Math.P
   view: ok ? { open: { ...spot, dist: 3400, az: 20, tilt: 26 }, openPhone: { ...spot, dist: 4400, az: 20, tilt: 28 } } : START.view,
   places: [[name, { ...spot, dist: 3400, az: 20, tilt: 30 }], ...(guide?.views ?? []), ['From above', { x: 0, z: 0, dist: 9000, az: 0, tilt: 62 }], ['The whole map', { x: 0, z: 0, dist: reach * 1.3, az: 0, tilt: 50 }]],
   text: {
+    layers: NAMED,
     buildingRest: 'Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints). Height is estimated from the kind of building where none is recorded',
     form: 'Buildings, streets, water and land are Overture Maps data and the ground’s height is Mapterhorn’s, both built into this map in your browser while you look. In the United States the ground and low roofs are colored from U.S. Geological Survey aerial photographs. Walls, windows and trees are stylized.',
-    credits: ['City form: ', ['Overture Maps Foundation', 'https://overturemaps.org/'], ' (with © ', ['OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'], ', Microsoft and Esri Community Maps footprints); elevation: ', ['Mapterhorn', 'https://mapterhorn.com/attribution'], '; aerial imagery, in the United States: ', ['U.S. Geological Survey, The National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map'], ' (public domain). Weather: ', ['Open-Meteo', 'https://open-meteo.com/'], ' (CC BY 4.0). Place search: ', ['Open-Meteo', 'https://open-meteo.com/en/docs/geocoding-api'], ' (', ['GeoNames', 'https://www.geonames.org/'], ') and ', ['Photon', 'https://photon.komoot.io/'], ' (© OpenStreetMap contributors). '],
+    credits: ['City form: ', ['Overture Maps Foundation', 'https://overturemaps.org/'], ' (with © ', ['OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'], ', Microsoft and Esri Community Maps footprints); elevation: ', ['Mapterhorn', 'https://mapterhorn.com/attribution'], '; aerial imagery, in the United States: ', ['U.S. Geological Survey, The National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map'], ' (public domain). Weather: ', ['Open-Meteo', 'https://open-meteo.com/'], ' (CC BY 4.0). Place search: ', ['Open-Meteo', 'https://open-meteo.com/en/docs/geocoding-api'], ' (', ['GeoNames', 'https://www.geonames.org/'], ') and ', ['Photon', 'https://photon.komoot.io/'], ' (© OpenStreetMap contributors). ', ...CREDITS],
     standing: 'Proof of concept for an electric utility digital twin.',
   },
 };
@@ -96,6 +99,7 @@ console.info('[live]', name, live.note);
 await import('../main.ts');
 void import('./feeds.ts').then((m) => m.mount({ lat, lon, half }, (globalThis as any).lb));
 void import('./cams.ts').then((m) => m.mount({ lat, lon, half }, (globalThis as any).lb.live));
+void import('./more.ts').then((m) => m.mount({ lat, lon, half }, (globalThis as any).lb));
 void import('./goto.ts').then((m) => m.mount({ lat, lon, half, name }, kept));
 void import('./imagery.ts').then((m) => m.mount({ lat, lon, half }));
 { const s = guide?.tour.stops.find((q) => q.n === SIGN); if (s) void import('./sign.ts').then((m) => m.mount((globalThis as any).lb.e, s.x, s.z)); }

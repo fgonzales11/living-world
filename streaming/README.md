@@ -80,6 +80,28 @@ video where a road camera sends it.
 - **Pictures and video** go from the owner to the visitor's browser. This site neither relays nor keeps them.
 - **Terms.** Caltrans: its Conditions of Use, with credit. ALERTCalifornia: CC BY-NC-ND 4.0, so not for commercial use.
 
+### Further live layers
+
+The list of layers (`L`) holds more that is live, each asked for only while it is switched on and only where its source reaches.
+None needs a key. The page asks `/feed/<kind>` (`server/src/feeds/more/`, one file a feed); `web/src/stream/more.ts` puts the answers on the map.
+
+| layer | feed | where | from | asked every |
+|---|---|---|---|---|
+| Trains & trams, Regional trains, Buses | `transit` | the cities in `_transit-where.json` | each agency's GTFS-realtime feed | 15 s |
+| Bike share docks | `bikes` | worldwide | CityBikes | 1 min |
+| Weather alerts | `hazards` | United States | National Weather Service | 2 min |
+| Tides & rivers | `water` | United States | NOAA, U.S. Geological Survey | 6 min |
+| Air quality & earthquakes (off at first) | `ground` | worldwide | Open-Meteo with Copernicus (a model), U.S. Geological Survey | 10 min |
+| Road closures, Highway message signs | `roads` | California | Caltrans | 3 min |
+| Precipitation radar (off at first) | `radar` | contiguous United States | Iowa Environmental Mesonet | 5 min |
+
+- **Buses and trains** are placed where they last reported. The map has no tracks to hold them to, so an underground train is drawn on the
+  surface. `npx tsx tools/transit-feeds.mjs` writes the agencies, their boxes and the names of their routes. Several large ones (New York's
+  buses, San Francisco, Los Angeles Metro, Chicago, Washington, Honolulu) ask for a key and are not in it.
+- **A weather alert** holds for a county or a forecast zone, so it stands over the middle of the map and its panel names the area.
+- **A closure** is shown from its planned start to its planned end; "Observed" means that the crew has reported being at work.
+- **Failure.** What a source last said stays until it is too old to be believed, and the list then says "no answer".
+
 ### Guided tours
 
 Each of the 27 places in `tools/live_places.json` has a tour of its landmarks: the flag button, `G`, or Places. The camera goes from

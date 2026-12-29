@@ -1,5 +1,6 @@
 import { inflateRawSync } from 'node:zlib';
-import { csv } from '../../core/adapter.ts';
+import type { EntityKind } from '../../../../shared/model.ts';
+import { csv } from '../../core/plain.ts';
 
 /** Just enough protobuf for GTFS-realtime: fields by number, each a list of varints, 32/64-bit values or byte slices. */
 type Field = number | Buffer;
@@ -62,4 +63,16 @@ export function gtfsRoutes(zip: Buffer): Record<string, GtfsRoute> {
   const f = unzip(zip, ['routes.txt']), out: Record<string, GtfsRoute> = {};
   for (const r of csv(f['routes.txt'] ?? '')) out[r.route_id] = { name: r.route_long_name || r.route_short_name, color: /^[0-9a-f]{6}$/i.test(r.route_color) ? '#' + r.route_color : undefined, short: r.route_short_name || undefined, type: r.route_type === '' || r.route_type == null ? undefined : +r.route_type };
   return out;
+}
+
+/** GTFS-realtime OccupancyStatus by number. The two after these say only that nothing is known, or that nobody may board. */
+export const OCC = ['EMPTY', 'MANY_SEATS_AVAILABLE', 'FEW_SEATS_AVAILABLE', 'STANDING_ROOM_ONLY', 'CRUSHED_STANDING_ROOM_ONLY', 'FULL', 'NOT_ACCEPTING_PASSENGERS'];
+/** GTFS route_type, basic and extended, to the kind of vehicle drawn. */
+export function kindOf(t: number | undefined): EntityKind {
+  if (t == null) return 'bus';
+  if (t === 0 || t === 5 || t === 12 || (t >= 900 && t < 1000)) return 'lightrail';
+  if (t === 1 || (t >= 400 && t < 500)) return 'subway';
+  if (t === 2 || (t >= 100 && t < 200)) return 'commuter';
+  if (t === 4 || (t >= 1000 && t < 1100)) return 'ferry';
+  return 'bus';
 }
