@@ -9,6 +9,10 @@ import { halve, large } from '../web/street/src/style/slim.js';
 type Pt = [number, number];
 
 describe('the address of a street', () => {
+  it('keeps the Futuristic streets a night, wet unless it rains or snows', () => {
+    const f = readStart('?at=1,2&hour=12&weather=clear&basemap=futuristic'); expect([f.future, f.matrix, f.hour, f.weather]).toEqual([true, false, 22, 'after']);
+    expect(readStart('?at=1,2&weather=snow&basemap=futuristic').weather).toBe('snow'); expect(readStart('?at=1,2&hour=12&basemap=cyberpunk')).toMatchObject({ hour: 12, matrix: false }); expect(readStart('?at=1,2').future).toBeUndefined();
+  });
   it('reads where, when and how large', () => expect(readStart('?at=48.857,2.359&name=Paris&size=430&hour=18.6&weather=rain&season=autumn')).toEqual({ at: { lat: 48.857, lon: 2.359 }, name: 'Paris', size: 450, hour: 18.5, weather: 'rain', season: 'autumn', matrix: false, wind: null, incident: null }));
   it('asks for a place when there is none, or none on earth', () => { for (const q of ['', '?at=', '?at=paris', '?at=95,10', '?at=10']) expect(readStart(q).at).toBeNull(); });
   it('takes a date, and the season from it unless one is named', () => { expect(readStart('?at=40,-74&date=2026-12-25')).toMatchObject({ date: [2026, 12, 25], season: 'winter' }); expect(readStart('?at=40,-74&date=2026-12-25&season=summer').season).toBe('summer'); expect(readStart('?at=40,-74&date=soon').date).toBeUndefined(); });

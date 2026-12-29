@@ -7,6 +7,7 @@
  *   &hour=18.5&weather=rain&season=autumn        the light and the weather to start in
  *   &date=2026-07-04                             the day it is there, for how much traffic there is (today when left out)
  *   &basemap=matrix                              the streets of the Matrix basemap: a wet night written over in code, begun on a motorcycle
+ *   &basemap=futuristic                          the streets of the Futuristic basemap: a night under ribbons of light, with lit edges, screens and craft
  *   &wind=gale                                   how hard it blows: calm, breeze, windy, gale, or a number (1 is the usual breeze)
  *   &incident=downed-line&line=38.58,-122.58;38.581,-122.58   a limb has broken off a tree and brought down a wire, which arcs where one enters
  *                                                (street/src/incident.js); line: two points the line runs through, else it follows the nearest street
@@ -69,7 +70,9 @@ async function town(ask: Ask): Promise<Town> {
 }
 
 // ---------------------------------------------------------------- what one rides: a button for each in About, one at the top to get on and off, and a word when it does not go as asked
-if (start.matrix) document.body.classList.add('matrix');
+if (start.matrix) document.body.classList.add('matrix'); if (start.future) document.body.classList.add('future');
+/** The basemap whose streets these are, as the address has it; '' for the ordinary ones. */
+const basemap = start.matrix ? 'matrix' : start.future ? 'futuristic' : '';
 type Kind = 'motorcycle' | 'car' | 'horse'; type Ridden = 'loading' | 'failed' | 'riding' | 'walking' | 'near' | 'tight';
 interface Ride { on: boolean; kind: Kind; bike: object | null; toggle(): void; choose(kind: Kind): boolean; onRide: (what: Ridden, kind: Kind) => void }
 const RIDES: Record<Kind, string> = { motorcycle: 'Motorcycle', car: 'Car', horse: 'Horse' };
@@ -146,7 +149,7 @@ function reopenStreet(w: ReturnType<typeof where>, destination = false) {
   const q = new URLSearchParams(location.search); q.delete('ride');
   if (destination) q.set('arrive', '1'); else q.delete('arrive');
   const hour = (document.getElementById('time') as HTMLInputElement | null)?.value;
-  if (w) { q.set('at', `${w.lat.toFixed(5)},${w.lon.toFixed(5)}`); if (w.raw.name) q.set('name', w.raw.name); } if (hour && !start.matrix) q.set('hour', hour);
+  if (w) { q.set('at', `${w.lat.toFixed(5)},${w.lon.toFixed(5)}`); if (w.raw.name) q.set('name', w.raw.name); } if (hour && !basemap) q.set('hour', hour);
   if (start.incident) q.set('there', `${start.incident.at.lat},${start.incident.at.lon}`);                                          // what has happened stays where it was
   location.replace(`${location.pathname}?${q}`);
 }
@@ -154,7 +157,7 @@ let shown = new URLSearchParams(location.search).has('there');                  
 g.HAKONIWA_START = {
   lang: new URLSearchParams(location.search).get('lang') === 'ja' ? 'ja' : 'en',
   ...(start.at ? { lat: start.at.lat, lon: start.at.lon, size: start.size } : {}),
-  style: start.matrix ? 'code' : null, lite: touch,
+  style: start.matrix ? 'code' : start.future ? 'future' : null, lite: touch,
   look: { time: start.hour, weather: start.weather, season: start.season },
   ...(start.wind != null ? { wind: start.wind } : {}), ...(start.date ? { date: start.date } : {}),
   source: {
@@ -179,7 +182,7 @@ g.HAKONIWA_START = {
 };
 
 // ---------------------------------------------------------------- the small round map
-const minimap = createMinimap(el('minimap').querySelector('canvas')!, start.matrix); let here: Town | null = null, behind: Town | null = null;
+const minimap = createMinimap(el('minimap').querySelector('canvas')!, basemap || 'usual'); let here: Town | null = null, behind: Town | null = null;
 function drawMap() {
   requestAnimationFrame(drawMap); const raw = current?.state.raw as Town | null | undefined; el('minimap').hidden = !raw; if (!raw || !current!.game.player) return;      // (a scene from a file has no map)
   if (raw !== here) { behind = here && mine.has(here) && mine.has(raw) ? here : null; here = raw; }
@@ -189,7 +192,7 @@ function drawMap() {
 
 // The larger map stays north-up while the player or camera moves.
 const mapDialog = el('map-dialog') as HTMLDialogElement, large = el('map-large') as HTMLCanvasElement;
-const explorer = createMinimap(large, start.matrix), viewport = { x: 0, z: 0, radius: 175 };
+const explorer = createMinimap(large, basemap || 'usual'), viewport = { x: 0, z: 0, radius: 175 };
 const hint = el('map-hint'), instructions = hint.textContent;
 let destination: { x: number; z: number } | null = null;
 let drag: { id: number; x: number; y: number; east: number; south: number; moved: boolean } | null = null;
@@ -313,7 +316,7 @@ setInterval(() => { if (framed) { const w = where(); if (w) parent.postMessage({
 el('back').onclick = () => {
   if (framed) { parent.postMessage({ street: 'close' }, location.origin); return; }
   const w = where(), at = w ? `${w.lat.toFixed(5)},${w.lon.toFixed(5)}` : start.at ? `${start.at.lat},${start.at.lon}` : '', name = w?.raw.name || start.name;
-  location.href = './' + (at ? `?at=${at}${name ? '&name=' + encodeURIComponent(name) : ''}${start.matrix ? '&basemap=matrix' : ''}` : '');
+  location.href = './' + (at ? `?at=${at}${name ? '&name=' + encodeURIComponent(name) : ''}${basemap && '&basemap=' + basemap}` : '');
 };
 const panel = el('panel'), open = el('open'), about = el('about'), openAbout = el('open-about');
 // Town and About open in the same place: one at a time

@@ -15,6 +15,7 @@ import { slimSteps } from './style/slim.js';
 import { finish } from './steps.js';
 import { LEVELS, QUALITY } from './style/quality.js';
 import { CODE_GROUND, ROAD } from './style/code-look.js';
+import { FUTURE_MOOD, futureHour } from './style/future-sky.js';
 import { naturalGround } from './style/land.js';
 import { registerLandmarks, registerBuilder, listLandmarks } from './landmarks.js';
 
@@ -158,14 +159,17 @@ export async function boot() {
   const refreshShops = byId('refresh-shops');
   /** The preset as the panel's settings have it: hour, weather, season and the rest. */
   function dressed(preset) {
-    const look = applyConditions(preset, { time: Number(byId('time').value), weather: byId('weather').value, season: byId('season').value });
+    const look = applyConditions(preset, { time: start.style === 'future' ? futureHour(Number(byId('time').value)) : Number(byId('time').value), weather: byId('weather').value, season: byId('season').value });
     if (start.wind != null) look.conditions.wind = start.wind;                 // how hard it blows, as a multiple of the usual breeze (life.js)
     if (start.date) look.conditions.date = start.date;                         // the day it is there, [year, month, day]: traffic goes by it (town-flow.js)
     // "More settings": override the preset's values (clouds and haze are multipliers; train count and viaduct height are used as given)
     const trains = Number(byId('trains').value), rail = { ...(look.props.railway || {}), viaductHeight: Number(byId('viaduct').value) };
     if (trains >= 0) rail.trains = trains;
+    if (start.style === 'future') Object.assign(look.mood, FUTURE_MOOD);
     look.mood = { ...look.mood, clouds: Math.round((look.mood.clouds || 0) * Number(byId('clouds').value)), fogDensity: look.mood.fogDensity * Number(byId('fog').value) };
     look.props = { ...look.props, railway: rail };
+    // (no poles and wires in the streets to come; the small streets, whose lamps hung on them, get lamps of their own)
+    if (start.style === 'future') look.props = { ...look.props, utilityPole: null, ...(look.props.streetLamp ? { streetLamp: { ...look.props.streetLamp, roads: [...new Set([...look.props.streetLamp.roads, 'lane'])] } } : {}) };
     look.trees = { ...look.trees, street: { ...look.trees.street, amount: Number(byId('street-trees').value) } };
     if (start.style === 'code') { look.ground = { ...look.ground, ...CODE_GROUND }; look.roadAlpha = ROAD; } else naturalGround(look);
     look.showShopNames = byId('shop-names').checked;
@@ -549,6 +553,7 @@ export async function boot() {
   globalThis.hakoniwa.enter = guard(async (raw, shift = null) => { if (shift && ahead?.ready && ahead.raw === raw && ahead.settings === settings(presetFor(raw))) return moveOn(shift); state.raw = raw; state.scene = null; state.shift = shift; dressFor(raw); await rebuild(); if (inRegion(raw.center)) void loadRegion(); });   // build the town of a map the embedding page has already fetched
   for (const [id, value] of Object.entries(start.look || {})) if (value != null) byId(id).value = value;
   if (start.look) showTime();
+  if (start.style === 'future') byId('time').disabled = true;           // (it is always night there)
   if (start.raw) { state.raw = start.raw; await guard(rebuild)(); }
   else if (start.place) {                                            // given a place name, search and build from the first match
     byId('place').value = start.place; if (start.size) byId('size').value = start.size;

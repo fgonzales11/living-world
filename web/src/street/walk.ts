@@ -2,7 +2,7 @@
 import { makeFrame, toX, toN } from '../stream/frame.ts';
 /** Something that has happened where one enters, set out to be looked at (street/src/incident.js): a line brought down by a broken limb. `line` is two points the line runs through. */
 export interface Incident { kind: 'downed-line'; at: { lat: number; lon: number }; line: [{ lat: number; lon: number }, { lat: number; lon: number }] | null }
-export interface Start { at: { lat: number; lon: number } | null; name: string; size: number; hour: number | null; weather: string | null; season: string | null; /** the look the map had: only Matrix has streets of its own */ matrix: boolean;
+export interface Start { at: { lat: number; lon: number } | null; name: string; size: number; hour: number | null; weather: string | null; season: string | null; /** the look the map had: Matrix and Futuristic have streets of their own */ matrix: boolean; future?: boolean;
   /** how hard it blows, as a multiple of the usual breeze; null: the usual breeze */ wind: number | null; incident: Incident | null;
   /** the day it is there, [year, month, day], when the map says: traffic goes by it */ date?: [number, number, number];
   /** straight into the seat of a ride (web/street/src/boardwalk) */ ride?: 'giant-dipper' }
@@ -19,13 +19,14 @@ export function readStart(query: string, side = SIDE): Start {
   const q = new URLSearchParams(query), at = (q.get('at') ?? '').split(',').map((v) => (v.trim() ? Number(v) : NaN)), ok = at.length >= 2 && Number.isFinite(at[0]) && Number.isFinite(at[1]) && Math.abs(at[0]) < 85 && Math.abs(at[1]) <= 180;
   const ride = q.get('ride') === 'giant-dipper' && q.get('basemap') !== 'matrix' && !(ok && Math.hypot(at[0] - DIPPER.lat, at[1] - DIPPER.lon) < 0.002) ? DIPPER : null;      // (an address that already stands there keeps its place)
   const size = Number(q.get('size') || side), hour = Number(q.get('hour') ?? NaN), pick = (v: string | null, of: Set<string>) => (v && of.has(v) ? v : null);
-  const matrix = q.get('basemap') === 'matrix', day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(q.get('date') ?? ''), date = day && !Number.isNaN(Date.parse(day[0])) ? [+day[1], +day[2], +day[3]] as [number, number, number] : null;
+  const matrix = q.get('basemap') === 'matrix', future = q.get('basemap') === 'futuristic', asked = pick(q.get('weather'), WEATHER);
+  const day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(q.get('date') ?? ''), date = day && !Number.isNaN(Date.parse(day[0])) ? [+day[1], +day[2], +day[3]] as [number, number, number] : null;
   // a line is down only on an ordinary street, and only where the address says where one stands; it comes with a wind unless the address names another
   const there = point(q.get('there') ?? ''), line = (q.get('line') ?? '').split(';').map(point), incident: Incident | null = ok && !matrix && q.get('incident') === 'downed-line' ? { kind: 'downed-line', at: there ?? { lat: at[0], lon: at[1] }, line: line.length >= 2 && line[0] && line[1] ? [line[0], line[1]] : null } : null;
   return {
     wind: matrix ? null : windOf(q.get('wind')) ?? (incident ? WIND.windy : null), incident,
-    matrix, ...(date ? { date } : {}), ...(q.get('ride') === 'giant-dipper' && !matrix ? { ride: 'giant-dipper' as const } : {}), at: ride ? { ...ride } : ok ? { lat: at[0], lon: at[1] } : null, name: (q.get('name') ?? '').trim().slice(0, 60), size: Number.isFinite(size) ? Math.min(1000, Math.max(100, Math.round(size / 50) * 50)) : side,
-    hour: matrix ? 22 : q.get('hour') && Number.isFinite(hour) ? Math.round((((hour % 24) + 24) % 24) * 4) / 4 : null, weather: matrix ? 'after' : pick(q.get('weather'), WEATHER), season: pick(q.get('season'), SEASON) ?? (date && ok ? seasonAt(Date.UTC(date[0], date[1] - 1, date[2]), at[0]) : null),
+    matrix, ...(future ? { future } : {}), ...(date ? { date } : {}), ...(q.get('ride') === 'giant-dipper' && !matrix ? { ride: 'giant-dipper' as const } : {}), at: ride ? { ...ride } : ok ? { lat: at[0], lon: at[1] } : null, name: (q.get('name') ?? '').trim().slice(0, 60), size: Number.isFinite(size) ? Math.min(1000, Math.max(100, Math.round(size / 50) * 50)) : side,
+    hour: matrix || future ? 22 : q.get('hour') && Number.isFinite(hour) ? Math.round((((hour % 24) + 24) % 24) * 4) / 4 : null, weather: matrix || (future && asked !== 'rain' && asked !== 'snow') ? 'after' : asked, season: pick(q.get('season'), SEASON) ?? (date && ok ? seasonAt(Date.UTC(date[0], date[1] - 1, date[2]), at[0]) : null),
   };
 }
 /**
