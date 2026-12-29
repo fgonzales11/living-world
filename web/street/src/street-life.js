@@ -55,7 +55,7 @@ export function createStreetLife({ lite = false, code = false, warm = null } = {
   const kinds = {}; for (const [kind, shape, f, b] of [['sedan', car, [0.5, 0.7, 2.13, 0.24, 0.08], [0.52, 0.76, -2.16, 0.3, 0.07]], ['van', van, [0.5, 0.86, 1.99, 0.24, 0.13], [0.72, 1.0, -2.08, 0.12, 0.3]]]) kinds[kind] = {
     n: 0, body: batch(`Moving ${kind}`, shape.body, body, most), glass: batch(`Moving ${kind} glass`, shape.glass, glass, most, false), front: batch(`Moving ${kind} headlamps`, lampPair(...f), front, most, false), back: batch(`Moving ${kind} tail lamps`, lampPair(...b), back, most, false) };
   const beams = batch('Headlight on the road', new THREE.PlaneGeometry(5.2, 11).rotateX(-Math.PI / 2).rotateY(Math.PI).translate(0, 0.07, 7.4), pool, most + 1, false); beams.receiveShadow = false; beams.renderOrder = 2;
-  const fleet = createFleet({ lite, skin }); group.add(fleet.group); let side = 'right', plainCars = [];   // the modelled vehicles (vehicles.js), moving and parked; the shapes above stand in until they are there
+  const fleet = createFleet({ lite, skin }); group.add(fleet.group); let side = 'right', plainCars = [];   // the modelled vehicles (vehicles.js), moving and parked; until they are there no car is drawn (the shapes above used to stand in, and are what is drawn should the models not load)
   // the people
   const shapes = figure(), pairs = new Set(['thigh', 'shin', 'upper', 'fore', 'hand']), parts = {}; for (const [name, g] of Object.entries(shapes)) { parts[name] = batch(`People ${name}`, g, cloth, limits.people * (pairs.has(name) ? 2 : 1)); }
   for (const m of [...Object.values(parts), ...Object.values(kinds).flatMap(k => [k.body, k.back])]) { m.setColorAt(0, new THREE.Color()); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }
@@ -63,10 +63,10 @@ export function createStreetLife({ lite = false, code = false, warm = null } = {
   let town = null, night = 0, lamps = 0, kerb = { slots: [], shown: [], at: null, level: null, fixed: [] }; const here = { x: 0, z: 0 };   /* (here: where the one who plays was at the last look) */ const color = new THREE.Color(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), one = new THREE.Vector3(1, 1, 1), none = new THREE.Matrix4().makeScale(0, 0, 0), p = new THREE.Vector3(), root = new THREE.Matrix4(), joint = new THREE.Matrix4(), hips = new THREE.Matrix4(), chest = new THREE.Matrix4(), knee = new THREE.Matrix4(), frustum = new THREE.Frustum(), clip = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(), 3);
   const turn = (into, parent, x, y, z, rx, rz = 0) => into.multiplyMatrices(parent, joint.compose(p.set(x, y, z), q.setFromEuler(e.set(rx, 0, rz)), one)), eye = { x: 0, z: 0, sees(x, z, y) { ball.center.set(x, (y ?? 0) + 1, z); return frustum.intersectsSphere(ball); } };
 
-  // as people (people.js) once their bodies are there; the simple figures until then, and in the 'code' style
+  // as people (people.js) once their bodies are there, and nobody until then; the simple figures in the 'code' style only
   const folk = code ? null : createPeople({ lite, warm, sim }), figures = limits.people; if (folk) group.add(folk.group);
   function drawPeople(dt) {
-    let n = 0; for (const o of sim.people) { if (folk?.has(o)) continue;
+    let n = 0; for (const o of folk ? [] : sim.people) {
       const look = o.look, tone = k => frac(look * k), swing = Math.min(1, o.v / 1.2) * 0.5; o.phase = (o.phase ?? look * 6) + dt * o.v / (0.67 * o.tall);
       root.compose(p.set(o.x, o.y, o.z), q.setFromEuler(e.set(0, o.heading, 0)), one).scale(p.set(o.tall * (0.94 + tone(31) * 0.14), o.tall, o.tall * (0.94 + tone(31) * 0.14)));
       turn(hips, root, 0, 0.9 - swing * 0.05 + Math.abs(Math.cos(o.phase)) * swing * 0.05, 0, 0); turn(chest, hips, 0, 0.05, 0, 0.02 + swing * 0.05);
@@ -79,9 +79,9 @@ export function createStreetLife({ lite = false, code = false, warm = null } = {
     for (const [name, m] of Object.entries(parts)) { m.count = pairs.has(name) ? n * 2 : n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   }
   function drawCars(me, dt, camera) {
-    for (const k of Object.values(kinds)) k.n = 0; let n = 0; const fine = fleet.ready; fleet.begin(camera); if (fine && plainCars.length) { for (const m of plainCars) if (m.isInstancedMesh) m.count = 0; else m.visible = false; plainCars = []; }
-    for (const c of sim.cars) { root.compose(p.set(c.x, c.y + 0.02, c.z), q.setFromEuler(e.set(c.pitch, c.heading, 0)), one); if (night) beams.setMatrixAt(n++, root);
-      if (fine) { drawCar(fleet, c, dt, { night: lamps, code, side }); continue; }
+    for (const k of Object.values(kinds)) k.n = 0; let n = 0; const fine = fleet.ready, plain = fleet.failed; fleet.begin(camera); if (plain && plainCars.length) { for (const m of plainCars) m.visible = true; plainCars = []; }   // (the town's own parked shapes come back only if the models never will)
+    for (const c of sim.cars) { root.compose(p.set(c.x, c.y + 0.02, c.z), q.setFromEuler(e.set(c.pitch, c.heading, 0)), one); if (night && (fine || plain)) beams.setMatrixAt(n++, root);
+      if (fine) { drawCar(fleet, c, dt, { night: lamps, code, side }); continue; } if (!plain) continue;
       const k = kinds[c.kind] || (KINDS[c.kind]?.long > 2.4 ? kinds.van : kinds.sedan), i = k.n++; for (const m of [k.body, k.glass, k.front, k.back]) m.setMatrixAt(i, root); k.body.setColorAt(i, color.set(at(code ? NIGHT_PAINTS : PAINTS, c.tint)));
       k.back.setColorAt(i, color.setScalar(c.brake ? 1 : night ? 0.35 : 0.05)); }
     if (night && me.lamps) beams.setMatrixAt(n++, root.compose(p.set(me.x, me.y + 0.02, me.z), q.setFromEuler(e.set(me.pitch, me.heading, 0)), one));   // those of whoever is being played
@@ -117,7 +117,7 @@ export function createStreetLife({ lite = false, code = false, warm = null } = {
     /** Beforehand too, in pieces of a few places each (a job for between the frames: ready in play.js): where cars may stand along the town's kerbs. Left on the town as world.kerbOwn, for enter. */
     *prepareKerb(world) { if (!world.life) this.prepare(world); const k = this.kerbTown(world); yield 'kerb'; try { world.kerbOwn = yield* kerbSteps(k.ask); } catch (error) { world.kerbOwn = []; console.warn('No cars along the kerb:', error?.message || error); } },
     enter(world, shift = null) { if (!world.life) this.prepare(world); sim.enter(town = world.life, shift, world.lifeRoutes); town.fresh = !shift; lightPeople(world); folk?.enter(town, sim.walks, shift, world.city); town.still = folk?.standing || null;   // (those who stand about are in the way of those who walk)
-      side = town.side; plainCars = []; let parked = [], buses = []; world.city?.traverse(o => { if (o.userData.parked) parked = o.userData.parked; if (o.userData.buses) buses = o.userData.buses; if (o.isMesh && /^(Cars |Terminal bus|Bus running lights)/.test(o.name)) plainCars.push(o); }); fleet.park([...parked, ...buses]); fleet.load(warm);
+      side = town.side; plainCars = []; let parked = [], buses = []; world.city?.traverse(o => { if (o.userData.parked) parked = o.userData.parked; if (o.userData.buses) buses = o.userData.buses; if (o.isMesh && /^(Cars |Terminal bus|Bus running lights)/.test(o.name)) { plainCars.push(o); o.visible = false; } }); fleet.park([...parked, ...buses]); fleet.load(warm);
       // cars along the kerb (kerb-parking.js): where they may stand was worked out beforehand (prepareKerb) or is now, behind the curtain of a first town; which of them stand is chosen as one moves
       const s = world.surface, { settle, fixedCars } = this.kerbTown(world);
       // walking on into the next square, the cars that stood near go on standing: each in its own place, the same car in the same paint (carryKerb), wherever this square's ground has room for it
