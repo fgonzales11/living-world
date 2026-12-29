@@ -187,7 +187,7 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
 /** How a moving car of traffic.js is drawn: where it stands, how its wheels turn and steer, how it dips when braking and leans in a bend. Kept on the car itself. */
 const stand = new THREE.Matrix4(), sp = new THREE.Vector3(), sq = new THREE.Quaternion(), se = new THREE.Euler(0, 0, 0, 'YXZ'), one = new THREE.Vector3(1, 1, 1), tint = new THREE.Color();
 export function drawCar(fleet, c, dt, { night = 0, code = false, side = 'right' } = {}) {
-  const k = KINDS[c.kind] || KINDS.sedan, o = c.look || (c.look = { lod: null, spin: 0, steer: 0, pitch: 0, roll: 0, v: c.v, h: c.heading, paint: paintFor(c.kind, c.tint, code) }), ease = 1 - Math.exp(-dt * 5);
+  const k = KINDS[c.kind] || KINDS.sedan, o = c.look || (c.look = { lod: null, spin: 0, steer: 0, pitch: 0, roll: 0, v: c.v, h: c.heading, paint: !code && c.paint || paintFor(c.kind, c.tint, code) }), ease = 1 - Math.exp(-dt * 5);
   if (dt > 0) { const acc = Math.max(-6, Math.min(4, (c.v - o.v) / dt)), turn = Math.atan2(Math.sin(c.heading - o.h), Math.cos(c.heading - o.h)) / dt; o.v = c.v; o.h = c.heading; o.spin += c.v * dt / (fleet.models[k.file]?.x.R || 0.34);
     o.pitch += (-acc * 0.0065 - o.pitch) * ease; o.roll += (Math.max(-0.045, Math.min(0.045, turn * c.v * 0.011)) - o.roll) * ease; o.steer += (Math.max(-0.6, Math.min(0.6, Math.atan(k.axle * 2 * turn / Math.max(1.5, c.v)))) - o.steer) * Math.min(1, dt * 8); }
   o.head = night >= 1 ? 1 : night ? 0.5 : 0.0; o.brake = c.brake ? 1 : night ? 0.3 : 0.05; o.driver = side === 'right' ? 1 : -1;

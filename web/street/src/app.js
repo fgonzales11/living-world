@@ -160,6 +160,7 @@ export async function boot() {
   function dressed(preset) {
     const look = applyConditions(preset, { time: Number(byId('time').value), weather: byId('weather').value, season: byId('season').value });
     if (start.wind != null) look.conditions.wind = start.wind;                 // how hard it blows, as a multiple of the usual breeze (life.js)
+    if (start.date) look.conditions.date = start.date;                         // the day it is there, [year, month, day]: traffic goes by it (town-flow.js)
     // "More settings": override the preset's values (clouds and haze are multipliers; train count and viaduct height are used as given)
     const trains = Number(byId('trains').value), rail = { ...(look.props.railway || {}), viaductHeight: Number(byId('viaduct').value) };
     if (trains >= 0) rail.trains = trains;
