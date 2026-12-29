@@ -9,7 +9,7 @@ const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), hyp = Math.hypot
 const GREEN = new Set([C.GRASS, C.WOOD, C.FARM, C.CEMETERY]), LOOSE = new Set([C.SAND, C.FOOTPATH, C.LOT]);
 /** How loud each layer is at most (1 = full scale). Everything is subtle: together they stay some 30 dB below full scale. */
 const LEVEL = 0.62;          // (the limiter after it adds some 8 dB of its own)
-export const LOUD = { hum: 0.065, wash: 0.036, wind: 0.07, leaves: 0.017, water: 0.05, rain: 0.04, crickets: 0.007, voices: 0.024, car: 0.075, tram: 0.09, step: 0.14, bird: 0.06, ride: 0.05, coaster: 0.15, arc: 0.16, words: 0.3 };
+export const LOUD = { hum: 0.065, wash: 0.036, wind: 0.07, leaves: 0.017, water: 0.05, rain: 0.04, crickets: 0.007, voices: 0.024, car: 0.075, tram: 0.09, step: 0.14, bird: 0.06, ride: 0.05, coaster: 0.15, arc: 0.16, words: 0.3, plane: 0.09 };
 
 /** What lies round a place: trees near (0..1), green ground (0..1), how near water is (0..1) and how much of it (0..1), how near a busy road is (0..1). ears: { x, z }. */
 export function around(surface, ears) {
@@ -62,7 +62,7 @@ function noises(ctx, random) {
  * update(dt, state) once a picture: { world, me: { x, y, z, v, heading }, camera, cars, people, standing, ride: null | 'motorcycle' | 'car' | 'horse', grounded, wind, time, blowsAt(x, z) }.
  */
 export function createSoundscape({ lite = false, volume = 0.6, context = null, listen = true, random = Math.random } = {}) {
-  let ctx = null, N = null, master = null, beds = null, movers = [], tram = null, engine = null, arc = null, coaster = null, clack = 0, place = null, look = 0, bird = 4, on = volume, was = null, walked = 0, foot = 1, blown = 0.7, awake = false; const feet = new Map(), panel = new WeakMap();
+  let ctx = null, N = null, master = null, beds = null, movers = [], tram = null, engine = null, arc = null, coaster = null, jet = null, clack = 0, place = null, look = 0, bird = 4, on = volume, was = null, walked = 0, foot = 1, blown = 0.7, awake = false; const feet = new Map(), panel = new WeakMap();
   const S = { get on() { return Boolean(ctx) && awake; }, levels: {}, steps: 0, songs: 0 };
   const put = (param, v, slow = 0.12) => { if (Math.abs((panel.get(param) ?? 1e9) - v) < Math.max(1e-5, Math.abs(v) * 0.01)) return; panel.set(param, v); param.setTargetAtTime(v, ctx.currentTime, slow); };
   const gain = (v = 0, to = master) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; }, filter = (type, f, q, to) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.connect(to); return b; }, pan = to => { const p = ctx.createStereoPanner(); p.connect(to); return p; };
@@ -76,6 +76,7 @@ export function createSoundscape({ lite = false, volume = 0.6, context = null, l
   }
   const lasting = { tram: () => { const p = pan(master), g = gain(0, p); loop(N.brown, filter('lowpass', 420, 0.5, g), 1.6); const whine = gain(0.05, g), o = tone('triangle', 310, whine); return { p, g, o }; }, engine: () => { const g = gain(0), f = filter('lowpass', 260, 0.9, g), beat = gain(0.5, f), a = tone('sawtooth', 40, beat), b = tone('square', 20, gain(0.25, f)), n = gain(0, g); loop(N.pink, filter('bandpass', 520, 0.5, n)); return { g, f, a, b, n }; },
     coaster: () => { const p = pan(master), g = gain(0, p), low = filter('lowpass', 190, 0.8, g); loop(N.brown, low, 1.3); const clatter = gain(0, g), wood = filter('bandpass', 900, 0.8, clatter); loop(N.pink, wood); const air = gain(0, master); loop(N.white, filter('bandpass', 1400, 0.4, air)); return { p, g, low, clatter, wood, air }; },
+    plane: () => { const p = pan(master), g = gain(0, p), low = filter('lowpass', 300, 0.3, g); loop(N.brown, low, 1.1); const hiss = gain(0.3, low); loop(N.pink, hiss); const blades = gain(0, low); tone('sawtooth', 88, blades); return { p, g, low, blades }; },
     arc: () => { const p = pan(master), g = gain(0, p), f = filter('bandpass', 1900, 0.5, g); tone('sawtooth', 120, gain(0.35, f)); const spit = gain(0, f); loop(N.white, spit); return { p, g, spit }; } };
   /** One short sound: noise through a filter, dying away. */
   function hit(to, { f, q = 0.8, type = 'bandpass', loud, long, at = 0, rate = 1 }) { const t = ctx.currentTime + at + 0.005, g = ctx.createGain(), b = ctx.createBiquadFilter(), s = ctx.createBufferSource(); b.type = type; b.frequency.value = f; b.Q.value = q; s.buffer = N.white; s.playbackRate.value = rate; s.connect(b); b.connect(g); g.connect(to); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(loud * 4, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + long); s.start(t, random() * 2, long + 0.05); s.onended = () => { g.disconnect(); }; }
@@ -142,6 +143,9 @@ export function createSoundscape({ lite = false, volume = 0.6, context = null, l
     if (rail) { coaster ??= lasting.coaster(); const v = rail.v, k = clamp(v / 18); put(coaster.g.gain, rail.h.loud * (v > 0.1 ? 0.12 + 0.88 * k : 0) * LOUD.coaster * 4 * (aboard ? 1 : down), 0.12); put(coaster.p.pan, clamp(rail.h.side, -0.9, 0.9)); put(coaster.low.frequency, 110 + 16 * v, 0.15); put(coaster.clatter.gain, 0.25 + 0.4 * k * (0.6 + 0.4 * Math.sin(t * v * 2.6)), 0.03); put(coaster.wood.frequency, 500 + 45 * v, 0.15); put(coaster.air.gain, aboard ? k * k * 0.05 : 0, 0.2);
       if (rail.lift && (clack -= dt) <= 0) { clack = 0.24; if (rail.h.loud > 0.05) step('hoof', rail.h.loud * 0.7, rail.h.side); } }
     else if (coaster) { put(coaster.g.gain, 0, 0.2); put(coaster.air.gain, 0, 0.2); }
+    // the nearest plane overhead: a rumble that rolls over the roofs, deeper the farther off it is; propellers and rotors hum
+    const plane = q.plane, over = plane && !aboard ? hearAt(plane, ears, 700) : null; if (over && over.d < 7000) { jet ??= lasting.plane(); put(jet.g.gain, over.loud * LOUD.plane * 4 * (plane.prop ? 0.5 : 1), 0.6); put(jet.p.pan, clamp(over.side, -0.9, 0.9), 0.5); put(jet.low.frequency, 170 + 1500 * over.loud, 0.6); put(jet.blades.gain, plane.prop ? 0.25 : 0, 0.5); }
+    else if (jet) put(jet.g.gain, 0, 0.8);
     // a line that has come down: a buzz of the mains and the spit of the arc
     const lay = world.incident, level = lay ? q.arc ?? 0 : 0; if (lay && (level > 0.01 || arc)) { arc ??= lasting.arc(); const h = hearAt({ x: lay.tip[0], y: lay.tip[1], z: lay.tip[2] }, ears, 9); put(arc.g.gain, h.loud * (level > 0.01 ? 0.12 + 0.88 * Math.min(1, level) : 0) * LOUD.arc * 4 * down, 0.02); put(arc.p.pan, clamp(h.side, -0.9, 0.9)); put(arc.spit.gain, random() < 0.4 ? 0.9 : 0.2, 0.01); }
     else if (arc) put(arc.g.gain, 0, 0.1);          // (the next town has none)

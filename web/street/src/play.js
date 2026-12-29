@@ -122,6 +122,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   let world = null, policy = 'free', spawn = null, following = true;
   let mixer = null, actions = {}, active = null, mode = null, model = null, modelTurn = 0, loadVersion = 0;
   let velocity = 0, grounded = true, jumpRequested = false, recording = null, avatarCredit = '';
+  let sky = null;                                                        // the planes overhead, which the page brings (api.sky)
   const keys = new Set(), stick = { x: 0, y: 0 };                         // stick: a thumb on the screen, -1 to 1 to the right and ahead (setStick)
   const steering = () => keys.size > 0 || stick.x !== 0 || stick.y !== 0;
 
@@ -880,7 +881,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       mixer?.update(dt);
       Object.assign(me, player.position, { heading, lamps: riding && !code && kind !== 'horse', pitch: ride.pitch || 0, v: riding ? ride.v : 0, half: riding ? { motorcycle: 0.4, car: 0.85, horse: 0.4 }[kind] : 0.3, long: riding ? { motorcycle: 1, car: 1.9, horse: 1.3 }[kind] : 0.3 }); life.update(dt, me, camera);
       if (sound.on) { if (crackle.of !== world) { crackle.of = world; crackle.arc = world.incident ? world.environment.getObjectByName('Incident')?.userData.arc : null; }          // what there is to hear of all that (soundscape.js)
-        sound.update(dt, Object.assign(heard, { coaster: dipper.on ? dipper.now : null, trains: trainsNear(), world, me, camera, cars: life.sim.cars, people: life.sim.people, standing: life.folk?.standing || [], barks: life.sim.barks.heard, now: life.sim.clock, sexOf, ride: riding ? kind : null, grounded, wind: wind.value, time: lifeTime.value, arc: crackle.arc?.level || 0 })); }
+        sound.update(dt, Object.assign(heard, { coaster: dipper.on ? dipper.now : null, trains: trainsNear(), world, me, camera, cars: life.sim.cars, people: life.sim.people, standing: life.folk?.standing || [], barks: life.sim.barks.heard, now: life.sim.clock, sexOf, ride: riding ? kind : null, grounded, wind: wind.value, time: lifeTime.value, arc: crackle.arc?.level || 0, plane: api.planeHeard?.() || null })); }
       pipeline.movers = whoMoves(avatar, me, life.sim.cars, life.sim.people, KINDS);
       puffs.userData.update(dt);
       if (following && spawn && !dipper.on) {
@@ -927,6 +928,8 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       pipeline.setCode(player.position, clock, grain, lane);
       headlight.position.set(on.position.x + Math.sin(a) * 0.75, on.position.y + 0.95, on.position.z + Math.cos(a) * 0.75); headlight.target.position.set(on.position.x + Math.sin(a) * 9, on.position.y - 0.2, on.position.z + Math.cos(a) * 9); headlight.target.updateMatrixWorld(); headlight.intensity = kind === 'horse' ? 34 : riding ? 90 : 26;
     }
+    // the planes in the sky: placed for this picture, and the eye turned up to one that is watched. For this picture only: afterwards the camera is where it was
+    const eyeBack = world && spawn ? sky?.({ dt, camera, world, me, moving: steering(), aboard: dipper.on, above: riding ? { motorcycle: 1.9, car: 1.95, horse: 3 }[kind] : 1.72, tall: canvas.height }) : null;
     lantern.position.set(player.position.x, player.position.y + 2.3, player.position.z);
     if (world) {
       // Background blur: focus at the distance of the character (or of the orbit target in the overview)
@@ -939,7 +942,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       pipeline.setShafts(sunPoint.x * 0.5 + 0.5, sunPoint.y * 0.5 + 0.5, ahead && world.look === 'sunny' && c.weather !== 'cloudy' ? low * 0.85 * Math.min(1, (1.6 - Math.max(Math.abs(sunPoint.x), Math.abs(sunPoint.y))) / 0.5) : 0, world.sun.color);
     }
     if (world) { reflectStreet(); renderMirror(); if(world.ground?.wetReflection) renderMirror(true); }
-    pipeline.render(scene3, camera, now);
+    pipeline.render(scene3, camera, now); eyeBack?.();
     // Sample live frames only. Ignore scene warmup, tab switches, fixed-step
     // capture and recording. The player can still lock full quality explicitly.
     if (world && filmClock == null && auto.on && !recording && !auto.done &&
@@ -983,7 +986,9 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       const back = Math.min(Math.max(was, 2.5), Math.max(2.5, clearRun(player.position.x, player.position.z, -sin, -cos, 14) - 0.6));
       camera.position.set(controls.target.x - sin * back, controls.target.y + 1.2 + back * 0.22, controls.target.z - cos * back); wantDistance = camera.position.distanceTo(controls.target); lastDistance = -1; controls.update(); }
     rig.reset({ x: player.position.x, y: player.position.y, z: player.position.z, heading }); return true; }
-  const api = { sound, renderer, camera, controls, pipeline, player, canvas, setWorld, goTo, face, background, ready, set hurry(on) { hurry = on; },
+  const api = { sound, renderer, camera, controls, pipeline, player, canvas, setWorld, goTo, face, background, ready, scene: scene3, planeHeard: null,
+    /** sky({ dt, camera, world, me, moving, aboard, above, tall }): called before each picture, when the camera is where it will be. It may move it, and returns what puts it back. */
+    set sky(f) { sky = f; }, set hurry(on) { hurry = on; },
     /** The way one is going, as [x, z] in metres a second. */
     get going() { return dipper.on ? [0, 0] : riding ? [Math.sin(ride.heading) * ride.v, Math.cos(ride.heading) * ride.v] : steering() && spawn ? [Math.sin(heading) * 4.6, Math.cos(heading) * 4.6] : [0, 0]; },
     /** What one rides. kind: 'motorcycle', 'car' or 'horse'. toggle(): get on or off (F); choose(kind): straight into that saddle. onRide is told what happened, 'riding', 'walking',
