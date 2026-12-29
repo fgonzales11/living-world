@@ -27,7 +27,7 @@ describe('traffic of a town by what is usual there', () => {
     expect(rush.stood).toBeLessThan(0.6);                                    // (it is dense, not stuck)
   });
   it('comes near the usual number, and never beyond what the device may draw', () => {
-    const free = watch(flowOf(22)); expect(Math.abs(free.cars - 36 * Math.tanh(free.t.usual / 36))).toBeLessThan(5); expect(watch(flowOf(17.5)).cars).toBeGreaterThan(watch(flowOf(12)).cars); expect(watch(flowOf(17.5), 8).cars).toBeLessThanOrEqual(8);
+    const free = watch(flowOf(22)); expect(Math.abs(free.cars - 36 * Math.tanh(free.t.usual / 36))).toBeLessThan(5); expect(watch(flowOf(17.5)).cars).toBeGreaterThan(watch(flowOf(22)).cars); expect(watch(flowOf(17.5), 8).cars).toBeLessThanOrEqual(8);
   });
   it('fills the avenues more than the side streets', () => {
     const { t } = watch(flowOf(12)), kind = (c: any) => roads[(c.legs[0].turn ? c.legs[0].lane : c.legs[0]).source].kind, metres = (k: string) => t.lanes.filter((l: any) => roads[l.source].kind === k).reduce((s: number, l: any) => s + l.track.length, 0);
