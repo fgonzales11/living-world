@@ -5,6 +5,7 @@
  *   street.html?at=48.8570,2.3590&name=Paris     where to stand: latitude, longitude
  *   &size=500                                    the side of the square built at a time, in metres (100 to 1000)
  *   &hour=18.5&weather=rain&season=autumn        the light and the weather to start in
+ *   &date=2026-07-04                             the day it is there, for how much traffic there is (today when left out)
  *   &basemap=matrix                              the streets of the Matrix basemap: a wet night written over in code, begun on a motorcycle
  *   &wind=gale                                   how hard it blows: calm, breeze, windy, gale, or a number (1 is the usual breeze)
  *   &incident=downed-line&line=38.58,-122.58;38.581,-122.58   a limb has broken off a tree and brought down a wire, which arcs where one enters
@@ -126,7 +127,7 @@ g.HAKONIWA_START = {
   ...(start.at ? { lat: start.at.lat, lon: start.at.lon, size: start.size } : {}),
   style: start.matrix ? 'code' : null, lite: touch,
   look: { time: start.hour, weather: start.weather, season: start.season },
-  ...(start.wind != null ? { wind: start.wind } : {}),
+  ...(start.wind != null ? { wind: start.wind } : {}), ...(start.date ? { date: start.date } : {}),
   source: {
     async fetchRaw(ask: Ask) {
       const name = ask.name || (start.at && Math.abs(ask.lat - start.at.lat) < 1e-6 && Math.abs(ask.lon - start.at.lon) < 1e-6 ? start.name : '');
