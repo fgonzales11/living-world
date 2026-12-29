@@ -35,7 +35,8 @@ describe('lanes', () => {
   });
   it('are not driven under a ramp that stands on them', () => {
     const g = new Mesh(), r = new Mesh(), c = line(100, 200, 200, 200, 300, 200); ribbon(g, c, 9, MAT.avenue, [5, 5, 5], 2); ribbon(r, line(200, 200, 300, 200), 9, MAT.avenue, [5.05, 8], 2, false, 100);
-    const l = strips({ ...g.secs('o', 500, 500), ...r.secs('s', 500, 500) }, 500, -500); expect(Array.from(l.find((s) => s.under)!.under!)).toEqual([0, 1, 0]);
+    const l = strips({ ...g.secs('o', 500, 500), ...r.secs('s', 500, 500) }, 500, -500); const u = l.find((s) => s.under)!.under!; expect([5, 20, 40].map((k) => u[k])).toEqual([0, 0, 0]); expect([55, 75, 95].map((k) => u[k])).toEqual([1, 1, 1]);   // (two metres each)
+    ribbon(g, line(200, 203, 300, 203), 9, MAT.avenue, [5, 5], 2, false, 700); const q = strips({ ...g.secs('o', 500, 500), ...r.secs('s', 500, 500) }, 500, -500); expect(q.filter((s) => s.under)).toHaveLength(1);   // the road beside it is another
   });
 });
 describe('the roads of a place read as it is looked at', () => {

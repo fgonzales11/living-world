@@ -2,6 +2,7 @@
  * The traffic of the hour: asks the model of what is usual (web/street/src/flow.js) how dense and how fast it is here, at the time and in the weather the
  * light is set to, and tells the roads (engine/traffic.ts). It is typical traffic, not a measurement; where a feed gives road speeds now, they pull it their way.
  */
+import * as THREE from 'three';
 import { CITY } from '../../../shared/city.ts';
 import { toX, toZ } from '../../../shared/geo.ts';
 import { CELL, ROUND, T } from '../engine/traffic.ts';
@@ -9,7 +10,8 @@ import { U } from '../engine/env.ts';
 import { Vehicles } from '../engine/vehicles.ts';
 import type { Engine } from '../engine/engine.ts';
 import { regionOf } from '../street/region.ts';
-import { flowAt, momentAt, onDay, placeFor, roadAt, say, type Flow, type Moment, type Place, type Road } from '../../street/src/flow.js';
+import { flowAt, hireAt, momentAt, onDay, placeFor, roadAt, say, type Flow, type Moment, type Place, type Road } from '../../street/src/flow.js';
+import { CABS } from '../../street/src/town-flow.js';
 import type { Clock } from '../ui/clock.ts';
 import { layer } from './layers.ts';
 import type { Live } from './store.ts';
@@ -22,7 +24,7 @@ const LANE = [0.93, 1, 1.05, 1.09], LIGHTS = [30, 30, 60], /** a whole number of
 const TRUCKS = [0.6, 0.8, 1.3], BUSES = [0.5, 1.5, 0.3], TAXIS = [0.9, 1.15, 0.4];
 
 /** Taxis that are one colour, in linear light. Elsewhere they are painted as other cars are. */
-export function taxiColour(p: Pick<Place, 'country' | 'city'>): [number, number, number] | null { return p.country === 'US' ? [0.76, 0.445, 0.0116] : null; }
+export function taxiColour(p: Pick<Place, 'country' | 'city'>): THREE.Color | null { const c = CABS[p.city ?? ''] ?? CABS[p.country]; return c ? new THREE.Color(c) : null; }
 /** The moment the light stands for, and the weather. A season chosen in the light panel is a month of its own, on the same day of the week. */
 export function momentFor(t: number, tz: string, preview: string | null, wx?: string): { w: Moment; wx: string } {
   let w = momentAt(t, tz); const m = ({ spring: 4, summer: 7, autumn: 10, snow: 1 } as Record<string, number>)[preview ?? ''];
@@ -34,7 +36,7 @@ export function longShare(share: number, density: number, cell: number) { const 
 export class Traffic {
   bodies: Vehicles; flow!: Flow; private place: Place; private next = 0; private gone = new Float64Array(12); private speed = [8, 11, 25]; private to = { den: [0, 1, 2].map(() => [0, 0, 0, 0]), speed: [8, 11, 25], busy: [0.5, 0.5, 0.5], run: [30, 30, 60] }; private fresh = true;
   constructor(private en: Engine, private clock: Clock, private live: Live, /** its words in the list of layers changed */ private said: () => void) {
-    this.bodies = new Vehicles(en); const p = (this.place = placeFor({ lat: CITY.center.lat, lon: CITY.center.lon, tz: CITY.tz })), t = taxiColour(p); if (t) T.uTaxi.value.set(...t); if (/^London/.test(p.city ?? '')) T.uBus.value.set(0.5, 0.025, 0.02);
+    this.bodies = new Vehicles(en); const p = (this.place = placeFor({ lat: CITY.center.lat, lon: CITY.center.lon, tz: CITY.tz })), t = taxiColour(p); if (t) T.uTaxi.value.set(t.r, t.g, t.b); if (/^London/.test(p.city ?? '')) T.uBus.value.set(0.5, 0.025, 0.02);
     // the reach is the one of roadAt in flow.js: how the middle of a city gives way to its edge
     T.uHub.value.set(toX(p.center.lon), toZ(p.center.lat), p.center.r * 600, regionOf(p.country).side === 'left' ? 1 : 0); clock.onChange.push(() => { this.next = 0; });
   }
@@ -43,7 +45,7 @@ export class Traffic {
   private ask() {
     const c = this.clock, { w, wx } = momentFor(c.lightTime(), CITY.tz, c.preview, c.weather()?.wx), f = (this.flow = flowAt(this.place, w, wx)), H = T.uHub.value, at = this.en.rig.focus, away = Math.hypot(at.x - H.x, at.z - H.y) / 1000, seen = this.observed(), to = this.to;
     // the same number of cars an hour at another speed stand closer or farther apart
-    const usual = (f.highway.speed / f.highway.free + f.arterial.speed / f.arterial.free) / 2, slow = seen === null ? 1 : Math.min(1.5, Math.max(0.35, seen / usual)), hire = f.taxis;
+    const usual = (f.highway.speed / f.highway.free + f.arterial.speed / f.arterial.free) / 2, slow = seen === null ? 1 : Math.min(1.5, Math.max(0.35, seen / usual)), hire = hireAt(f, away).marked;   // (those that look it: a car called by telephone is a car like any other)
     ROADS.forEach((r, i) => {
       const cap = r === 'highway' ? 0.08 : 0.105; to.den[i] = [roadAt(f, r, 0, 1), roadAt(f, r, 0, -1), roadAt(f, r, 1e3, 1), roadAt(f, r, 1e3, -1)].map((q) => Math.min(cap, q.density / slow)); const here = roadAt(f, r, away, 0);
       to.speed[i] = here.speed * slow; to.busy[i] = Math.min(1, Math.max(0.08, f[r].busy / 0.85)); to.run[i] = LIGHTS[i] * (0.5 + 0.5 * Math.min(1, here.speed / here.free));

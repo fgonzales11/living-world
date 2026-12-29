@@ -10,5 +10,7 @@ declare module '*/street/src/flow.js' {
   export function onDay(year: number, month: number, day: number, hour: number): Moment;
   export function flowAt(place: Place, w: Moment, weather?: string): Flow;
   export function roadAt(flow: Flow, road: Road, away?: number, way?: number): Lane;
+  export function hireAt(flow: Flow, away?: number): { all: number; marked: number };
   export function say(flow: Flow, w: Moment): string;
 }
+declare module '*/street/src/town-flow.js' { export const CABS: Record<string, string>; }

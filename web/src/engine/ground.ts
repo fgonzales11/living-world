@@ -134,9 +134,9 @@ void main(){
         if(q.show>0.){
           vec3 D=DIM[q.kind]; float L=D.x*.5, W=D.y*.5, o=q.o, x=(d-(ln+.5)*lw-q.x)*dir; ${'' /* x: to the right as the driver sees it */}
           float vis=smoothstep(2.6,.9,px)*q.show, near=uBodies.w*smoothstep(1.,.86,distance(vW.xz,uBodies.xy)/uBodies.z), e=px*.6;
-          ${'' /* its shadow lies away from the sun, as far as it is tall */}
-          vec2 sd=-uSunDir.xz/max(uSunDir.y,.4)*D.z*.5*uShadowOn; float so=dot(sd,t*dir), sx=dot(sd,vec2(-t.y,t.x)*dir);
-          float sh=(1.-smoothstep(L+abs(so)*.6,L+abs(so)*.6+.5+px,abs(o-so)))*(1.-smoothstep(W+abs(sx)*.6,W+abs(sx)*.6+.5+px,abs(x-sx))); c*=1.-sh*.5*vis;
+          ${'' /* its shadow lies away from the sun, as far as it is tall; in the shade it is only the dark under it */}
+          float sun=abs(o)<L+6.&&uShadowOn>.5&&vis>.02?shadowAt(vW,vec3(0.,1.,0.)):0.; vec2 sd=-uSunDir.xz/max(uSunDir.y,.4)*D.z*.5*sun; float so=dot(sd,t*dir), sx=dot(sd,vec2(-t.y,t.x)*dir);
+          float sh=(1.-smoothstep(L+abs(so)*.6,L+abs(so)*.6+.5+px,abs(o-so)))*(1.-smoothstep(W+abs(sx)*.6,W+abs(sx)*.6+.5+px,abs(x-sx))); c*=1.-sh*mix(.24,.5,sun)*vis;
           float body=(1.-smoothstep(L-.1,L+e,abs(o)))*(1.-smoothstep(W-.1,W+e,abs(x)))*(1.-near);
           if(body>0.){
             vec3 cc=coat(q), dark=vec3(.03,.035,.045); bool box=q.kind==4||q.kind==5;
@@ -155,7 +155,7 @@ void main(){
         }
       }
       ${'' /* from far the cars run together: as much light as there are lamps, thicker and thinner as it goes */}
-      if(far>0.&&gl>.01){ float r=min(den*CELL[k],1.), flow=.45+1.1*smoothstep(.3,.7,noise(vec2((s-uRun[k]*.5)/480.,dir*.21+floor(vInfo)*.037))); emit+=mix(vec3(1.,.09,.04)*.62,vec3(1.,.92,.78),white)*pow(r,.8)*flow*(m==32?1.25:m==31?.6:.3)*far*gl; }
+      if(far>0.&&gl>.01){ float r=min(den*CELL[k],1.), flow=.45+1.1*smoothstep(.3,.7,noise(vec2((s-uRun[k]*.5)/480.,dir*.21+floor(vInfo)*.037))); emit+=mix(vec3(1.,.09,.04)*.62,vec3(1.,.92,.78),white)*pow(r,.8)*flow*(m==32?1.75:m==31?.95:.36)*far*gl; }
     }
   }
   c+=emit;

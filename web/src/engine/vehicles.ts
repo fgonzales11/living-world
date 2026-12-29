@@ -8,7 +8,7 @@ import type { Engine } from './engine.ts';
 import type { Tier } from './device.ts';
 import { COMMON_FRAG, COMMON_VERT, U } from './env.ts';
 import { treeUniforms } from './trees.ts';
-import { BOX, DIM, KIND, MARGIN, PAINT, T, carsOn, dense, fromKerb, join, laneDir, type Car, type Strip } from './traffic.ts';
+import { BIN, BOX, DIM, KIND, MARGIN, PAINT, T, carsOn, dense, fromKerb, join, laneDir, type Car, type Strip } from './traffic.ts';
 
 /** What a face is made of. */
 const PART = { paint: 0, glass: 1, dark: 2, head: 3, tail: 4, box: 5, sign: 6, cabin: 7, skin: 8 };
@@ -141,13 +141,13 @@ export class Vehicles {
     const seg = (a: number) => { while (at > 0 && v[at * 6 + 3] > a) at--; while (at < N - 2 && v[at * 6 + 9] <= a) at++; return at * 6; };
     // a point of the lane, on the strip's own corners, so that it is where the shader has it
     const point = (a: number, d: number) => { const i = seg(a), j = i + 6, t = (a - v[i + 3]) / (v[j + 3] - v[i + 3]), q = d / (s.w / 2); o.x = v[i] + (v[j] - v[i]) * t + (v[i + 4] + (v[j + 4] - v[i + 4]) * t) * q; o.y = v[i + 1] + (v[j + 1] - v[i + 1]) * t; o.z = v[i + 2] + (v[j + 2] - v[i + 2]) * t + (v[i + 5] + (v[j + 5] - v[i + 5]) * t) * q; };
-    // the density a stretch of the road has, and less than nothing where it is out of view or lies under a ramp
+    // the density a stretch of the road has, and less than nothing where it is out of view
     let i0 = -1, d0 = 0; const den = (q: number) => {
       const i = seg(dir * q); if (i === i0) return d0; i0 = i; const dx = v[i + 6] - v[i], dz = v[i + 8] - v[i + 2], L = Math.hypot(dx, dz) || 1, x = v[i] + dx / 2, z = v[i + 2] + dz / 2; if (Math.hypot(x - cx, z - cz) > R + L / 2 + 12) return (d0 = -1);
       ball.center.set(x, v[i + 1], z); ball.radius = L / 2 + 26; return (d0 = this.en.frustum.intersectsSphere(ball) ? dense(s.c, x, z, (dir * dx) / L, (dir * dz) / L) : -1);
     };
     const set = (q: Car) => {
-      if (put >= room) return; const a = dir * q.s, d = mid + q.x, e = DIM[q.kind][0] * 0.34; let show = q.show; if (s.under?.[seg(a) / 6]) return;
+      if (put >= room) return; const a = dir * q.s, d = mid + q.x, e = DIM[q.kind][0] * 0.34; let show = q.show; if (s.under?.[Math.floor((a - a0) / BIN)]) return;
       // where a road ends its cars fade, unless it goes on as another
       if (!s.on[0]) show *= Math.min(1, (a - a0) / 7); if (!s.on[1]) show *= Math.min(1, (a1 - a) / 7);
       point(a + dir * e, d); let fx = o.x, fy = o.y, fz = o.z; point(a - dir * e, d); fx -= o.x; fy -= o.y; fz -= o.z; const l = Math.hypot(fx, fy, fz) || 1; point(a, d); show *= k * step(1, 0.86, Math.hypot(o.x - cx, o.z - cz) / R); if (show <= 0.01) return;

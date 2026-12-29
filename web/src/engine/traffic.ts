@@ -98,7 +98,7 @@ export function carsOn(c: number, s0: number, s1: number, ln: number, k: number,
 
 // ------------------------------------------------------------------ the roads themselves
 /** A road as it is drawn: v holds, for each step of its strip, the middle (x, y, z), the metres along it, and half its width as a vector to its right (x, z). */
-export interface Strip { v: Float32Array; c: number; info: number; /** metres wide */ w: number; x: number; y: number; z: number; r: number; /** its two ends go on into a road just like it, whose cars are the same */ on: [boolean, boolean]; /** steps that lie under a ramp, whose cars are the ramp's */ under: Uint8Array | null }
+export interface Strip { v: Float32Array; c: number; info: number; /** metres wide */ w: number; x: number; y: number; z: number; r: number; /** its two ends go on into a road just like it, whose cars are the same */ on: [boolean, boolean]; /** the stretches (BIN metres each) that lie under a ramp, whose cars are the ramp's */ under: Uint8Array | null }
 const Q = 1 / 16;   // metres to a number of a tile
 /** The driven roads of a ground tile, read back from the strips it draws (two corners a step, left and right of the middle) before they go to the graphics card: those on the ground, and the decks and ramps. */
 export function strips(s: Record<string, any>, cx: number, cz: number, street = 30): Strip[] {
@@ -114,10 +114,12 @@ export function strips(s: Record<string, any>, cx: number, cz: number, street = 
       mat = m; info = A[a + 3]; w8 = A[a + 2]; run.push(x, y, z, at, (P[b] - P[a]) * Q / 2, (P[b + 2] - P[a + 2]) * Q / 2); v++;
     }
     if (run.length) end();
-    // a ramp stands on the road it raises, which is still drawn beneath it
-    if (decks.length) { const over = new Map<number, number>(), key = (c: number, x: number, z: number) => (Math.floor(x / 4) * 8192 + Math.floor(z / 4)) * 4 + c;
-      for (const d of decks) walk(d, 2, (x, y, z) => { for (const i of [-2, 2]) for (const j of [-2, 2]) over.set(key(d.c, x + i, z + j), y); });
-      for (let i = decks.length; i < out.length; i++) { const q = out[i], N = q.v.length / 6; for (let k = 0; k + 1 < N; k++) { const o = k * 6, V = q.v, y = over.get(key(q.c, (V[o] + V[o + 6]) / 2, (V[o + 2] + V[o + 8]) / 2)), y0 = (V[o + 1] + V[o + 7]) / 2; if (y !== undefined && y - y0 > -0.5 && y - y0 < 3.5) (q.under ??= new Uint8Array(N))[k] = 1; } } }
+    // a ramp stands on the road it raises, which is still drawn beneath it: the same road, so the same distance along it at the same place
+    if (decks.length) {
+      const over = new Map<number, number>(), key = (x: number, z: number) => Math.floor(x / 4) * 65536 + Math.floor(z / 4);
+      for (const d of decks) walk(d, (x, _y, z, a) => { for (const i of [-2, 2]) for (const j of [-2, 2]) over.set(key(x + i, z + j) * 4096 + (Math.floor(a / 4) & 4095), d.c); });
+      for (let i = decks.length; i < out.length; i++) { const q = out[i]; walk(q, (x, _y, z, a, k) => { const h = key(x, z) * 4096, b = Math.floor(a / 4); if ([b, b - 1, b + 1].some((e) => over.get(h + (e & 4095)) === q.c)) (q.under ??= new Uint8Array(Math.ceil((q.v[q.v.length - 3] - q.v[3]) / BIN) + 1))[k] = 1; }); }
+    }
   }
   return out;
 }
@@ -125,7 +127,9 @@ function strip(v: Float32Array, c: number, info: number, w: number): Strip {
   let a = Infinity, b = -Infinity, e = Infinity, f = -Infinity, y = 0; const n = v.length / 6; for (let i = 0; i < v.length; i += 6) { a = Math.min(a, v[i]); b = Math.max(b, v[i]); e = Math.min(e, v[i + 2]); f = Math.max(f, v[i + 2]); y += v[i + 1] / n; }
   return { v, c, info, w, x: (a + b) / 2, y, z: (e + f) / 2, r: Math.hypot(b - a, f - e) / 2 + w, on: [false, false], under: null };
 }
-function walk(s: Strip, step: number, f: (x: number, y: number, z: number) => void) { const v = s.v; for (let i = 0; i + 11 < v.length; i += 6) { const m = Math.max(1, Math.ceil((v[i + 9] - v[i + 3]) / step)); for (let k = 0; k < m; k++) { const t = k / m; f(v[i] + (v[i + 6] - v[i]) * t, v[i + 1] + (v[i + 7] - v[i + 1]) * t, v[i + 2] + (v[i + 8] - v[i + 2]) * t); } } }
+/** Every BIN metres of a strip from its start: where, how far along the road, and which one it is. */
+export const BIN = 2;
+function walk(s: Strip, f: (x: number, y: number, z: number, a: number, k: number) => void) { const v = s.v, a0 = v[3]; let i = 0; for (let k = 0, a = a0 + BIN / 2; a < v[v.length - 3]; k++, a += BIN) { while (v[i + 9] <= a) i += 6; const t = (a - v[i + 3]) / (v[i + 9] - v[i + 3]); f(v[i] + (v[i + 6] - v[i]) * t, v[i + 1] + (v[i + 7] - v[i + 1]) * t, v[i + 2] + (v[i + 8] - v[i + 2]) * t, a, k); } }
 /** Find which strips go on into one another (cut at a tile's edge, or a road the map records in pieces), so that a car crosses from one to the next without fading. */
 export function join(all: Iterable<Strip>) {
   const ends = new Map<string, [Strip, 0 | 1][]>(), key = (x: number, z: number) => Math.round(x / 2) + '_' + Math.round(z / 2), at = (s: Strip, e: number) => (e ? s.v.length - 6 : 0), L: Strip[] = [...all];
