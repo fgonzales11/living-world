@@ -1,16 +1,15 @@
 /**
- * The guided tour of each place the site keeps (tools/live_places.json): its landmarks in the order the camera visits them.
+ * The landmarks of each place the site keeps (tools/live_places.json), in the order in which ambient mode visits them.
  * Every position was checked against Overture's own named places and buildings (tools/check-stops.ts does it again), so a stop
  * looks at the thing itself. A stop is
  *
  *   [name, what it is, latitude, longitude, metres to the camera, bearing the camera looks toward, what to know, tilt?]
  *
- * and FLIGHT, which follows a plane that is over the map at that moment (guide.ts). Stops keep within 11 km of the middle of
+ * Stops keep within 11 km of the middle of
  * the map, which ends at 12, and nearer than 7 on the south side, where the mist at the edge begins sooner.
  */
 export type Stop = [name: string, kind: string, lat: number, lon: number, dist: number, az: number, text: string, /** degrees the camera looks down, where buildings close by would hide the place from the usual 24 */ tilt?: number];
-export const FLIGHT = 'flight';
-export interface Guide { lat: number; lon: number; stops: (Stop | typeof FLIGHT)[] }
+export interface Guide { lat: number; lon: number; stops: Stop[] }
 
 export const GUIDES: Record<string, Guide> = {
   'santa-cruz': { lat: 36.9741, lon: -122.0308, stops: [
@@ -18,7 +17,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Santa Cruz Wharf', 'Landmark', 36.9583, -122.0173, 1500, 340, 'Built in 1914, it reaches about half a mile into Monterey Bay. Sea lions rest on the beams underneath.'],
     ['Pacific Avenue', 'Street', 36.9737, -122.0263, 900, 330, 'The main street of downtown, largely rebuilt after the Loma Prieta earthquake of 1989.'],
     ['Mission Santa Cruz', 'Historic site', 36.9781, -122.0294, 700, 20, 'Founded in 1791, the twelfth of the California missions. The chapel here now is a smaller copy built in the 1930s.'],
-    FLIGHT,
     ['Santa Cruz Harbor', 'Harbor', 36.9640, -122.0020, 1400, 10, 'A small-craft harbor opened in 1964. The white Walton Lighthouse stands at the end of its west jetty.'],
     ['Steamer Lane', 'Landmark', 36.9515, -122.0267, 1000, 330, 'One of the best-known surf breaks in California, below the brick lighthouse that holds a surfing museum.'],
     ['Natural Bridges State Beach', 'Park', 36.9503, -122.0577, 1200, 20, 'Named for arches the sea cut in the rock, of which one is left. Monarch butterflies gather in its eucalyptus grove in autumn.'],
@@ -32,7 +30,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Pier 39', 'Attraction', 37.8087, -122.4098, 1100, 200, 'Shops and restaurants on an old cargo pier at Fisherman’s Wharf. Sea lions moved onto its docks around the start of 1990 and stayed.'],
     ['Alcatraz Island', 'Historic site', 37.8267, -122.4230, 1500, 330, 'A fort, then the federal prison of 1934 to 1963, a mile and a quarter from shore. Native American activists held the island from 1969 to 1971.'],
     ['Golden Gate Bridge', 'Landmark', 37.8199, -122.4783, 3600, 300, 'Opened in 1937, with a main span of 4,200 feet that was then the longest in the world. Its color is called International Orange.'],
-    FLIGHT,
     ['Palace of Fine Arts', 'Landmark', 37.8029, -122.4484, 800, 260, 'Built for the Panama-Pacific Exposition of 1915 and rebuilt to last in the 1960s.'],
     ['Lombard Street', 'Street', 37.8021, -122.4187, 550, 270, 'Eight sharp turns down one block of Russian Hill, laid out in 1922 because the slope was too steep for cars.'],
     ['Golden Gate Park', 'Park', 37.7715, -122.4687, 2400, 270, 'More than 1,000 acres made out of sand dunes from the 1870s on. The de Young Museum and the Academy of Sciences face each other here.'],
@@ -48,7 +45,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Oakland City Hall', 'Landmark', 37.8053, -122.2727, 850, 320, 'When it opened in 1914 it was the first high-rise government building in the country.'],
     ['Jack London Square', 'Neighborhood', 37.7946, -122.2768, 1100, 30, 'The waterfront is named for the writer, who grew up in Oakland and drank and studied at Heinold’s saloon here.'],
     ['Port of Oakland', 'Harbor', 37.7975, -122.3130, 3000, 60, 'One of the busiest container ports on the West Coast, and among the first on it built for containers.'],
-    FLIGHT,
     ['USS Hornet Museum', 'Museum', 37.7727, -122.3027, 1100, 30, 'An aircraft carrier of 1943 that also picked up the crews of Apollo 11 and Apollo 12 from the Pacific.'],
     ['Oakland Coliseum', 'Stadium', 37.7516, -122.2005, 1400, 30, 'Home of the Athletics from 1968 to 2024 and of the Raiders for many of those years. The arena stands beside it.'],
     ['Oakland California Temple', 'Place of worship', 37.8078, -122.1995, 900, 40, 'A Latter-day Saint temple of 1964 with five gilded spires, seen from much of the bay.'],
@@ -63,7 +59,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Crypto.com Arena', 'Stadium', 34.0430, -118.2673, 1000, 40, 'Home of the Lakers and the Kings, opened in 1999 as Staples Center.'],
     ['University of Southern California', 'University', 34.0205, -118.2856, 1600, 30, 'Founded in 1880, the oldest private research university in California.'],
     ['Los Angeles Memorial Coliseum', 'Stadium', 34.0141, -118.2879, 1200, 20, 'Opened in 1923. It held the Olympic Games of 1932 and 1984, and is to be used again in 2028.'],
-    FLIGHT,
     ['Hollywood Walk of Fame', 'Landmark', 34.1017, -118.3387, 900, 340, 'More than 2,700 stars in the sidewalks of Hollywood Boulevard and Vine Street, here by the Chinese Theatre of 1927.'],
     ['Hollywood Sign', 'Landmark', 34.1341, -118.3215, 520, 355, 'Put up in 1923 to sell houses, when it read HOLLYWOODLAND. The letters now are 45 feet high and date from 1978.'],
     ['Griffith Observatory', 'Museum', 34.1184, -118.3004, 900, 340, 'Open to everyone free of charge since 1935, on the south slope of Mount Hollywood.'],
@@ -77,7 +72,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Columbia Center', 'Landmark', 47.6045, -122.3306, 2200, 30, 'Seventy-six floors, finished in 1985 and the tallest building in Washington State.'],
     ['Smith Tower', 'Landmark', 47.6019, -122.3318, 1200, 20, 'On opening in 1914 one of the tallest buildings outside New York. It stands in Pioneer Square, where the city began.'],
     ['Lumen Field', 'Stadium', 47.5952, -122.3316, 1300, 350, 'Home of the Seahawks and the Sounders since 2002. The Mariners’ ballpark is next to it.'],
-    FLIGHT,
     ['University of Washington', 'University', 47.6557, -122.3080, 1500, 150, 'Its central plazas were laid out for the exposition of 1909, to look toward Mount Rainier.'],
     ['Gas Works Park', 'Park', 47.6456, -122.3344, 900, 190, 'The rusted towers of a plant that made gas from coal until 1956, kept as a park on Lake Union since 1975.'],
     ['Ballard Locks', 'Landmark', 47.6655, -122.3972, 900, 100, 'Opened in 1917 to lift boats from Puget Sound to the lakes. Salmon climb a ladder beside them.'],
@@ -91,7 +85,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Waikīkī Beach', 'Landmark', 21.2765, -157.8275, 1500, 20, 'Once a retreat of Hawaiian royalty, and the place where Duke Kahanamoku made surfing known to the world.'],
     ['Diamond Head', 'Landmark', 21.2620, -157.8060, 2800, 60, 'Lēʻahi, a crater formed in a single eruption hundreds of thousands of years ago. Its rim rises to about 760 feet.'],
     ['University of Hawaiʻi at Mānoa', 'University', 21.2985, -157.8175, 1500, 30, 'Founded in 1907 at the mouth of Mānoa Valley.'],
-    FLIGHT,
     ['USS Arizona Memorial', 'Memorial', 21.3649, -157.9500, 1100, 60, 'The white memorial of 1962 spans the sunken battleship, where 1,177 of the crew died on 7 December 1941.'],
   ] },
   denver: { lat: 39.7392, lon: -104.9903, stops: [
@@ -102,7 +95,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Coors Field', 'Stadium', 39.7559, -104.9942, 1100, 20, 'Home of the Rockies since 1995. A row of purple seats marks one mile above sea level.'],
     ['Ball Arena', 'Stadium', 39.7487, -105.0077, 1100, 300, 'Home of the Nuggets and the Avalanche since 1999.'],
     ['Empower Field at Mile High', 'Stadium', 39.7439, -105.0201, 1300, 270, 'Home of the Broncos since 2001, beside the site of the old Mile High Stadium.'],
-    FLIGHT,
     ['Denver Botanic Gardens', 'Park', 39.7320, -104.9613, 900, 340, 'Gardens of plants from dry and mountain country, with a glass conservatory of 1966.'],
     ['Denver Museum of Nature & Science', 'Museum', 39.7475, -104.9428, 1400, 280, 'On the high side of City Park, which looks over the lake to downtown and the Front Range.'],
   ] },
@@ -113,7 +105,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Montana State University', 'University', 45.6677, -111.0475, 1300, 200, 'Founded in 1893 as the state’s agricultural college. Montana Hall, from 1898, is at its center.'],
     ['Museum of the Rockies', 'Museum', 45.6588, -111.0450, 800, 170, 'Known for its dinosaurs, among them one of the largest Tyrannosaurus skulls found.'],
     ['Bobcat Stadium', 'Stadium', 45.6590, -111.0497, 900, 200, 'Home of the Montana State Bobcats since 1973.'],
-    FLIGHT,
     ['Story Mill Community Park', 'Park', 45.7009, -111.0265, 1300, 20, 'A park of 60 acres along the East Gallatin River, opened in 2019. It is named for the flour mill Nelson Story began nearby in the 1880s.'],
     ['College M', 'Landmark', 45.7140, -110.9742, 2400, 50, 'A 250-foot letter of whitewashed stone that students first laid on the mountainside in 1915.'],
   ] },
@@ -124,7 +115,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Zilker Park', 'Park', 30.2670, -97.7690, 1500, 60, 'The city’s great lawn, where the Austin City Limits festival is held each autumn.'],
     ['Barton Springs Pool', 'Attraction', 30.2640, -97.7710, 700, 300, 'A three-acre pool fed by springs that stay near 68 to 70 degrees all year.'],
     ['South Congress', 'Neighborhood', 30.2488, -97.7501, 900, 15, 'Shops, hotels and music rooms along the avenue, looking straight to the Capitol.'],
-    FLIGHT,
     ['University of Texas Tower', 'University', 30.2862, -97.7394, 900, 0, 'Finished in 1937 and 307 feet tall. It glows orange for the university’s victories.'],
     ['Darrell K Royal–Texas Memorial Stadium', 'Stadium', 30.2837, -97.7325, 1100, 350, 'Home of the Longhorns since 1924, with room for about 100,000.'],
     ['LBJ Presidential Library', 'Museum', 30.2858, -97.7293, 800, 40, 'Ten stories of travertine, opened in 1971, holding the papers of Lyndon Johnson.'],
@@ -139,7 +129,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Winspear Opera House', 'Theater', 32.7910, -96.7979, 750, 150, 'A red glass drum under a wide sunshade, opened in 2009 in the Arts District.', 42],
     ['American Airlines Center', 'Stadium', 32.7905, -96.8103, 1000, 160, 'Home of the Mavericks and the Stars since 2001.'],
     ['Margaret Hunt Hill Bridge', 'Landmark', 32.7805, -96.8215, 1500, 80, 'Santiago Calatrava’s bridge of 2012 hangs from a single arch 400 feet high.'],
-    FLIGHT,
     ['Dallas Love Field', 'Airport', 32.8471, -96.8518, 3200, 320, 'The city’s first airport, begun as an Army field in 1917 and home of Southwest Airlines.'],
     ['Fair Park', 'Park', 32.7796, -96.7596, 1700, 80, 'Art Deco halls built for the Texas Centennial of 1936. The State Fair and the Cotton Bowl stadium are here.'],
   ] },
@@ -150,7 +139,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Market Square', 'Attraction', 29.4250, -98.4995, 650, 290, 'El Mercado, the largest Mexican market in the United States.'],
     ['Tower of the Americas', 'Landmark', 29.4190, -98.4836, 1800, 30, 'The 750-foot tower of the World’s Fair of 1968.'],
     ['Alamodome', 'Stadium', 29.4170, -98.4788, 1200, 60, 'Opened in 1993, its roof hung from four masts at the corners.'],
-    FLIGHT,
     ['Pearl', 'Neighborhood', 29.4428, -98.4797, 900, 20, 'A brewery of the 1880s, closed in 2001 and since made into a quarter of shops, homes and restaurants.'],
     ['San Antonio Zoo', 'Attraction', 29.4620, -98.4740, 1200, 10, 'In an old limestone quarry beside Brackenridge Park, near the springs that feed the river.'],
     ['Mission Concepción', 'Historic site', 29.3907, -98.4919, 650, 80, 'Dedicated in 1755, one of the best preserved stone churches of colonial Texas.'],
@@ -163,7 +151,6 @@ export const GUIDES: Record<string, Guide> = {
     ['T-Mobile Center', 'Stadium', 39.0975, -94.5802, 850, 340, 'A round glass arena of 2007, at the edge of the Power & Light District.'],
     ['City Market', 'Attraction', 39.1088, -94.5822, 800, 10, 'A market since the 1850s, near the river landing where the city began.'],
     ['Charles B. Wheeler Downtown Airport', 'Airport', 39.1232, -94.5928, 2600, 350, 'In a bend of the Missouri across from downtown. Charles Lindbergh dedicated it in 1927.'],
-    FLIGHT,
     ['18th and Vine', 'Neighborhood', 39.0914, -94.5627, 750, 30, 'The heart of Kansas City jazz, now with the American Jazz Museum and the Negro Leagues Baseball Museum.'],
     ['Arrowhead Stadium', 'Stadium', 39.0489, -94.4839, 1600, 20, 'Home of the Chiefs since 1972. Kauffman Stadium, where the Royals play, shares its parking lots.'],
     ['Nelson-Atkins Museum of Art', 'Museum', 39.0450, -94.5810, 850, 350, 'Open since 1933. Giant shuttlecocks by Claes Oldenburg and Coosje van Bruggen lie on its lawn.'],
@@ -177,7 +164,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Caesars Superdome', 'Stadium', 29.9511, -90.0812, 1200, 320, 'Opened in 1975 under one of the largest domes in the world. Home of the Saints.'],
     ['National WWII Museum', 'Museum', 29.9430, -90.0703, 750, 340, 'Opened on 6 June 2000 as the D-Day Museum. The landing craft used that day were designed in New Orleans.'],
     ['Crescent City Connection', 'Landmark', 29.9385, -90.0576, 2000, 330, 'Twin bridges over the Mississippi, opened in 1958 and 1988.'],
-    FLIGHT,
     ['Garden District', 'Neighborhood', 29.9288, -90.0853, 900, 320, 'Mansions in deep gardens, built from the 1830s on. Lafayette Cemetery is at the middle of it.'],
     ['Audubon Park', 'Park', 29.9320, -90.1250, 1700, 20, 'Once a sugar plantation, then the ground of the World Cotton Centennial of 1884.'],
     ['City Park', 'Park', 29.9862, -90.0935, 1500, 330, 'Larger than New York’s Central Park, with oaks hundreds of years old. The New Orleans Museum of Art is here.'],
@@ -192,7 +178,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Buckingham Fountain', 'Landmark', 41.8758, -87.6189, 800, 270, 'Opened in Grant Park in 1927. On the hour in summer its main jet rises about 150 feet.'],
     ['Field Museum', 'Museum', 41.8663, -87.6170, 1000, 340, 'Natural history on the Museum Campus, where SUE the Tyrannosaurus rex lives.'],
     ['Soldier Field', 'Stadium', 41.8623, -87.6167, 1100, 345, 'The colonnades are from 1924. The Bears’ stadium was rebuilt inside them in 2003.'],
-    FLIGHT,
     ['United Center', 'Stadium', 41.8807, -87.6742, 1100, 60, 'Home of the Bulls and the Blackhawks since 1994.'],
     ['Lincoln Park Zoo', 'Attraction', 41.9217, -87.6336, 1200, 190, 'Free to enter, and one of the oldest zoos in the country. It began in 1868 with a gift of two pairs of swans.'],
     ['Wrigley Field', 'Stadium', 41.9484, -87.6553, 900, 40, 'Built in 1914, with ivy on its outfield wall and seats on the roofs across the street.'],
@@ -206,7 +191,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Detroit Institute of Arts', 'Museum', 42.3594, -83.0646, 850, 300, 'Its inner court holds Diego Rivera’s Detroit Industry murals of 1932 and 1933.'],
     ['Fisher Building', 'Landmark', 42.3692, -83.0770, 1100, 330, 'Albert Kahn’s tower of 1928, called Detroit’s largest art object.'],
     ['Motown Museum', 'Museum', 42.3641, -83.0884, 500, 330, 'Hitsville U.S.A., the house where Berry Gordy’s label recorded from 1959 to 1972.'],
-    FLIGHT,
     ['Michigan Central Station', 'Historic site', 42.3288, -83.0776, 900, 200, 'Opened in 1913 and empty from 1988. Ford restored it and it opened again in 2024.'],
     ['Ambassador Bridge', 'Landmark', 42.3119, -83.0740, 2400, 200, 'Joined Detroit to Windsor, Ontario in 1929, for a while with the longest suspended span in the world.'],
     ['Belle Isle', 'Park', 42.3385, -82.9852, 2800, 60, 'An island park of nearly 1,000 acres in the Detroit River, with an aquarium and conservatory of 1904.'],
@@ -220,7 +204,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Music Hall', 'Theater', 39.1095, -84.5190, 750, 270, 'A brick Gothic hall of 1878, home of the Cincinnati Symphony Orchestra.'],
     ['Findlay Market', 'Attraction', 39.1154, -84.5190, 650, 20, 'Ohio’s oldest public market still running, open since 1855 in Over-the-Rhine.'],
     ['Union Terminal', 'Museum', 39.1100, -84.5378, 1000, 280, 'A railway station of 1933 with one of the largest half domes in the world, now the Cincinnati Museum Center.'],
-    FLIGHT,
     ['Cincinnati Art Museum', 'Museum', 39.1143, -84.4970, 850, 30, 'In Eden Park since 1886, on a hill above the Ohio River.'],
     ['University of Cincinnati', 'University', 39.1312, -84.5162, 1200, 20, 'Nippert Stadium sits in a hollow at the middle of the campus, and has been played on since 1901.'],
     ['Cincinnati Zoo', 'Attraction', 39.1449, -84.5085, 1000, 20, 'Opened in 1875, the second oldest zoo in the United States.'],
@@ -232,7 +215,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Waterfront Park', 'Park', 38.2600, -85.7452, 1500, 120, 'A park of 85 acres along the Ohio, made since the 1990s from scrapyards and sand pits.'],
     ['Big Four Bridge', 'Landmark', 38.2662, -85.7391, 1500, 30, 'A railway bridge of 1895 that has carried walkers and cyclists over the Ohio since 2013.'],
     ['Lynn Family Stadium', 'Stadium', 38.2597, -85.7330, 900, 60, 'Home of Louisville City and Racing Louisville since 2020.'],
-    FLIGHT,
     ['Cave Hill Cemetery', 'Park', 38.2455, -85.7180, 1300, 60, 'A garden cemetery of 1848 where Muhammad Ali and Colonel Sanders are buried.'],
     ['Old Louisville', 'Neighborhood', 38.2290, -85.7636, 900, 10, 'One of the largest districts of Victorian houses in the country, here by St. James Court.'],
     ['University of Louisville', 'University', 38.2150, -85.7600, 1500, 20, 'Traces its beginning to 1798. The Speed Art Museum stands at the north edge of the campus.'],
@@ -245,7 +227,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Tennessee State Capitol', 'Landmark', 36.1659, -86.7842, 800, 320, 'Finished in 1859. Its architect, William Strickland, is buried in its walls.'],
     ['John Seigenthaler Pedestrian Bridge', 'Landmark', 36.1620, -86.7722, 1000, 270, 'A bridge of 1909 over the Cumberland River, closed to cars and open to walkers since 2003.'],
     ['Nissan Stadium', 'Stadium', 36.1665, -86.7713, 1200, 60, 'Home of the Titans since 1999. Their new covered stadium is going up beside it.'],
-    FLIGHT,
     ['Fort Negley', 'Historic site', 36.1449, -86.7748, 800, 10, 'A stone fort built for the Union army in 1862, largely by Black laborers, on a hill south of downtown.'],
     ['Vanderbilt University', 'University', 36.1447, -86.8027, 1300, 240, 'Founded in 1873 with a gift from Cornelius Vanderbilt. The campus is also an arboretum.'],
     ['The Parthenon', 'Landmark', 36.1497, -86.8133, 700, 280, 'A full-size copy of the temple in Athens, first built for the exposition of 1897. A 42-foot Athena stands inside.'],
@@ -260,7 +241,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Bank of America Plaza', 'Landmark', 33.7709, -84.3863, 2400, 10, 'At 1,023 feet, the tallest building in the South, finished in 1992 with an open spire touched with gold leaf.'],
     ['Fox Theatre', 'Theater', 33.7726, -84.3856, 600, 60, 'A movie palace of 1929 in Moorish style, saved from demolition in the 1970s.'],
     ['Georgia Tech', 'University', 33.7756, -84.3963, 1500, 330, 'Founded in 1885. Its football field, Bobby Dodd Stadium, has been in use since 1913.'],
-    FLIGHT,
     ['Ponce City Market', 'Attraction', 33.7727, -84.3655, 850, 20, 'A Sears store and warehouse of 1926, open again since 2014 beside the BeltLine trail.'],
     ['Piedmont Park', 'Park', 33.7851, -84.3738, 1500, 220, 'The ground of the Cotton States Exposition of 1895, laid out as a park by the sons of Frederick Law Olmsted.'],
     ['High Museum of Art', 'Museum', 33.7901, -84.3856, 750, 270, 'White enamel buildings by Richard Meier, from 1983, with later wings by Renzo Piano.'],
@@ -274,7 +254,6 @@ export const GUIDES: Record<string, Guide> = {
     ['South Carolina Aquarium', 'Attraction', 32.7909, -79.9255, 850, 300, 'On the Cooper River since 2000, with a hospital for sea turtles.'],
     ['Arthur Ravenel Jr. Bridge', 'Landmark', 32.8030, -79.9145, 2600, 20, 'Opened in 2005 over the Cooper River, hung from two towers 575 feet tall.'],
     ['USS Yorktown', 'Museum', 32.7905, -79.9087, 1000, 60, 'An aircraft carrier of 1943 at Patriots Point. It also recovered the crew of Apollo 8.'],
-    FLIGHT,
     ['Fort Sumter', 'Historic site', 32.7523, -79.8747, 900, 320, 'The first shots of the Civil War were fired at this island fort on 12 April 1861.'],
     ['The Citadel', 'University', 32.7970, -79.9610, 1200, 330, 'The Military College of South Carolina, founded in 1842 and beside the Ashley River since 1922.'],
   ] },
@@ -287,7 +266,6 @@ export const GUIDES: Record<string, Guide> = {
     ['PNC Park', 'Stadium', 40.4469, -80.0057, 900, 160, 'Home of the Pirates since 2001, open to the river and the skyline.'],
     ['Acrisure Stadium', 'Stadium', 40.4468, -80.0158, 1100, 330, 'Home of the Steelers since 2001, near where the Ohio River begins.'],
     ['Andy Warhol Museum', 'Museum', 40.4484, -80.0025, 550, 330, 'Seven floors for an artist born in Pittsburgh, and the largest museum in North America devoted to one.'],
-    FLIGHT,
     ['Strip District', 'Neighborhood', 40.4510, -79.9850, 1100, 50, 'Old warehouses and wholesale markets along the Allegheny, now food shops and offices.'],
     ['Cathedral of Learning', 'University', 40.4443, -79.9532, 1300, 60, 'The University of Pittsburgh’s 42-story Gothic tower, 535 feet tall and first used in 1931.'],
     ['Phipps Conservatory', 'Park', 40.4389, -79.9478, 750, 200, 'Glasshouses given to the city in 1893 by the steel maker Henry Phipps.'],
@@ -301,7 +279,6 @@ export const GUIDES: Record<string, Guide> = {
     ['United States Capitol', 'Landmark', 38.8899, -77.0091, 950, 90, 'Congress has met here since 1800. The cast-iron dome was finished during the Civil War.'],
     ['Union Station', 'Station', 38.8977, -77.0063, 850, 20, 'Daniel Burnham’s station of 1907, a few blocks from the Capitol.'],
     ['Nationals Park', 'Stadium', 38.8730, -77.0074, 950, 170, 'Home of the Nationals since 2008, by the Anacostia River.'],
-    FLIGHT,
     ['Reagan National Airport', 'Airport', 38.8555, -77.0395, 3600, 170, 'Planes from the north follow the bends of the Potomac down to its runway.'],
     ['The Pentagon', 'Landmark', 38.8710, -77.0560, 1300, 200, 'Built in sixteen months and finished in 1943, one of the largest office buildings in the world.'],
     ['Arlington National Cemetery', 'Memorial', 38.8783, -77.0687, 1900, 270, 'More than 400,000 people are buried here, on land that had belonged to the family of Robert E. Lee’s wife.'],
@@ -317,7 +294,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Baltimore City Hall', 'Landmark', 39.2908, -76.6107, 650, 270, 'Finished in 1875 in Maryland marble, under an iron dome.'],
     ['Washington Monument', 'Memorial', 39.2975, -76.6156, 600, 0, 'Begun in 1815, decades before the one in the capital, in the squares of Mount Vernon.'],
     ['Fells Point', 'Neighborhood', 39.2819, -76.5926, 900, 0, 'A shipbuilders’ quarter from the 1760s, where the fast Baltimore clippers were made.'],
-    FLIGHT,
     ['Fort McHenry', 'Historic site', 39.2633, -76.5799, 1000, 320, 'The flag that flew over this star-shaped fort after the British attack of September 1814 gave the country its anthem.'],
     ['Baltimore Museum of Art', 'Museum', 39.3262, -76.6194, 750, 0, 'Free to enter, with the largest public collection of works by Henri Matisse.'],
     ['Johns Hopkins University', 'University', 39.3299, -76.6205, 1200, 330, 'Founded in 1876, and the first research university in the United States.'],
@@ -333,7 +309,6 @@ export const GUIDES: Record<string, Guide> = {
     ['30th Street Station', 'Station', 39.9557, -75.1820, 950, 280, 'Opened in 1933, and one of the busiest Amtrak stations, beside the Schuylkill River.'],
     ['Philadelphia Museum of Art', 'Museum', 39.9656, -75.1810, 950, 320, 'The steps that Rocky ran up lead to one of the largest art museums in the country, opened here in 1928.'],
     ['Eastern State Penitentiary', 'Historic site', 39.9683, -75.1727, 750, 0, 'A prison of 1829 built like the spokes of a wheel. Al Capone spent some months here.'],
-    FLIGHT,
     ['University of Pennsylvania', 'University', 39.9510, -75.1930, 1200, 260, 'Founded by Benjamin Franklin. Franklin Field, from 1895, is among the oldest stadiums still in use.'],
     ['Citizens Bank Park', 'Stadium', 39.9058, -75.1665, 1500, 180, 'Home of the Phillies since 2004. The Eagles, the 76ers and the Flyers play across the street.'],
   ] },
@@ -350,7 +325,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Rockefeller Center', 'Landmark', 40.7587, -73.9787, 2000, 300, 'A city within the city, built mostly in the 1930s around the tower at 30 Rockefeller Plaza.'],
     ['Grand Central Terminal', 'Station', 40.7527, -73.9772, 1100, 30, 'Opened in 1913, with stars painted on the ceiling of its main hall. The Chrysler Building is a block to the east.'],
     ['United Nations Headquarters', 'Landmark', 40.7489, -73.9680, 1300, 290, 'Finished in the early 1950s on the East River. The land is international territory.'],
-    FLIGHT,
     ['Central Park', 'Park', 40.7740, -73.9710, 2600, 30, 'Laid out by Frederick Law Olmsted and Calvert Vaux from 1858, and entirely made by hand, hills and lakes included.'],
   ] },
   boston: { lat: 42.3601, lon: -71.0589, stops: [
@@ -360,7 +334,6 @@ export const GUIDES: Record<string, Guide> = {
     ['USS Constitution', 'Museum', 42.3725, -71.0565, 700, 330, 'Old Ironsides, launched in 1797 and the oldest commissioned warship still afloat.'],
     ['Bunker Hill Monument', 'Memorial', 42.3764, -71.0608, 700, 330, 'A 221-foot granite obelisk on the hill where the battle of June 1775 was fought.'],
     ['Zakim Bridge', 'Landmark', 42.3689, -71.0633, 1300, 160, 'Opened in 2003 over the Charles River. Its towers echo the Bunker Hill Monument.'],
-    FLIGHT,
     ['Logan Airport', 'Airport', 42.3656, -71.0096, 3800, 80, 'Open since 1923 and built out over the harbor on filled land.'],
     ['Public Garden', 'Park', 42.3541, -71.0700, 800, 90, 'The first public botanical garden in the country, from 1837. The swan boats have run since 1877.'],
     ['Trinity Church', 'Place of worship', 42.3500, -71.0754, 1200, 130, 'H. H. Richardson’s church of 1877 on Copley Square, reflected in the glass of the 790-foot tower beside it.'],
@@ -376,7 +349,6 @@ export const GUIDES: Record<string, Guide> = {
     ['Castelo de São Jorge', 'Historic site', 38.7139, -9.1335, 900, 60, 'A Moorish castle on the highest hill of the old city, taken by Portugal’s first king in 1147.'],
     ['Lisbon Cathedral', 'Place of worship', 38.7098, -9.1333, 550, 60, 'The Sé, begun in 1147 and the oldest church in the city. Tram 28 runs past its door.'],
     ['Parque Eduardo VII', 'Park', 38.7286, -9.1527, 1200, 150, 'The city’s central park, with a clipped lawn that runs down toward the river.'],
-    FLIGHT,
     ['Oceanário de Lisboa', 'Attraction', 38.7636, -9.0937, 1200, 80, 'One of Europe’s largest aquariums, built over the water for the World’s Fair of 1998.'],
     ['Estádio da Luz', 'Stadium', 38.7527, -9.1847, 1100, 340, 'Home of Benfica, rebuilt in 2003 with about 65,000 seats.'],
     ['Ponte 25 de Abril', 'Landmark', 38.6896, -9.1772, 3200, 200, 'A suspension bridge of 1966 over the Tagus, renamed for the revolution of 25 April 1974.'],

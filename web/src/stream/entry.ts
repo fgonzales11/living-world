@@ -62,7 +62,7 @@ async function sky(): Promise<{ tz: string; env: unknown[] }> {
   } catch { return fallback; }
 }
 
-/** The landmarks of a place the site knows, as a tour and as names on the map (guide.ts). */
+/** The landmarks of a place the site knows, as views to go through and as names on the map (guide.ts). */
 const guide = guideFor(lat, lon, half);
 say('Finding ' + name);
 // the map's sources can fail the page (a dropped connection, a release Overture no longer keeps): say so and stop
@@ -108,5 +108,5 @@ void import('./imagery.ts').then((m) => m.mount({ lat, lon, half }, (from) => {
   const c = (globalThis as any).__LIVE_CITY__.text.credits as (string | [string, string])[], i = c.indexOf(AERIAL), end = c.indexOf(AERIAL_END);
   if (i >= 0 && end > i) c.splice(i + 1, end - i - 1, '; aerial imagery: ', ...from.flatMap((p, k): (string | [string, string])[] => [k ? ', ' : '', p.credit, ` (${p.terms})`]));
 }));
-{ const s = guide?.tour.stops.find((q) => q.n === SIGN); if (s) void import('./sign.ts').then((m) => m.mount((globalThis as any).lb.e, s.x, s.z)); }
+{ const s = guide?.views.find((q) => q[0] === SIGN)?.[1]; if (s) void import('./sign.ts').then((m) => m.mount((globalThis as any).lb.e, s.x, s.z)); }
 { const at = boardwalkIn(lat, lon, reach); if (at) void import('./boardwalk.ts').then((m) => m.mount((globalThis as any).lb.e, at[0], at[1])); }

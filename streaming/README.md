@@ -56,9 +56,9 @@ seconds and withholds what must not be shown (military, privacy-listed and priva
 these itself; a site on Vercel does it in one function (`live/api/feed.ts`), which `npm run live:build` puts beside the page too. On a host
 that only serves files the page works without them.
 
-- **The list.** A click on the count of planes at the lower left, the plane among the tools or the B key opens Flights: who is landing,
-  taking off, overhead and on the ground, with height, type, scheduled route, and distance from the middle of the map. A click on
-  a row flies to the plane and follows it. What it says is `board` in `web/src/ui/flights.ts`; baked cities with a server have it too.
+- **The list.** Flights, a button of ambient mode (below) that a click on the count of planes at the lower left opens too, tells who is
+  landing, taking off, overhead and on the ground, with height, type, scheduled route, and distance from the middle of the map. A click
+  on a row flies to the plane and follows it. What it says is `board` in `web/src/ui/flights.ts`; baked cities with a server have it too.
 - **Landings and take-offs.** `server/src/feeds/airports.json` holds the runways of 4,009 airports (OurAirports; made by
   `node tools/airports.mjs`). A plane low, in line with a runway and descending or climbing is said to be landing at or taking off from it.
 - **Height.** True up to 1,500 m above the ground, compressed above. Pressure altitude is put right for the day's pressure.
@@ -105,13 +105,16 @@ None needs a key. The page asks `/feed/<kind>` (`server/src/feeds/more/`, one fi
 - **A closure** is shown from its planned start to its planned end; "Observed" means that the crew has reported being at work.
 - **Failure.** What a source last said stays until it is too old to be believed, and the list then says "no answer".
 
-### Guided tours
+### Ambient mode
 
-Each of the 27 places in `tools/live_places.json` has a tour of its landmarks: the flag button, `G`, or Places. The camera goes from
-one to the next by itself, with a few words on each, and waits while you move the map or look at something else; Back, Next and Auto
-are in the bar at the foot of the screen. One stop in every tour follows a plane that is over the map at that moment, best one landing or
-taking off, and says so when none is reported. The same landmarks are named on the map, found by the search (`/`), offered as
-views under Places, and gone through in ambient mode.
+The one way to be shown around: the film button or `M`. The camera goes from landmark to landmark, with a few words on each, and between
+two landmarks to something that is there now: a plane (best one landing or taking off), a ship, a train, an event. The bar at the foot of
+the screen has Back, Pause, Next, Flights (the list of planes) and End; it fades while the pointer rests. The programme waits while you
+move the map, and while a list or the details of something you clicked are open. What comes next is decided in `web/src/ui/ambient.ts`.
+
+Each of the 27 places in `tools/live_places.json` has its landmarks written down. They are also named on the map, found by the search
+(`/`) and offered as views under Places. Anywhere else ambient mode has the plain views and what is live. A baked city goes through its
+`places`, where a third entry is the text to show; its narrated tours, if it has any, stay under Places.
 
 The stops are a list in `web/src/stream/stops.ts` (name, kind, position, how the camera looks at it, text); `guide.ts` puts them on
 the map in view and leaves out those a smaller map does not reach. `npx tsx tools/check-stops.ts [place]` looks each one up by
