@@ -1,6 +1,7 @@
 // The people as people: skinned, textured bodies from Microsoft Rocketbox (MIT; made by tools/make-people.py, listed in ASSETS.md), moved by its
 // recorded walks, runs and idles. Used for those who walk the pavements (street-life.js) and for the one who is played (play.js). Bodies come one at a
-// time after the town is on screen; until one is there, and if none comes, the simple figures of street-life.js and walker.js stand in.
+// time after the town is on screen; until one is there nobody is drawn in its place (the simple figures of street-life.js and walker.js used to stand in,
+// and were seen to turn into people). In the 'code' style, which has no bodies, the simple figures are the people.
 //
 // A clip holds, per frame, where the hips are and how each of the 22 bones is turned relative to its parent: that fits every body of the library, whose
 // bones differ only in length. A walk is not played by the clock but by the ground covered: one cycle of a clip covers speed * seconds metres, so a
@@ -508,7 +509,7 @@ export function makePlayer(poseRig, { lite = false, id = PLAYER, ground = null, 
       for (const s of ['L', 'R']) { const b = n => rig.byName[`${s}_${n}`], left = rig.root.worldToLocal(b('UpperArm').getWorldPosition(va)).x > 0, pick = list => list.find(l => (l.s > 0) === left);   // (the simple figure's left is its +x)
         sides.push({ arm: [b('UpperArm'), b('Forearm'), b('Hand')], leg: [b('Thigh'), b('Calf'), b('Foot')], to: { arm: pick(J.arms), leg: pick(J.legs) } }); }
       api.helmetOn(capped);
-    }, () => { peopleStats.failed++; });
+    }, error => { peopleStats.failed++; console.warn("Could not load player", error); });
   }
   let lastMount = null, lastWheel = null, look = 0;
   function wheelOf(g) {

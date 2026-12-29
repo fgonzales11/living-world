@@ -89,6 +89,13 @@ body.photo #top,body.photo #veil{display:none}
 #dipper:not([aria-pressed=true]){background:var(--acc);border-color:var(--acc);color:#14181d;font-weight:600}
 body.aboard :is(#ride,#open,#open-about,#pad){display:none!important}
 :is(#top,#rides) kbd{font:inherit;font-size:11.5px;margin-left:8px;padding:1px 6px;border:1px solid currentColor;border-radius:5px;opacity:.75}
+#planes{display:grid;gap:6px}
+#planes button{text-align:left;font-weight:600;padding:8px 11px;border-radius:9px;line-height:1.35}
+#planes button small{display:block;font-size:12px;font-weight:400;opacity:.75}
+#planes button:disabled{opacity:.6;cursor:default}
+#sky-note,#sky .by{margin:0 0 8px;font-size:12.5px;opacity:.75}
+#sky .by{margin:8px 0 0}#sky a{color:inherit}
+#notice.plane{white-space:normal;max-width:calc(100vw - 32px)}
 #notice{color:#f2eee5b3;background:var(--bg);border-radius:11px;padding:8px 14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.matrix{--acc:#5dff93;--bg:#030d07ea;background:#020604}
 body.matrix #veil{background:#020604}
@@ -143,6 +150,12 @@ body.touch kbd{display:none}
   <dl id="controls"></dl>
   <h2>Something to ride</h2>
   <div id="rides" role="group" aria-label="Ride"></div>
+  <div id="sky" hidden>
+    <h2>In the sky now</h2>
+    <p id="sky-note" role="status"></p>
+    <div id="planes" role="group" aria-label="Planes to look up at"></div>
+    <p class="by">Plane positions: <a href="https://adsb.fi" target="_blank" rel="noopener noreferrer">adsb.fi</a> and <a href="https://adsb.lol" target="_blank" rel="noopener noreferrer">adsb.lol</a>. Routes are from the timetable.</p>
+  </div>
   <h2>Sources</h2>
   <div id="credit"></div>
 </section>

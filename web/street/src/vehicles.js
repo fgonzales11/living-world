@@ -1,7 +1,8 @@
 // The vehicles of the street as modelled shapes (models/vehicles/*.glb, made by tools/make-vehicles.py): the moving ones of traffic.js, the parked ones of
 // scatter.js; and the car one drives oneself, which is a model of its own. One fleet draws them all: each kind in three levels of detail chosen by distance, each level a handful of
 // instanced shapes by material (paint that takes the instance's colour, glass, bright metal, dark trim, lamps), and four wheels that turn and steer.
-// Nothing here is needed for the street to work: until the files are there, and if they fail, street-life.js and scatter.js draw their plain shapes.
+// Nothing here is needed for the street to work: if the files fail, street-life.js and scatter.js draw their plain shapes. Until they are there no
+// car is drawn: the plain shapes were seen first and then replaced.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -112,7 +113,7 @@ export function seatsOf(k, x) {
 }
 /** All vehicles that are drawn as instances. Each frame: begin(camera), add(...) for each, end(). */
 export function createFleet({ lite = false, skin = m => m } = {}) {
-  const group = new THREE.Group(); group.name = 'Vehicles'; const M = vehicleMaterials(skin), models = {}, batches = new Map(); let ready = false, started = false, eye = null, parked = [], warming = null, people = [];
+  const group = new THREE.Group(); group.name = 'Vehicles'; const M = vehicleMaterials(skin), models = {}, batches = new Map(); let ready = false, failed = false, started = false, eye = null, parked = [], warming = null, people = [];
   const frustum = new THREE.Frustum(), clip = new THREE.Matrix4(), ball = new THREE.Sphere(), B = new THREE.Matrix4(), W = new THREE.Matrix4(), t = new THREE.Matrix4(), e = new THREE.Euler(0, 0, 0, 'YXZ'), color = new THREE.Color(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tilt = new THREE.Quaternion(), v = new THREE.Vector3();
   /** The kind drawn in place of one whose file did not come: the nearest in length among those that did, no longer than it if there is such a one. */
   const stood = new Map(), standIn = kind => { if (!stood.has(kind)) { const k = KINDS[kind]; let best = null, least = Infinity;
@@ -146,7 +147,7 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
         W.multiplyMatrices(B, t.makeTranslation(seat.side * o.driver * seat.x, seat.y, seat.z)); for (const part of cutFor(people[who], seat.y * size, seat.low, seat.most)) put('p' + part.id, part, W); }
     } else if (o.driver && lod < 2) { if (o.driver < 0) B.scale(s.set(-1, 1, 1)); for (const part of o.driver < 0 ? m.mirrored : m.driver) put(k.file + 'd', part, B); }
   }
-  return { group, add, materials: M, get ready() { return ready; }, models, kinds: KINDS, get parked() { return parked; },
+  return { group, add, materials: M, get ready() { return ready; }, /** none of the files came: the plain shapes are all there will be */ get failed() { return failed; }, models, kinds: KINDS, get parked() { return parked; },
     /** What is drawn now: calls and triangles of one pass, and the megabytes its shapes and pictures take on the graphics card. */
     cost() { let calls = 0, triangles = 0, bytes = 0; const seen = new Set();
       for (const b of batches.values()) { const m = b.mesh, g = m.geometry; if (m.count) { calls++; triangles += m.count * (g.index ? g.index.count : g.attributes.position.count) / 3; }
@@ -169,7 +170,7 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
         ready = true;
         if (!lite) loadSeated().then(async list => {                        // those who sit in them come after, without holding the vehicles up; plain figures sit there meanwhile
           if (warm) { const g = new THREE.Group(); for (const body of list) for (const part of body[0].parts) { const i = new THREE.InstancedMesh(part.geometry, part.material, 1); i.setMatrixAt(0, B.identity()); g.add(i); } await warm(g).catch(() => {}); for (const i of g.children) i.dispose(); }
-          people = list; }).catch(() => {}); }).catch(error => console.warn('The vehicles stay plain:', error?.message || error)); },
+          people = list; }).catch(() => {}); }).catch(error => { failed = true; console.warn('The vehicles stay plain:', error?.message || error); }); },
     /** The cars that stand in a town (the list scatter.js made, and those along the kerb), each given a kind that fits its bay and a paint. */
     park(items = []) { parked = items.map(c => { const h = c.tone ?? Math.abs(Math.sin(c.x * 12.9898 + c.z * 78.233) * 43758.5453) % 1,   /* (tone: the number of a car carried in from the last square, where its place had other numbers) */ kind = c.kind || kindFor(h, c.bay || 'sedan'), at = new THREE.Matrix4();
       q.setFromAxisAngle(up, c.rot || 0); if (c.up) q.premultiply(tilt.setFromUnitVectors(up, v.set(c.up[0], c.up[1], c.up[2]))); at.compose(p.set(c.x, c.y - 0.015, c.z), q, s.set(1, 1, 1));
@@ -186,7 +187,7 @@ export function createFleet({ lite = false, skin = m => m } = {}) {
 /** How a moving car of traffic.js is drawn: where it stands, how its wheels turn and steer, how it dips when braking and leans in a bend. Kept on the car itself. */
 const stand = new THREE.Matrix4(), sp = new THREE.Vector3(), sq = new THREE.Quaternion(), se = new THREE.Euler(0, 0, 0, 'YXZ'), one = new THREE.Vector3(1, 1, 1), tint = new THREE.Color();
 export function drawCar(fleet, c, dt, { night = 0, code = false, side = 'right' } = {}) {
-  const k = KINDS[c.kind] || KINDS.sedan, o = c.look || (c.look = { lod: null, spin: 0, steer: 0, pitch: 0, roll: 0, v: c.v, h: c.heading, paint: paintFor(c.kind, c.tint, code) }), ease = 1 - Math.exp(-dt * 5);
+  const k = KINDS[c.kind] || KINDS.sedan, o = c.look || (c.look = { lod: null, spin: 0, steer: 0, pitch: 0, roll: 0, v: c.v, h: c.heading, paint: !code && c.paint || paintFor(c.kind, c.tint, code) }), ease = 1 - Math.exp(-dt * 5);
   if (dt > 0) { const acc = Math.max(-6, Math.min(4, (c.v - o.v) / dt)), turn = Math.atan2(Math.sin(c.heading - o.h), Math.cos(c.heading - o.h)) / dt; o.v = c.v; o.h = c.heading; o.spin += c.v * dt / (fleet.models[k.file]?.x.R || 0.34);
     o.pitch += (-acc * 0.0065 - o.pitch) * ease; o.roll += (Math.max(-0.045, Math.min(0.045, turn * c.v * 0.011)) - o.roll) * ease; o.steer += (Math.max(-0.6, Math.min(0.6, Math.atan(k.axle * 2 * turn / Math.max(1.5, c.v)))) - o.steer) * Math.min(1, dt * 8); }
   o.head = night >= 1 ? 1 : night ? 0.5 : 0.0; o.brake = c.brake ? 1 : night ? 0.3 : 0.05; o.driver = side === 'right' ? 1 : -1;

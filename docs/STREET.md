@@ -48,6 +48,11 @@ What frightens them does so by degrees: they look, they stop and step back, they
 vehicle that is ridden at them or along the pavement. Near a wire that is down they stop, look, and turn back ten metres off. Whoever is walked into, startled or greeted may say a word or two (heard, not written; in English where that
 is spoken, elsewhere only an exclamation), nobody twice within half a minute. Beyond 45 metres (28 on a phone) people are only moved along their way. Nobody stands in a road, as before.
 
+**Planes overhead.** The planes in the sky are the real ones, in every city: where the map's own feed says they are now ([how](../streaming/README.md#planes-and-ships)), at their true size, height and bearing, in the colours of
+their airline. The view looks along the street, so `L` looks up: at the plane that is largest to the eye, drawn nearer as through binoculars, with its flight, make, height and direction at the top; `L` again goes to the next.
+Walking, dragging or Esc ends it. "In the sky now" in About lists them, also on a phone; one that stands behind a building, by the map's heights, cannot be chosen. At night they carry their lights. Two things are drawn by rule and
+not reported: the lights' flashing, and a trail behind a jet above 8,500 m in clear weather. Low ones can be heard. The hour and the weather of the street may be set to anything; the planes are always those of this moment. Where nobody has a receiver there are none.
+
 **Sound.** The street can be heard, quietly: traffic, the wind and the leaves, rain, water near by, birds in the morning, crickets on a warm evening, people who talk, footsteps on the ground there is, trams, whatever one rides, and the arc of a
 downed line. It is made in the browser out of noise and tones (`web/street/src/soundscape.js`); only the words people say are fetched (half a megabyte, when the first of them comes near): a speech model spoke them beforehand (`web/street/tools/make-voices.py`). A browser lets a page be heard only after a click, a touch or a key, so it begins then. *Sounds of the street* in the
 settings panel makes it louder, softer or silent, and is remembered. `node web/street/tools/hear.mjs [folder]` measures fourteen scenes without loudspeakers and writes them as .wav files.
@@ -84,6 +89,7 @@ the seat and a view from outside, dragging looks around, and `F` gets off. A rid
 | Streets, paths, crossings, bridges, railways, water, parks, trees, signals and stops | Road widths, markings, parked cars, most street furniture |
 | Names and trades of shops that are mapped | Other shops and their signs |
 | Terrain | Weather and light, unless the map passes them on |
+| Planes in the sky (live) | Their lights and trails |
 
 It is an impression of the place, not a survey: a building has the right shape and position, not its real face.
 
@@ -97,6 +103,7 @@ It is an impression of the place, not a survey: a building has the right shape a
 | `web/street/src/steps.js`, `prepare` in `app.js`, `background` and `ready` in `play.js` | building the next square a few milliseconds at a time |
 | `web/src/street/minimap.ts`, `plan.ts` | the small round map, and what it draws past the square's edge |
 | `web/src/street/terrain.ts` | the ground |
+| `web/src/street/overhead.ts`, `sightline.ts` | the live planes: asking, drawing and looking up at them; where each is and whether a building hides it |
 | `web/src/street/region.ts` | a country's preset, side of the road and language |
 | `web/src/ui/enter.ts` | the button on the map |
 | `web/street/src/style/code-look.js`, `code-signs.js`, `rider.js` | the Matrix streets: the writing, the signs, the rider |

@@ -18,7 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { zxyToTileId } from 'pmtiles';
 import { makeFrame, tilesOf, toLon, toLat, type Box, type Frame } from '../web/src/stream/frame.ts';
-import { Source, net, direct, RELEASE, RAIL } from '../web/src/stream/source.ts';
+import { Source, net, direct, oneWay, RELEASE, RAIL } from '../web/src/stream/source.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..'), OUT = join(ROOT, '.geo/live-tiles');
 interface Place { name: string; where: string; lat: number; lon: number; half?: number }
@@ -45,7 +45,7 @@ function used(theme: string, layer: string, type: number, q: Props): string[] | 
   }
   if (theme === 'transportation') {
     if (layer !== 'segment' || type !== 2) return null;
-    if (q.subtype === 'road') return ['id', 'subtype', 'class', 'subclass', 'road_flags', 'level_rules', '@name'];
+    if (q.subtype === 'road') return ['id', 'subtype', 'class', 'subclass', 'road_flags', 'level_rules', '@name', ...(oneWay(q.access_restrictions) ? ['access_restrictions'] : [])];
     return q.subtype === 'rail' && RAIL[String(q.class)] ? ['id', 'subtype', 'class', 'subclass', 'rail_flags', 'level_rules', '@name'] : null;
   }
   if (theme === 'divisions') {

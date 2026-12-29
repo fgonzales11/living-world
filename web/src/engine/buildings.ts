@@ -45,7 +45,7 @@ void main(){
       alb=mix(alb,alb*.5,shd*(1.-unit)*k); alb=mix(alb,mix(vec3(.50,.50,.49),vec3(.27,.28,.30),step(.55,h21(qc+3.7))),unit*k); alb*=1.-.03*(1.-k);
     }
     ${'' /* a low roof takes its colour from the photograph, blurred so a roof is one colour and not its neighbour's; a tree's green over it is read as grey, and no roof is darker than roofing is. A tall building leans in a photograph, so its roof stays drawn */}
-    if(uImgOn>.01&&H<26.&&st!=8&&tint!=10){ float nk=smoothstep(.12,.6,px), s=mix(10.,5.,nk); vec4 im=imagery(vW.xz,gx*s,gy*s); vec3 ic=imgAlb(im.rgb); ic=mix(ic,vec3(dot(ic,vec3(.3,.45,.25))),smoothstep(0.,.03,ic.g-max(ic.r,ic.b))); float il=dot(ic,vec3(.3,.5,.2)), up2=max(1.,.2/max(il,.03)); ic=mix(vec3(il),ic,1./up2)*up2;
+    if(uImgOn>.01&&H<26.&&st!=8&&tint!=10){ float nk=imgNear(px); vec4 im=imagery(vW.xz,gx,gy,mix(10.,5.,nk),1.5); nk=max(nk,imgF); vec3 ic=imgAlb(im.rgb); ic=mix(ic,vec3(dot(ic,vec3(.3,.45,.25))),smoothstep(0.,.03,ic.g-max(ic.r,ic.b))); float il=dot(ic,vec3(.3,.5,.2)), up2=max(1.,.2/max(il,.03)); ic=mix(vec3(il),ic,1./up2)*up2;
       alb=mix(alb,ic*(.92+.16*r3),im.a*(1.-smoothstep(18.,26.,H))*mix(.7,1.,nk)); }
     ao=1.;
   } else {
