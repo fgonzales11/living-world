@@ -15,6 +15,12 @@ The vehicles in the map and in the street view are simulated. How many there are
 
 In the southern half of the world the months are moved by half a year, unless a city or region has its own southern ones.
 
+## Where it is used
+
+- **From the air.** `web/src/live/traffic.ts` asks the model for the hour and weather shown and hands the answer to the ground's shader (`web/src/engine/traffic.ts`), which paints the vehicles. Close to the ground, `web/src/engine/vehicles.ts` puts bodies where the paint has them. More drive towards the centre in the morning and away from it in the evening. Vehicles on this map do not stop at lights, and pass through one another where roads cross.
+- **On foot.** `web/street/src/town-flow.js` lays the same figures on the lanes of the blocks around you, and `web/street/src/traffic.js` drives them: they stop at lights and for people and for each other.
+- One-way streets come from Overture. The tiles the site keeps carry them since `tools/live_tiles.ts` keeps `access_restrictions`.
+
 ## Where the figures come from
 
 Read on 29 December 2026. Many official files could not be opened from where this was made (the spreadsheets of the UK's DfT, for one), so some official figures were taken from pages that quote them. "Off a graph" means that the values were read from a drawn line and are approximate.
