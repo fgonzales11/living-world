@@ -68,6 +68,26 @@ The map of any place (`npm run live`) uses the first and the ships' source below
 | OurAirports (airports and runways) | Public domain |
 | Venue coordinates | Partly from OpenStreetMap (ODbL) |
 
+## Aerial photographs under the map of any place
+
+Read by the visitor's browser from the publisher, not copied. The list is `web/src/stream/photos.ts`; the page credits those in view.
+
+| Source | Terms |
+|---|---|
+| U.S. Geological Survey, The National Map; USDA NAIP | Public domain |
+| MassGIS, Commonwealth of Massachusetts EOTSS | Public domain |
+| Geoportal Berlin, TrueDOP 2025 | Datenlizenz Deutschland Zero 2.0 |
+| Bayerische Vermessungsverwaltung, DOP20 | CC BY 4.0 |
+| Direção-Geral do Território (Portugal), orthophotos 2025 | CC BY 4.0 |
+| swisstopo, SWISSIMAGE | Free for any use, with credit |
+| basemap.at (Austria) | CC BY 4.0 |
+| Kadaster / Beeldmateriaal.nl (Netherlands) | CC BY 4.0; not for bulk download |
+| IGN (France), BD ORTHO | Licence Ouverte 2.0 |
+| PNOA, scne.es (Spain) | CC BY 4.0 |
+| Geospatial Information Authority of Japan, 地理院タイル | Free to show live, with credit and link |
+| State of New South Wales (Spatial Services) | CC BY |
+| EOxCloudless 2016 by EOX IT Services GmbH, with modified Copernicus Sentinel data 2016 & 2017 | CC BY 4.0. The mosaics of later years are non-commercial and not used |
+
 ## Feeds whose terms are not stated or are unclear
 
 Included because they are openly published and this is a small non-commercial experiment. Any can be switched off with
