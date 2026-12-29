@@ -33,6 +33,8 @@ on the fronts. One starts on the motorcycle there; everywhere else, on foot. The
 fronts, and small craft passing over the streets. It is always night there, on a wet street unless the map or the address says rain or snow, so the hour can't be changed. The poles and wires along the street
 are left out, and the eye starts low so that the sky is in view; drag down to see more of it. The sky is one picture painted when the page opens and then slowly turned, which costs about as much as the ordinary one.
 
+The craft are few, and each stream of them keeps to one level height of its own: at least 20 m over the ground and any bridge, over the roofs it passes close to, and never at the height of a stream it meets.
+
 **Something to ride**, in every city and on every basemap: `1` motorcycle, `2` car, `3` horse, or their buttons in About. W and S go and brake, A and D steer, Shift goes faster. Space
 stops the motorcycle and the car hard, and makes the horse jump. `F` gets off and on again; what one rode stays where it was left, and when that is far away `F` brings it. The car needs a street wide
 enough for it. The motorcycle (the Moth) is this project's own design; the car and the horse come from
