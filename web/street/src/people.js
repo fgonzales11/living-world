@@ -494,16 +494,15 @@ export function stepGait(g, rig, C, speed, dt, out) {
 
 // ------------------------------------------------------------------ the one who is played
 /**
- * The walker of play.js as a person. fallback: what makeHelmeted gives (it is shown until the body is there, and it keeps being moved: where its hands,
- * feet and hips are when it sits is where this body's are brought, so a seat is described once, in SEATS of walker.js, and may change there).
+ * A joint-only walker supplies targets for the detailed character's seated pose.
  * ground(x, z, y): the height of the ground, for setting each foot on it.
  */
-export function makePlayer(fallback, { lite = false, id = PLAYER, ground = null, mount = null, warm = null } = {}) {
-  const group = new THREE.Group(); group.add(fallback.group); const A = hold(), B = hold(), J = fallback.joints, lid = helmet(); lid.visible = false;
-  let rig = null, lib = null, asked = false, still = 0, move = 0, up = 0, lids = 2, capped = false; const sides = [], G = { phase: 0, brisk: 0, run: 0, sprint: 0 };
+export function makePlayer(poseRig, { lite = false, id = PLAYER, ground = null, mount = null, warm = null } = {}) {
+  const group = new THREE.Group(); group.add(poseRig.group); const A = hold(), B = hold(), J = poseRig.joints, lid = helmet(); lid.visible = false;
+  let rig = null, lib = null, still = 0, move = 0, up = 0, lids = 2, capped = false; const sides = [], G = { phase: 0, brisk: 0, run: 0, sprint: 0 };
   function begin() {
-    asked = true; loadLibrary().then(l => { lib = l; return loadBody(l, l.people.some(p => p.id === id) ? id : l.people[0].id, !lite); }).then(async body => {
-      const made = makeRig(body, { first: lite ? 1 : 0 }); try { await warm?.(made.root); } catch { /* shown all the same */ } rig = made; rig.show(0); group.add(rig.root); fallback.group.visible = false; rig.root.updateMatrixWorld(true);
+    loadLibrary().then(l => { lib = l; return loadBody(l, l.people.some(p => p.id === id) ? id : l.people[0].id, !lite); }).then(async body => {
+      const made = makeRig(body, { first: lite ? 1 : 0 }); try { await warm?.(made.root); } catch { /* shown all the same */ } rig = made; rig.show(0); group.add(rig.root); rig.root.updateMatrixWorld(true);
       const head = rig.byName.Head, at = new THREE.Matrix4().makeTranslation(0, body.info.height - 0.118, 0.012).scale(new THREE.Vector3(0.93, 0.93, 0.93));          // the helmet: upright on the head as it is at rest
       head.add(lid); new THREE.Matrix4().copy(head.matrixWorld).invert().multiply(rig.root.matrixWorld).multiply(at).decompose(lid.position, lid.quaternion, lid.scale);
       for (const s of ['L', 'R']) { const b = n => rig.byName[`${s}_${n}`], left = rig.root.worldToLocal(b('UpperArm').getWorldPosition(va)).x > 0, pick = list => list.find(l => (l.s > 0) === left);   // (the simple figure's left is its +x)
@@ -520,10 +519,10 @@ export function makePlayer(fallback, { lite = false, id = PLAYER, ground = null,
     return lastWheel;
   }
   const api = { group, get body() { return rig; },
-    helmetOn(on) { capped = on; fallback.helmetOn?.(on); lid.visible = on; if (rig) for (const h of rig.hair) h.visible = !on; },
+    helmetOn(on) { capped = on; lid.visible = on; if (rig) for (const h of rig.hair) h.visible = !on; },
     /** As update of walker.js. */
     update(dt, speed, air = false, seat = 0, steer = 0, seatPose) {
-      fallback.update(dt, speed, air, seat, steer, seatPose); if (!asked && dt > 0) begin(); if (!rig) return;
+      poseRig.update(dt, speed, air, seat, steer, seatPose); if (!rig) return;
       if (seat) speed *= 1 - seat; const sex = rig.body.info.sex, C = lib.clips, jog = C[sex + '_run'], ease = 1 - Math.exp(-dt * 9);
       move += (smooth(0.05, 0.5, speed) - move) * ease; up += ((air ? 1 : 0) - up) * (1 - Math.exp(-dt * 12)); still = frac(still + dt / C[sex + '_idle'].seconds);
       const long = stepGait(G, rig, C, seat > 0.001 ? 0 : speed, dt, A);
@@ -541,6 +540,7 @@ export function makePlayer(fallback, { lite = false, id = PLAYER, ground = null,
         if (limb === 'arm') { to.elbow.localToWorld(T.set(0, -0.265, 0.006)); to.elbow.getWorldPosition(H); if (wheel) { rig.byName.Spine2.getWorldPosition(vt); wheel.getWorldPosition(vc); wheel.localToWorld(T.set((to.s > 0 ? 1 : -1) * wheel.userData.reach, wheel.userData.reach * 0.12, 0)).addScaledVector(vt.sub(vc).normalize(), 0.05); H.y -= 0.12; } } else { to.foot.getWorldPosition(T); to.knee.getWorldPosition(H); }
         end.getWorldPosition(vc); lower.getWorldPosition(vb); reachFor(upper, lower, end, T.lerpVectors(vc, T, seat), H.lerpVectors(vb, H, seat)); }
     } };
+  begin();
   return api;
 }
 

@@ -1,5 +1,4 @@
-// The horse one rides, as it is drawn once its model is there: Rocketbox's saddled bay (animal-models.js) moved by creatures.js. Until then, and if it cannot be had, it is Juniper as built
-// in mounts.js. It answers to the same calls: { group, parked(on), update(distance, turn, dt, air), lift, rock }.
+// The saddled bay uses Rocketbox's horse, animated by creatures.js.
 import * as THREE from 'three';
 import { loadAnimal, Herd, coat, mane } from './animal-models.js';
 import { Quadruped } from './creatures.js';
@@ -15,15 +14,15 @@ function straps() {
   return { mesh, draw(ends, hands, sag) { let i = 0; ends.forEach((a, s) => { const b = hands[s]; for (let k = 0; k <= PARTS; k++) { const t = k / PARTS, x = a[0] + (b[0] - a[0]) * t + (s ? -1 : 1) * 0.05 * Math.sin(Math.PI * t), y = a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), z = a[2] + (b[2] - a[2]) * t; at.setXYZ(i++, x, y + 0.009, z); at.setXYZ(i++, x, y - 0.009, z); } }); at.needsUpdate = true; } };
 }
 
-export function makeHorse(juniper) {
-  const { group } = juniper, plain = [...group.children], sway = { value: new THREE.Vector3() }, time = { value: 0 }, swing = [{ x: 0, v: 0 }, { x: 0, v: 0 }], place = new THREE.Vector3(), one = new THREE.Matrix4(), s = { x: 0, y: 0, z: 0, h: 0, v: 0, turn: 0, ground: null, air: false, graze: false };
+export function makeHorse() {
+  const group = new THREE.Group(), sway = { value: new THREE.Vector3() }, time = { value: 0 }, swing = [{ x: 0, v: 0 }, { x: 0, v: 0 }], place = new THREE.Vector3(), one = new THREE.Matrix4(), s = { x: 0, y: 0, z: 0, h: 0, v: 0, turn: 0, ground: null, air: false, graze: false };
   let real = null, ready = null, resting = true;
   const mount = { group, lift: 0, rock: 0,
-    parked(on) { resting = on; juniper.parked(on); s.graze = on; },
+    parked(on) { resting = on; s.graze = on; },
     /** dress(group): what is still to be done to the picture before it is shown; it may take its time. */
     whenReal(dress) { ready = dress; },
     update(distance, turn, dt = 0, air = false) {
-      if (!real) { juniper.update(distance, turn, dt, air); mount.lift = juniper.lift; mount.rock = juniper.rock; return; }
+      if (!real) return;
       const p = group.position, h = group.rotation.y, { beast, herd, reins } = real; if (p.y < -400) return;
       // brought from elsewhere, or into the next square: the feet come along
       const jx = p.x - place.x - Math.sin(h) * distance, jz = p.z - place.z - Math.cos(h) * distance; if (Math.hypot(jx, jz) > 1.2) { if (Math.cos(h - s.h) > 0.9) beast.step.shift(jx, 0, jz); else beast.step.place(p.x, p.z, h); } place.copy(p);
@@ -34,11 +33,10 @@ export function makeHorse(juniper) {
       reins.mesh.visible = !resting; if (!resting) { const head = sk.index.Head, a = BIT.map((q, i) => sk.point(head, q, bits[i])); HANDS.forEach((q, i) => { hands[i][0] = q[0]; hands[i][1] = q[1] + mount.lift; hands[i][2] = q[2]; }); reins.draw(a, hands, 0.05 + 0.04 * (1 - beast.haste)); }
     } };
   const SADDLE = [0, 1.52, -0.06], seatAt = [0, 0, 0], bits = [[0, 0, 0], [0, 0, 0]], hands = [[0, 0, 0], [0, 0, 0]];
-  loadAnimal('horse', { small: quality.lite }).then(async model => {
+  mount.ready = loadAnimal('horse', { small: quality.lite }).then(async model => {
     const herd = new Herd(model, 1, { dress: (m, name) => name === 'coat' ? coat(m, { fine: 520, deep: 0.22, legs: 0.8 }) : name === 'hair' ? mane(m, sway, time) : m }), beast = new Quadruped('horse', model.joints, Math.random()), reins = straps(), stage = new THREE.Group(); stage.add(herd.group, reins.mesh); stage.name = 'Horse';
     beast.step.place(group.position.x, group.position.z, group.rotation.y); s.h = group.rotation.y; place.copy(group.position); try { await ready?.(stage); } catch { /* it is drawn all the same */ }
-    for (const o of plain) { group.remove(o); o.traverse(q => { if (q.isMesh) { q.geometry.dispose(); [q.material].flat().forEach(m => m.dispose()); } }); }
     group.add(stage); real = { beast, herd, reins }; mount.update(0, 0, 0);
-  }).catch(e => console.warn('The horse stays as it was:', e.message));
+  });
   return mount;
 }

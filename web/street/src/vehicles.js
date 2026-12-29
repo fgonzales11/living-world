@@ -196,13 +196,11 @@ export function drawCar(fleet, c, dt, { night = 0, code = false, side = 'right' 
 /** How one sits in the concept car: low and leaning back, in the middle, hands on a wheel close before the chest. It takes the place of SEATS.car (walker.js) once the car is there. */
 export const CONCEPT_SEAT = { x: 0, y: 0.25, z: 0.45, apart: 0.09, in: 0.04, hip: -1.42, knee: 0.5, foot: 0.25, shoulder: -1.0, arms: -0.1, elbow: -0.75, chest: -0.42, head: 0.3 };
 /**
- * The car one drives oneself, in place of the plain one (mounts.js) once its shapes are there: the Khronos "Car Concept" (CC-BY 4.0; see ASSETS.md and
- * tools/make-concept-car.mjs), a low glazed car with one seat in the middle at the front. plain: the mount to stand in for meanwhile, whose calls it answers to.
- * seats: SEATS of walker.js, whose `car` is rewritten for this car when it has come.
+ * Khronos Car Concept (CC-BY 4.0, see ASSETS.md and tools/make-concept-car.mjs).
  */
-export function makeConcept(plain, { dark = false, skin = m => m, seats = null } = {}) {
-  const group = new THREE.Group(), wheels = []; let rim = null, seatX = plain.seatX || 0; group.add(plain.group); group.name = 'Concept car';
-  new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL('../models/vehicles/concept.glb', import.meta.url).href).then(gltf => {
+export function makeConcept({ dark = false, skin = m => m, seats = null } = {}) {
+  const group = new THREE.Group(), wheels = []; let rim = null, dress = null; group.name = 'Concept car';
+  const ready = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL('../models/vehicles/concept.glb', import.meta.url).href).then(async gltf => {
     const x = gltf.scene.userData, W = x.wheels, mid = (W.WheelFrontL.at[2] + W.WheelRearL.at[2]) / 2, car = new THREE.Group(), named = name => gltf.scene.children.find(o => o.name === name), seen = new Set(); car.position.z = -mid;
     gltf.scene.traverse(o => { if (!o.isMesh) return; const m = o.material, glass = m.name === 'Glass'; o.castShadow = !glass; o.receiveShadow = !glass; if (glass) o.renderOrder = 3; if (seen.has(m)) return; seen.add(m);
       if (m.name === 'Dashboard') m.emissive.set('#000000');                 // (its display's picture was a logo and is gone: the dash is dark)
@@ -211,8 +209,8 @@ export function makeConcept(plain, { dark = false, skin = m => m, seats = null }
       if (dark && /^Paint 1/.test(m.name)) m.color.set('#0b0c0e'); if (dark && /^Interior 3/.test(m.name)) m.color.set('#8b9299'); skin(m); });
     car.add(named('body'), ...['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'].map(name => { const steer = new THREE.Group(), w = named(name), fixed = named(name + '_fixed'); steer.position.fromArray(W[name].at); w.position.set(0, 0, 0); steer.add(w); if (fixed) { fixed.position.set(0, 0, 0); steer.add(fixed); }
       wheels.push({ steer, w, front: /Front/.test(name), R: W[name].R }); return steer; }));
-    rim = named('steer'); if (rim) car.add(rim); group.remove(plain.group); group.add(car); seatX = 0; if (seats) Object.assign(seats.car, CONCEPT_SEAT);
-  }).catch(error => console.warn('The car stays plain:', error?.message || error));
-  return { group, get seatX() { return seatX; }, parked() {}, update(distance, turn, ...more) { if (!wheels.length) return plain.update(distance, turn, ...more);
+    rim = named('steer'); if (rim) car.add(rim); await dress?.(car); group.add(car); if (seats) Object.assign(seats.car, CONCEPT_SEAT);
+  });
+  return { group, ready, whenReal(fn) { dress = fn; }, seatX: 0, parked() {}, update(distance, turn) {
     for (const { steer, w, front, R } of wheels) { w.rotation.x += distance / R; if (front) steer.rotation.y = -turn * 0.45; } if (rim) rim.rotation.z = turn * 1.4; } };
 }

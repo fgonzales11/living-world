@@ -45,9 +45,6 @@ export function makeRider() {
   return { ...body, helmetOn(on) { lid.visible = on; curls.visible = !on; } };
 }
 
-/** Whoever walks in the other styles, with a helmet for the motorcycle. */
-export function makeHelmeted(options = {}) { let lid; const body = makeWalker({ ...options, dress({ head }) { lid = helmet(); lid.visible = false; head.add(lid); } }); return { ...body, helmetOn(on) { lid.visible = on; } }; }
-
 /** clear: marked so that nothing is written over it in the 'code' style. */
 export function makeMoth({ clear = true } = {}) {
   const group = new THREE.Group(), std = (color, roughness = 0.5, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });

@@ -1,5 +1,5 @@
 /**
- * The small round map at the lower left: the streets about the one who walks or rides, who is always in its middle. It turns with the view, so that what is
+ * The small round map at the upper right: the streets about the one who walks or rides, who is always in its middle. It turns with the view, so that what is
  * ahead on the screen is up on the map, and N on its rim shows where north is. Each square is painted once, as a picture; a frame only lays the pictures down.
  */
 import { makeFrame, toN, toX } from '../stream/frame.ts';
@@ -36,7 +36,7 @@ export function spots({ name, width, line }: Plan['names'][number], long: number
 export function createMinimap(canvas: HTMLCanvasElement, matrix: boolean) {
   const g = canvas.getContext('2d')!, c = matrix ? COLOURS.matrix : COLOURS.usual, pictures = new Map<Raw, HTMLCanvasElement>(), named = new Map<Raw, Spot[]>();
   const face = (px: number) => `600 ${(canvas.clientWidth < 180 ? 8.5 : 10) * px}px "Instrument Sans Variable", system-ui, sans-serif`;
-  let turn = 0, last = '';
+  let turn = 0, last = '', sight = SIGHT;
   /** A square from above, a pixel of the picture to a pixel of the screen. */
   function paint(raw: Raw, scale: number): HTMLCanvasElement {
     const far = raw.size / 2 + PAST, out = document.createElement('canvas'); out.width = out.height = Math.ceil(far * 2 * scale);
@@ -58,7 +58,7 @@ export function createMinimap(canvas: HTMLCanvasElement, matrix: boolean) {
     for (const r of all) {
       const at = r === raw ? [0, 0] : offset(raw.center, r.center); if (!at) continue;
       let own = named.get(r); if (!own) named.set(r, (own = (r.plan ?? planOf(r as never)).names.flatMap((n) => spots(n, g.measureText(n.name).width / scale))));
-      for (const s of own) { const a = s.x + at[0] - x, b = s.z + at[1] - z, far = Math.hypot(a, b); if (far < SIGHT) list.push({ s, u: (a * cos - b * sin) * scale, v: (a * sin + b * cos) * scale, far }); }
+      for (const s of own) { const a = s.x + at[0] - x, b = s.z + at[1] - z, far = Math.hypot(a, b); if (far < sight) list.push({ s, u: (a * cos - b * sin) * scale, v: (a * sin + b * cos) * scale, far }); }
     }
     list.sort((a, b) => b.s.width - a.s.width || a.far - b.far); g.save(); g.translate(mid, mid); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 3 * px; g.strokeStyle = c.edge; g.fillStyle = c.name;
     for (const { s, u, v } of list) {
@@ -71,26 +71,35 @@ export function createMinimap(canvas: HTMLCanvasElement, matrix: boolean) {
     g.restore();
   }
   return {
+    clear() { pictures.clear(); named.clear(); last = ''; },
     /** Draws the map. `raw` is the square one is in, `others` those before and after it, which go on where its own plan ends. */
-    draw({ player, camera, controls }: View, raw: Raw, others: Raw[]) {
+    draw({ player, camera, controls }: View, raw: Raw, others: Raw[], view?: { x: number; z: number; radius: number }) {
       const side = Math.round(canvas.clientWidth * Math.min(2, devicePixelRatio || 1)); if (!side) return;                       // (not shown)
-      const scale = side / 2 / SIGHT, { x, z } = player.position, dx = controls.target.x - camera.position.x, dz = controls.target.z - camera.position.z;
-      if (Math.hypot(dx, dz) > 0.2) turn = turnFor(dx, dz);                                                                       // looking straight down there is no way ahead: it stays as it was
-      const all = [...others, raw], now = [side, x.toFixed(1), z.toFixed(1), turn.toFixed(3), player.rotation.y.toFixed(2), all.length, raw.center].join(); if (now === last && pictures.has(raw)) return; last = now;
+      const radius = view?.radius ?? SIGHT;
+      if (radius !== sight) { sight = radius; named.clear(); }
+      const scale = side / 2 / sight, { x, z } = view ?? player.position, dx = controls.target.x - camera.position.x, dz = controls.target.z - camera.position.z;
+      if (view) turn = 0; else if (Math.hypot(dx, dz) > 0.2) turn = turnFor(dx, dz);                                                                       // looking straight down there is no way ahead: it stays as it was
+      const all = [...others, raw], now = [side, sight, player.position.x.toFixed(1), player.position.z.toFixed(1), x.toFixed(1), z.toFixed(1), turn.toFixed(3), player.rotation.y.toFixed(2), all.length, raw.center].join(); if (now === last && pictures.has(raw)) return; last = now;
       if (canvas.width !== side) { canvas.width = canvas.height = side; pictures.clear(); named.clear(); }
       for (const k of pictures.keys()) if (!all.includes(k)) { pictures.delete(k); named.delete(k); }
-      const mid = side / 2, px = side / canvas.clientWidth; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, side, side); g.save(); g.beginPath(); g.arc(mid, mid, mid - px, 0, Math.PI * 2); g.clip(); g.fillStyle = c.land; g.fillRect(0, 0, side, side);
+      const mid = side / 2, px = side / canvas.clientWidth; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, side, side); g.save(); g.beginPath(); g.arc(mid, mid, mid - px, 0, Math.PI * 2); g.clip(); g.fillStyle = view ? c.edge : c.land; g.fillRect(0, 0, side, side);
       g.translate(mid, mid); g.rotate(turn); g.scale(scale, scale); g.translate(-x, -z);
+      if (view) {
+        const far = raw.size / 2 + PAST;
+        g.fillStyle = c.land; g.fillRect(-far, -far, far * 2, far * 2);
+      }
       for (const r of all) {
-        const at = r === raw ? [0, 0] : offset(raw.center, r.center), far = r.size / 2 + PAST; if (!at || Math.max(Math.abs(x - at[0]), Math.abs(z - at[1])) > far + SIGHT) continue;
-        let picture = pictures.get(r); if (!picture) pictures.set(r, (picture = paint(r, scale))); g.drawImage(picture, at[0] - far, at[1] - far, picture.width / scale, picture.height / scale);
+        const at = r === raw ? [0, 0] : offset(raw.center, r.center), far = r.size / 2 + PAST; if (!at || Math.max(Math.abs(x - at[0]), Math.abs(z - at[1])) > far + sight) continue;
+        let picture = pictures.get(r); if (!picture) pictures.set(r, (picture = paint(r, Math.min(2, scale)))); g.drawImage(picture, at[0] - far, at[1] - far, 2 * far, 2 * far);
       }
       g.restore();
       // north, on the rim
       const a = turn - Math.PI / 2, nx = mid + Math.cos(a) * (mid - 11 * px), ny = mid + Math.sin(a) * (mid - 11 * px); names(all, raw, x, z, scale, mid, px, [nx - mid, ny - mid]); g.beginPath(); g.arc(nx, ny, 8 * px, 0, Math.PI * 2); g.fillStyle = c.edge; g.fill();
       g.fillStyle = c.north; g.font = `700 ${11 * px}px "Instrument Sans Variable", system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('N', nx, ny + 0.5 * px);
       // oneself, the way one faces
-      g.save(); g.translate(mid, mid); g.rotate(turn - player.rotation.y + Math.PI); g.scale(px, px); g.beginPath(); g.moveTo(0, -9); g.lineTo(6.5, 7); g.lineTo(0, 3.5); g.lineTo(-6.5, 7); g.closePath();
+      const u = (player.position.x - x) * scale, v = (player.position.z - z) * scale;
+      if (Math.hypot(u, v) > mid - 9 * px) return;
+      g.save(); g.translate(mid + u, mid + v); g.rotate(turn - player.rotation.y + Math.PI); g.scale(px, px); g.beginPath(); g.moveTo(0, -9); g.lineTo(6.5, 7); g.lineTo(0, 3.5); g.lineTo(-6.5, 7); g.closePath();
       g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = c.edge; g.stroke(); g.fillStyle = c.me; g.fill(); g.restore();
     },
   };

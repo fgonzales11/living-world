@@ -25,6 +25,7 @@ import { makeFrame, toLat, toLon, toN, toX } from '../stream/frame.ts';
 import type { Ask, Town } from './raw.ts';
 import { readTown } from './reader.ts';
 import { readStart, nextTown, runway, leftIn, fits, easeOff, stickAt, incidentIn, DIPPER, SIDE, SIDE_LITE, type Start } from './walk.ts';
+import { PAST } from './plan.ts';
 import { createMinimap } from './minimap.ts';
 import { isTouch } from '../engine/device.ts';
 
@@ -67,7 +68,7 @@ async function town(ask: Ask): Promise<Town> {
 
 // ---------------------------------------------------------------- what one rides: a button for each in About, one at the top to get on and off, and a word when it does not go as asked
 if (start.matrix) document.body.classList.add('matrix');
-type Kind = 'motorcycle' | 'car' | 'horse'; type Ridden = 'riding' | 'walking' | 'near' | 'tight';
+type Kind = 'motorcycle' | 'car' | 'horse'; type Ridden = 'loading' | 'failed' | 'riding' | 'walking' | 'near' | 'tight';
 interface Ride { on: boolean; kind: Kind; bike: object | null; toggle(): void; choose(kind: Kind): boolean; onRide: (what: Ridden, kind: Kind) => void }
 const RIDES: Record<Kind, string> = { motorcycle: 'Motorcycle', car: 'Car', horse: 'Horse' };
 let noticeEnds = 0;
@@ -79,7 +80,7 @@ function rideButton(ride: Ride) {
   const show = (what: Ridden, kind: Kind) => {
     const on = ride.on; for (const { kind: k, b } of buttons) b.setAttribute('aria-pressed', String(on && k === ride.kind));
     el('ride').hidden = !ride.bike; el('ride').replaceChildren(on ? 'Get off' : 'Get on', key('F'));
-    notice(what === 'tight' ? `There is no room for the ${kind} here` : what === 'near' ? `Your ${kind} is here` : '');
+    notice(what === 'loading' ? `Loading ${kind}…` : what === 'failed' ? `Could not load the ${kind}. Try again.` : what === 'tight' ? `There is no room for the ${kind} here` : what === 'near' ? `Your ${kind} is here` : '');
     el('hop').textContent = on && ride.kind !== 'horse' ? 'Brake' : 'Jump';
   };
   el('rides').replaceChildren(...buttons.map(({ b }) => b)); el('ride').onclick = back(() => ride.toggle()); ride.onRide = show; show(ride.on ? 'riding' : 'walking', ride.kind);
@@ -115,7 +116,12 @@ let current: { game: any; state: any } | null = null;
  *  (style/lighten.js), so it cannot be sent again: the page is opened afresh where one stands, at the hour chosen. Once: a card that keeps failing is left alone. */
 function comeBack() {
   const now = Date.now(), last = Number(sessionStorage.getItem('lb.street.back') || 0); if (now - last < 60000) return; sessionStorage.setItem('lb.street.back', String(now));
-  const w = where(), q = new URLSearchParams(location.search); q.delete('ride'); const hour = (document.getElementById('time') as HTMLInputElement | null)?.value;
+  reopenStreet(where());
+}
+function reopenStreet(w: ReturnType<typeof where>, destination = false) {
+  const q = new URLSearchParams(location.search); q.delete('ride');
+  if (destination) q.set('arrive', '1'); else q.delete('arrive');
+  const hour = (document.getElementById('time') as HTMLInputElement | null)?.value;
   if (w) { q.set('at', `${w.lat.toFixed(5)},${w.lon.toFixed(5)}`); if (w.raw.name) q.set('name', w.raw.name); } if (hour && !start.matrix) q.set('hour', hour);
   if (start.incident) q.set('there', `${start.incident.at.lat},${start.incident.at.lon}`);                                          // what has happened stays where it was
   location.replace(`${location.pathname}?${q}`);
@@ -139,6 +145,7 @@ g.HAKONIWA_START = {
     },
   },
   onTown(at: { game: any; state: any }) {
+    if (!current && new URLSearchParams(location.search).has('arrive')) at.game.goTo(0, 0);
     if (!current) at.game.canvas.addEventListener('webglcontextrestored', comeBack);
     current = at; unveil(); rideButton(at.game.ride); dipperButtons(at.game.coaster);
     if (!boarded && at.game.coaster.gate) { boarded = true; at.game.goTo(...at.game.coaster.gate); at.game.coaster.board(); }
@@ -148,12 +155,93 @@ g.HAKONIWA_START = {
 };
 
 // ---------------------------------------------------------------- the small round map
-const minimap = createMinimap(el('minimap') as HTMLCanvasElement, start.matrix); let here: Town | null = null, behind: Town | null = null;
+const minimap = createMinimap(el('minimap').querySelector('canvas')!, start.matrix); let here: Town | null = null, behind: Town | null = null;
 function drawMap() {
   requestAnimationFrame(drawMap); const raw = current?.state.raw as Town | null | undefined; el('minimap').hidden = !raw; if (!raw || !current!.game.player) return;      // (a scene from a file has no map)
   if (raw !== here) { behind = here && mine.has(here) && mine.has(raw) ? here : null; here = raw; }
+  if (mapDialog.open) { explorer.draw(current!.game, raw, [], viewport); return; }
   minimap.draw(current!.game, raw, [behind, ahead?.raw].filter((r): r is Town => Boolean(r) && r !== raw));
 }
+
+// The larger map stays north-up while the player or camera moves.
+const mapDialog = el('map-dialog') as HTMLDialogElement, large = el('map-large') as HTMLCanvasElement;
+const explorer = createMinimap(large, start.matrix), viewport = { x: 0, z: 0, radius: 175 };
+const hint = el('map-hint'), instructions = hint.textContent;
+let destination: { x: number; z: number } | null = null;
+let drag: { id: number; x: number; y: number; east: number; south: number; moved: boolean } | null = null;
+const limit = () => (here?.size ?? start.size) / 2 + (here && mine.has(here) ? PAST : -1);
+const bound = (n: number) => Math.max(-limit(), Math.min(limit(), n));
+function clearPick() {
+  destination = null;
+  el('map-pin').hidden = el('map-ask').hidden = true;
+  el('map-tools').hidden = false;
+  hint.textContent = instructions;
+}
+function centerMap() {
+  const p = current?.game.player.position; if (!p) return;
+  viewport.x = p.x; viewport.z = p.z;
+}
+el('minimap').onclick = () => {
+  if (!here || swapping) return;
+  clearPick(); centerMap(); viewport.radius = Math.min(175, limit());
+  mapDialog.showModal();
+};
+mapDialog.onclose = () => { drag = null; explorer.clear(); current?.game.canvas.focus(); };
+mapDialog.onkeydown = e => {
+  e.stopPropagation();
+  if (e.key === 'Escape' && destination) { e.preventDefault(); clearPick(); }
+};
+el('map-close').onclick = () => mapDialog.close();
+el('map-center').onclick = centerMap;
+function zoom(factor: number) {
+  if (!destination) viewport.radius = Math.max(45, Math.min(limit(), viewport.radius * factor));
+}
+el('map-in').onclick = () => zoom(0.75);
+el('map-out').onclick = () => zoom(1 / 0.75);
+large.onwheel = e => { e.preventDefault(); zoom(Math.exp(Math.sign(e.deltaY) * 0.16)); };
+large.onpointerdown = e => {
+  if (destination || e.button !== 0 || drag) return;
+  large.setPointerCapture(e.pointerId);
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, east: viewport.x, south: viewport.z, moved: false };
+};
+large.onpointermove = e => {
+  if (drag?.id !== e.pointerId) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y, scale = 2 * viewport.radius / large.clientWidth;
+  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  drag.moved = true;
+  viewport.x = bound(drag.east - dx * scale);
+  viewport.z = bound(drag.south - dy * scale);
+};
+large.onlostpointercapture = e => { if (drag?.id === e.pointerId) drag = null; };
+large.onpointerup = e => {
+  if (drag?.id !== e.pointerId) return;
+  const moved = drag.moved; drag = null;
+  if (moved) return;
+  const r = large.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height;
+  if (Math.hypot(u - 0.5, v - 0.5) > 0.5) return;
+  const x = viewport.x + (2 * u - 1) * viewport.radius, z = viewport.z + (2 * v - 1) * viewport.radius;
+  const p = current?.game.player.position; if (!p) return;
+  if (Math.max(Math.abs(x), Math.abs(z)) > limit()) { hint.textContent = 'Choose a point inside the mapped area'; return; }
+  const distance = Math.hypot(x - p.x, z - p.z);
+  if (distance < 2) { hint.textContent = 'You are here'; return; }
+  destination = { x, z };
+  hint.textContent = Math.round(distance) + ' m away';
+  const pin = el('map-pin');
+  pin.style.left = u * 100 + '%'; pin.style.top = v * 100 + '%';
+  pin.hidden = el('map-ask').hidden = false;
+  el('map-tools').hidden = true;
+  el('map-no').focus();
+};
+el('map-no').onclick = clearPick;
+el('map-yes').onclick = () => {
+  const w = where(); if (!destination || !here || !current) return;
+  const { x, z } = destination, game = current.game;
+  mapDialog.close();
+  if (game.coaster.on) game.coaster.leave();
+  if (w && Math.max(Math.abs(x), Math.abs(z)) > half(w.raw) - 1) {
+    reopenStreet({ ...w, lat: toLat(w.f, -z), lon: toLon(w.f, x) }, true);
+  } else if (!game.goTo(x, z)) notice('Could not reach this location');
+};
 
 // ---------------------------------------------------------------- walking on, and telling the map where one is
 const half = (raw: { size: number }) => raw.size / 2;
@@ -179,7 +267,7 @@ async function bring(mine: Ahead, name: string, size: number, f: ReturnType<type
   } catch (e) { console.warn('the next streets could not be reached', e); waitUntil = performance.now() + 15000; if (ahead === mine) ahead = null; }
 }
 async function walkOn() {
-  const w = where(); if (!w || !mine.has(w.raw) || swapping || current!.game.coaster.on) return;      // (aboard the roller coaster one comes back to where one got on)
+  const w = where(); if (mapDialog.open || !w || !mine.has(w.raw) || swapping || current!.game.coaster.on) return;      // (aboard the roller coaster one comes back to where one got on)
   const game = current!.game, h = half(w.raw), riding = Boolean(game.ride.on), going = game.going as [number, number], left = runway(w.x, w.z, going, h);
   if (ahead && ahead.from !== w.raw) ahead = null;
   // it was asked for where one was going then: turned round since, one would be out of it
