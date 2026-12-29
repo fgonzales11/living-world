@@ -57,5 +57,6 @@ it('offers American layers in America alone', () => { expect(nearStates(21.3, -1
 
 it('an alert is told in plain words, without the where and when the panel already gives', () => {
   expect(plainly('* WHAT...South winds 20 to 30 mph.\n\n* WHERE...The Bay\nArea.\n\n* WHEN...From 1 PM.\n\n* IMPACTS...Damaging winds.')).toBe('South winds 20 to 30 mph. Impacts: Damaging winds.');
+  expect(plainly('* WHAT...For the High Surf Advisory, large waves. For the Coastal Flood Watch, up to 2 feet of water. * IMPACTS...Closed roads.', 'Coastal Flood Watch')).toBe('up to 2 feet of water. Impacts: Closed roads.');
   expect(plainly('Minor flooding\nis possible.')).toBe('Minor flooding is possible.');
 });
