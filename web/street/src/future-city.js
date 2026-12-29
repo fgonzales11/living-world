@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { hash2 } from './geo.js';
 import { SCREEN_PICTURES } from './style/screen-pictures.js';
 import { OVER } from './style/depth.js';
+import { finish } from './steps.js';
 
 export const TONES = { cyan: '#2cc6ff', violet: '#7d4dff', white: '#dbe9ff', amber: '#ffb45e' };
 /** How bright the lines are: over the threshold of the glow (FUTURE_GRADE). */
@@ -76,21 +77,60 @@ export function carryAirways(ways, old, [sx, sz]) {
   for (const w of ways) search: for (const o of old) for (let i = 0; i < w.points.length; i++) for (const [m, at] of [[w.points[i], w.at[i]], ...(i ? [[[(w.points[i][0] + w.points[i - 1][0]) / 2, (w.points[i][1] + w.points[i - 1][1]) / 2], (w.at[i] + w.at[i - 1]) / 2]] : [])]) for (let j = 1; j < o.points.length; j++) {
     const ax = o.points[j - 1][0] + sx, az = o.points[j - 1][1] + sz, dx = o.points[j][0] + sx - ax, dz = o.points[j][1] + sz - az, l = Math.hypot(dx, dz); if (l < 0.5) continue; const t = ((m[0] - ax) * dx + (m[1] - az) * dz) / (l * l); if (t < 0 || t > 1 || Math.hypot(ax + dx * t - m[0], az + dz * t - m[1]) > 0.6) continue;
     const n = Math.min(w.points.length - 1, Math.max(1, i)), ux = w.points[n][0] - w.points[n - 1][0], uz = w.points[n][1] - w.points[n - 1][1]; if ((ux * dx + uz * dz) / (l * (Math.hypot(ux, uz) || 1)) < 0.9) continue;      // (a street that crosses it, or one counted the other way)
-    w.phase = o.phase + o.at[j - 1] + t * l - at; break search;
+    w.phase = o.phase + o.at[j - 1] + t * l - at; w.old = { lanes: o.lanes, by: at - o.at[j - 1] - t * l, x: m[0], z: m[1] }; break search;
   }
   return ways;
 }
-const GAP = 46, HIGH = [25, 37], PACE = [15, 21];
-/** The craft over one street after `time` seconds: calls put(x, z, height, heading, size) for each. One stream each way, the second higher and faster. */
+/** Where one is `s` metres along a street in the stream that goes with it (sign 1) or against it (-1), a little to its own side: calls put(x, z, ux, uz), u: the way the street runs. */
+function along(way, sign, s, put) {
+  let i = 1; while (i < way.at.length - 1 && way.at[i] < s) i++; const p = way.points[i - 1], q = way.points[i], l = way.at[i] - way.at[i - 1] || 1, t = (s - way.at[i - 1]) / l, ux = (q[0] - p[0]) / l, uz = (q[1] - p[1]) / l, side = way.wide * 0.22 * sign;
+  return put(p[0] + (q[0] - p[0]) * t - uz * side, p[1] + (q[1] - p[1]) * t + ux * side, ux, uz);
+}
+/** Every stream keeps to one level height, and the heights are STOREY metres apart. Over the ground, whatever stands on it below a house and any bridge: ABOVE; over a roof within BESIDE metres of the middle of a craft: ROOF. Two streams
+ *  that come nearer each other than APART are not on one height; nor is a craft ever over the first or the last metre of its stretch, where it has shrunk to nothing. */
+export const STOREY = 7, ABOVE = 20, ROOF = 6, BESIDE = 5.5, APART = 10; const STEP = 3, MOST = 14, SHORT = 60;
+const near = (ring, x, z) => { let inside = false, d = Infinity; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [ax, az] = ring[j], [bx, bz] = ring[i], dx = bx - ax, dz = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); d = Math.min(d, Math.hypot(ax + dx * t - x, az + dz * t - z)); if ((az > z) !== (bz > z) && x < ax + (z - az) / dz * dx) inside = !inside; } return inside ? 0 : d; };
+/**
+ * Gives each way its two lanes ({ level, from, to: metres along, y } or null), a piece at a time. A stream takes the lowest height at which nearly all of its street is free of hills, houses and other streams, and flies over the free part only;
+ * where no height will do there are no craft. Those that come from the square before (way.old, carryAirways) keep their height, and first of all the stretch they had.
+ * topOf(x, z): the ground or the highest bridge there; houses: [{ ring, top }], also the towers and cables of bridges; zero: the height of level 0; half: of the square, whose very edge is left alone, because of the houses past it.
+ */
+export function* laneSteps(ways, topOf, houses, zero = 0, half = Infinity) {
+  const CELL = 24, key = (x, z) => Math.floor(x / CELL) * 4096 + Math.floor(z / CELL), put = (map, k, v) => { const l = map.get(k); if (l) l.push(v); else map.set(k, [v]); }, built = new Map(), taken = new Map();
+  for (const h of houses) { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of h.ring) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } for (let x = Math.floor((x0 - BESIDE) / CELL); x <= Math.floor((x1 + BESIDE) / CELL); x++) for (let z = Math.floor((z0 - BESIDE) / CELL); z <= Math.floor((z1 + BESIDE) / CELL); z++) put(built, x * 4096 + z, h); }
+  const streams = [];
+  for (const way of ways) { way.lanes = [null, null];
+    for (const k of [0, 1]) { const n = Math.ceil(way.long / STEP), spots = [];
+      for (let i = 0; i <= n; i++) { const s = Math.min(way.long, i * STEP); along(way, k ? -1 : 1, s, (x, z, ux, uz) => { let least = Math.max(Math.abs(x), Math.abs(z)) > half - 4 ? Infinity : -Infinity;
+        for (const [a, b] of [[0, 0], [BESIDE, 0], [-BESIDE, 0], [0, BESIDE], [0, -BESIDE]]) { const y = topOf(x + a * uz + b * ux, z - a * ux + b * uz); if (y > least) least = y; } least += ABOVE;
+        for (const h of built.get(key(x, z)) || []) if (h.top + ROOF > least && near(h.ring, x, z) < BESIDE) least = h.top + ROOF; spots.push({ s, x, z, least }); }); }
+      streams.push({ way, k, spots, was: way.old?.lanes?.[k] || null }); } yield 'airways'; }
+  const free = (me, level, p) => { if (p.least > zero + level * STOREY) return false; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of taken.get(key(p.x + a * CELL, p.z + b * CELL)) || []) if (o.me !== me && o.level === level && Math.hypot(o.x - p.x, o.z - p.z) < APART) return false; return true; };
+  const stretches = (me, level) => { const out = []; let run = null; for (const p of me.spots) if (free(me, level, p)) { if (run) run.to = p.s; else out.push(run = { from: p.s, to: p.s }); } else run = null; return out; };
+  const take = (me, level, { from, to }) => { me.way.lanes[me.k] = { level, from, to, y: zero + level * STOREY }; for (const p of me.spots) if (p.s >= from && p.s <= to) put(taken, key(p.x, p.z), { me, level, x: p.x, z: p.z }); };
+  const shared = (me, r) => Math.min(r.to, me.was.to + me.way.old.by) - Math.max(r.from, me.was.from + me.way.old.by), kept = streams.filter(m => m.was);
+  for (const again of [false, true]) for (const me of kept) { if (again && !me.way.lanes[me.k]) continue; const best = stretches(me, me.was.level).sort((a, b) => shared(me, b) - shared(me, a))[0]; if (!best || shared(me, best) <= 0) continue;
+    if (again) { if (best.to - best.from >= SHORT) take(me, me.was.level, best); else me.way.lanes[me.k] = null; } else take(me, me.was.level, { from: Math.max(best.from, me.was.from + me.way.old.by), to: Math.min(best.to, me.was.to + me.way.old.by) }); }
+  yield 'airways';
+  for (const me of streams) { if (me.way.lanes[me.k]) continue; let low = Infinity, best = null, on = 0; for (const p of me.spots) low = Math.min(low, p.least); if (!Number.isFinite(low)) continue;
+    for (let level = Math.ceil((low - zero) / STOREY), end = level + MOST; level < end; level++) { for (const r of stretches(me, level)) if (r.to - r.from > (best ? (best.to - best.from) * 1.05 : 0)) { best = r; on = level; } if (best && best.to - best.from >= me.way.long * 0.85) break; }
+    if (best && best.to - best.from >= SHORT) take(me, on, best); yield 'airways'; }
+  return ways;
+}
+export const setLanes = (...of) => finish(laneSteps(...of));
+const GAP = 46, PACE = [15, 21], FEW = 0.248;                               // (FEW: how many of the places in a stream have a craft)
+/** Where many long streets come together, fewer still: no more than `most` craft at a time, as a rule. */
+export function thin(ways, most) { const usual = ways.reduce((n, w) => n + w.lanes.reduce((m, l) => m + (l ? (l.to - l.from) / GAP * FEW : 0), 0), 0); for (const w of ways) w.few = FEW * Math.min(1, most / (usual || 1)); return ways; }
+/** The craft over one street after `time` seconds: calls put(x, y, z, heading, size) for each. One stream each way, in the lanes of laneSteps; all in a stream go equally fast, at least 28 m apart. */
 export function fly(way, time, put) {
   for (const k of [0, 1]) {
-    const sign = k ? -1 : 1, run = sign * PACE[k] * time, first = Math.ceil((way.phase - run) / GAP), last = Math.floor((way.phase + way.long - run) / GAP);
+    const lane = way.lanes?.[k]; if (!lane) continue;
+    const sign = k ? -1 : 1, run = sign * PACE[k] * time, first = Math.ceil((way.phase - run) / GAP) - 1, last = Math.floor((way.phase + way.long - run) / GAP) + 1;
     for (let n = first; n <= last; n++) {
-      const h = hash2(n * 7 + k, 91 + k * 13); if (h % 100 < 38) continue;
-      const s = n * GAP + run - way.phase + ((h >>> 7) % 100) / 100 * 18 - 9; if (s <= 0 || s >= way.long) continue;
-      let i = 1; while (i < way.at.length - 1 && way.at[i] < s) i++; const p = way.points[i - 1], q = way.points[i], l = way.at[i] - way.at[i - 1] || 1, t = (s - way.at[i - 1]) / l, ux = (q[0] - p[0]) / l, uz = (q[1] - p[1]) / l;
-      const size = smooth(0, 22, s) * smooth(0, 22, way.long - s), side = way.wide * 0.22 * sign;
-      put(p[0] + (q[0] - p[0]) * t - uz * side, p[1] + (q[1] - p[1]) * t + ux * side, HIGH[k] + ((h >>> 14) % 7) - 3 + Math.sin(time * 0.7 + h % 10) * 0.35, Math.atan2(ux * sign, uz * sign), size);
+      const h = hash2(n * 7 + k, 91 + k * 13); if (h % 1000 >= (way.few ?? FEW) * 1000) continue;
+      const s = n * GAP + run - way.phase + ((h >>> 7) % 100) / 100 * 18 - 9; if (s <= lane.from || s >= lane.to) continue;
+      const size = smooth(0, 22, s - lane.from) * smooth(0, 22, lane.to - s);
+      along(way, sign, s, (x, z, ux, uz) => put(x, lane.y + Math.sin(time * 0.7 + h % 10) * 0.35, z, Math.atan2(ux * sign, uz * sign), size));
     }
   }
 }
@@ -170,14 +210,16 @@ function craftShapes() {
   const tail = new THREE.BufferGeometry(), tp = [], tc = [], ti = []; for (const s of [-1, 1]) { const o = tp.length / 3; tp.push(s * 1.06, -0.15, -2, s * 1.3, -0.15, -2, s * 1.18, -0.15, -17); tc.push(0.16, 0.6, 1, 0.16, 0.6, 1, 0, 0, 0); ti.push(o, o + 1, o + 2); }
   tail.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); tail.setAttribute('color', new THREE.Float32BufferAttribute(tc, 3)); tail.setIndex(ti); return { hull, tail };
 }
-function buildCraft(ways, heightAt, most) {
+function buildCraft(ways) {
+  const most = ways.reduce((n, w) => n + w.lanes.reduce((m, l) => m + (l ? Math.ceil((l.to - l.from) / GAP) + 2 : 0), 0), 1);
   const group = new THREE.Group(), { hull, tail } = craftShapes(), hulls = new THREE.InstancedMesh(hull, new THREE.MeshBasicMaterial({ vertexColors: true }), most), tails = new THREE.InstancedMesh(tail, new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }), most); group.name = 'Craft'; group.add(hulls, tails);
   for (const m of [hulls, tails]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.count = 0; }
-  const floor = ways.map(w => Math.max(...w.points.map(p => heightAt(p[0], p[1])).filter(Number.isFinite), -1e3));                  // (level over a street that climbs, above its highest point)
-  group.userData.update = () => { let n = 0; ways.forEach((w, i) => { if (floor[i] > -1e3) fly(w, clock.value, (x, z, up, heading, size) => { if (n >= most || size < 0.02) return; Q.setFromAxisAngle(Y, heading); M.compose(P.set(x, floor[i] + up, z), Q, S.setScalar(size)); hulls.setMatrixAt(n, M); tails.setMatrixAt(n++, M); }); }); for (const m of [hulls, tails]) { m.count = n; m.instanceMatrix.needsUpdate = true; } };
+  group.userData.update = () => { let n = 0; for (const w of ways) fly(w, clock.value, (x, y, z, heading, size) => { if (n >= most || size < 0.02) return; Q.setFromAxisAngle(Y, heading); M.compose(P.set(x, y, z), Q, S.setScalar(size)); hulls.setMatrixAt(n, M); tails.setMatrixAt(n++, M); }); for (const m of [hulls, tails]) { m.count = n; m.instanceMatrix.needsUpdate = true; } };
   group.userData.update(); return group;
 }
 
+/** Made out here, because it is kept with the square: made inside futureSteps it would hold on to all that is there, the square before included, and that one to the one before it. */
+const heightsOf = surface => (x, z) => surface.heightAt(x, z);
 /** Everything of the above for a town, a piece at a time (steps.js). from, shift: that of the square one comes from, and what is added to its places. Returns a group for its surroundings; userData.update moves the craft. */
 export function* futureSteps(world, { lite = false, from = null, shift = null } = {}) {
   const { scene, surface, lots = [] } = world, half = scene.size / 2, origin = scene.origin || null, group = new THREE.Group(); group.name = 'Future city';
@@ -187,9 +229,17 @@ export function* futureSteps(world, { lite = false, from = null, shift = null } 
   group.add(buildScreens(screenPlaces(lots, scene.buildings, half, origin, lite ? 8 : 26))); yield 'screens';
   const road = (x, z) => { const v = surface.classAt(x, z); return v >= 14 && v <= 17; };                                           // (C.ALLEY to C.ARTERIAL, surface.js)
   group.add(buildKerbs(kerbLines(scene.roads, half, road, (x, z) => surface.heightAt(x, z)))); yield 'kerb lights';
-  const ways = airways(scene.roads, origin, lite ? 5 : 14); if (from?.userData.ways && shift) carryAirways(ways, from.userData.ways, shift);
-  const craft = buildCraft(ways, (x, z) => surface.heightAt(x, z), lite ? 24 : 90); group.add(craft);
-  Object.assign(group.userData, { update: craft.userData.update, ways });
+  const all = airways(scene.roads, origin, Infinity), before = from?.userData; if (before?.ways && shift) carryAirways(all, before.ways, shift);
+  const ways = [...all.filter(w => w.old), ...all.filter(w => !w.old)].slice(0, lite ? 5 : 14);                                      // (first the streets that had craft in the square before, or those would vanish before one's eyes)
+  // the two squares may count heights from different zeros: what one ground lies above the other
+  const rises = ways.filter(w => w.old).map(w => surface.heightAt(w.old.x, w.old.z) - before.heightAt(w.old.x - shift[0], w.old.z - shift[1])).filter(Number.isFinite).sort((a, b) => a - b), zero = rises.length ? before.zero + rises[rises.length >> 1] : 0;
+  const heightAt = heightsOf(surface), inside = v => Math.min(half - 0.5, Math.max(0.5 - half, v)), topOf = (x, z) => surface.groundAt(inside(x), inside(z), 1e4);
+  const houses = scene.buildings.map((b, i) => ({ ring: b.rings[0], top: Math.max(baseOf(i, b.rings[0]), ...b.rings[0].map(p => heightAt(p[0], p[1])).filter(Number.isFinite)) + b.height + (b.roofPlanes?.length ? 4 : 0) }));
+  world.city?.getObjectByName('Hung bridges')?.traverse(o => { const p = o.geometry?.getAttribute('position')?.array; if (p) for (let i = 0; i < p.length; i += 9) if (Math.abs(p[i]) < half && Math.abs(p[i + 2]) < half) houses.push({ ring: [[p[i], p[i + 2]], [p[i + 3], p[i + 5]], [p[i + 6], p[i + 8]]], top: Math.max(p[i + 1], p[i + 4], p[i + 7]) }); });
+  yield* laneSteps(ways, topOf, houses, zero, half);
+  for (const w of ways) delete w.old;
+  const craft = buildCraft(thin(ways, lite ? 9 : 35)); group.add(craft);
+  Object.assign(group.userData, { update: craft.userData.update, ways, zero, heightAt });
   for (const top of group.children) top.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = false; if (o.isInstancedMesh) o.instanceMatrix.needsUpdate = true; if (o.name !== 'Kerb lights') o.frustumCulled = false; });
   return group;
 }
