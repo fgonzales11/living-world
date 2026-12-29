@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Entity } from '../shared/model.ts';
 import { livery } from '../web/src/live/liveries.ts';
 import { makeFrame } from '../web/src/stream/frame.ts';
-import { hidden, onShell, SHELL, spotOf, tell, wayTo, type Wall } from '../web/src/street/sightline.ts';
+import { drawn, hidden, onShell, SHELL, spotOf, tell, wayTo, type Wall } from '../web/src/street/sightline.ts';
 
 const f = makeFrame(40, -105, 1), eye = { x: 0, y: 1.7, z: 0 };
 const plane = (o: Partial<Entity> = {}, props: Entity['props'] = {}): Entity => ({ id: 'aircraft:1', kind: 'aircraft', source: 'aircraft', basis: 'observed', label: 'United 523', lat: 40, lon: -105, alt: 2600, heading: 90, speed: 100, t: 0, props, ...o }) as Entity;
@@ -39,4 +39,13 @@ describe('what is said of it', () => {
     expect(tell(plane({ label: 'Cessna 172' }, { typeName: 'Cessna 172', phase: 'Landing at BOS, runway 27', from: 'A', to: 'B' }), { x: 0, y: 700, z: -14000 }, eye).more).toBe('Landing at BOS, runway 27 · 8,500 ft · 14 km to the north');
   });
   it('knows the colour of an airline', () => { expect(livery('KLM982')).toBe('#2f9fd0'); expect(livery('N123')).toBeUndefined(); });
+});
+
+describe('which are drawn when there are many', () => {
+  const at = (id: string, far: number, onGround = false) => ({ far, e: { id, props: { onGround } } }), ids = (l: { e: { id: string } }[]) => l.map((t) => t.e.id);
+  it('does not let planes parked at an airport take the place of one in the air', () => {
+    const parked = Array.from({ length: 30 }, (_, i) => at(`g${i}`, 3000 + i, true)), close = Array.from({ length: 30 }, (_, i) => at(`c${i}`, 1000 + i, true));
+    expect(ids(drawn([...parked, at('air', 5000)], 30e3, 30, null))).toEqual(['air']); expect(ids(drawn([...close, at('air', 5000)], 30e3, 30, null))[0]).toBe('air');
+  });
+  it('always draws the one being watched', () => { const air = Array.from({ length: 40 }, (_, i) => at(`a${i}`, 1000 + i)), l = ids(drawn(air, 30e3, 30, 'a39')); expect(l).toHaveLength(30); expect(l[0]).toBe('a39'); });
 });
