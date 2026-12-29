@@ -9,7 +9,7 @@ export const U = {
   uYear: f(9999), uNight: f(0), uLamps: f(0), uTime: f(0), uHour: f(12), uWet: f(0), uSnow: f(0), uLeaf: f(1), uAutumn: f(0), uSpring: f(0), uGrass: f(1),
   uShadowMap: { value: null as THREE.Texture | null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowOn: f(1), uShadowTexel: f(1 / 4096), uShadowWorld: f(1),
   uNoise: { value: null as THREE.Texture | null }, uHeight: { value: null as THREE.Texture | null }, uHeightBox: { value: new THREE.Vector4(0, 0, 1, 1) },
-  uCloudOff: { value: new THREE.Vector2() }, uCloud: f(0.2), uWind: { value: new THREE.Vector2(1, 0) }, uTide: f(0), uWave: f(0.4), uNoSea: f(0),
+  uCloudOff: { value: new THREE.Vector2() }, uCloud: f(0.2), uWind: { value: new THREE.Vector2(1, 0) }, uTide: f(0), uWave: f(0.4), uNoSea: f(0), uEdgeMist: f(1),
   uRefl: f(0), uReflOn: f(0), uReflTex: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2(1, 1) }, uTraffic: f(0.5), uTrafficOn: f(1), uXray: f(0), uPx: f(0.001), uMoonDir: v3(-0.4, 0.5, 0.2), uMoon: f(0), uFlash: f(0), uPlain: f(0), uNeon: f(0), uFut: f(0), uMtx: f(0), uHolo: f(0),
   /** aerial photographs under the map (stream/imagery.ts): three pictures, fine to coarse, each with the box it covers as x, z, 1/width, 1/depth */
   uImg0: { value: null as THREE.Texture | null }, uImg1: { value: null as THREE.Texture | null }, uImg2: { value: null as THREE.Texture | null },
@@ -19,7 +19,7 @@ export const U = {
 export const COMMON_FRAG = /* glsl */ `
 precision highp float; precision highp sampler2D; precision highp sampler2DShadow;
 uniform vec3 uSunDir,uSunCol,uSkyCol,uGndCol,uHorizon,uZenith,uFogCol,uMoonDir;
-uniform float uFogDen,uHaze,uFocusDist,uNight,uLamps,uTime,uHour,uWet,uSnow,uLeaf,uAutumn,uSpring,uGrass,uShadowOn,uShadowTexel,uShadowWorld,uCloud,uXray,uPx,uMoon,uFlash,uPlain,uNeon,uFut,uMtx,uHolo,uTraffic,uTrafficOn,uTide,uWave,uRefl,uReflOn,uNoSea;
+uniform float uFogDen,uHaze,uFocusDist,uNight,uLamps,uTime,uHour,uWet,uSnow,uLeaf,uAutumn,uSpring,uGrass,uShadowOn,uShadowTexel,uShadowWorld,uCloud,uXray,uPx,uMoon,uFlash,uPlain,uNeon,uFut,uMtx,uHolo,uTraffic,uTrafficOn,uTide,uWave,uRefl,uReflOn,uNoSea,uEdgeMist;
 uniform vec2 uCloudOff,uWind; uniform vec4 uHeightBox;
 uniform sampler2DShadow uShadowMap; uniform sampler2D uNoise,uHeight; uniform mat4 uShadowMat;
 uniform sampler2D uImg0,uImg1,uImg2; uniform vec4 uImgBox0,uImgBox1,uImgBox2; uniform float uImgOn;
@@ -73,10 +73,12 @@ vec3 lit(vec3 alb, vec3 N, vec3 wp, float ao){
   return alb*(uSunCol*ndl*sh+(amb+moon)*ao+uFlash*vec3(1.6,1.7,2.1));
 }
 // edge: how much of the mist at the map's edge falls on it. All of it on what stands on the ground; what flies is seen above it.
+// uEdgeMist: 1 as built. A page that holds the map in a frame sets it to 0 (lb.U.uEdgeMist.value) where the mist, which reaches three to six
+// kilometres in from the edge, would hide what that page shows there: the ground is then drawn as it is up to the edge of the place.
 vec3 fogE(vec3 c, vec3 wp, vec3 cam, float edge){
   float d=distance(wp,cam), k=1./(1.+uFocusDist/7000.); float x=max(0.,d-uFocusDist*.8);
   float f=1.-exp(-x*uFogDen*(.25+.75*k)); f=max(f,uHaze*(1.-exp(-d/uFocusDist*1.1))*(.35+.65*k)); f*=mix(1.,exp(-max(wp.y,0.)*.0016),.6);
-  vec4 b=uHeightBox; float e=min(wp.x-b.x-700.,min(wp.z-b.y-1200.,b.y+b.w-1700.-wp.z)); float east=b.x+b.z-wp.x; if(uNoSea>.5) e=min(e,east-700.); /* a place with no sea ends in mist to the east as well */ e-=(noise(wp.xz*.00017)-.5)*2600.; f=max(f,edge*(1.-smoothstep(-200.,3000.,e))); if(uNoSea<.5) f=max(f,edge*(1.-smoothstep(-30000.,3000.,east)));
+  edge*=uEdgeMist; vec4 b=uHeightBox; float e=min(wp.x-b.x-700.,min(wp.z-b.y-1200.,b.y+b.w-1700.-wp.z)); float east=b.x+b.z-wp.x; if(uNoSea>.5) e=min(e,east-700.); /* a place with no sea ends in mist to the east as well */ e-=(noise(wp.xz*.00017)-.5)*2600.; f=max(f,edge*(1.-smoothstep(-200.,3000.,e))); if(uNoSea<.5) f=max(f,edge*(1.-smoothstep(-30000.,3000.,east)));
   return mix(c,uFogCol,clamp(f,0.,1.));
 }
 vec3 fog(vec3 c, vec3 wp, vec3 cam){ return fogE(c,wp,cam,1.); }

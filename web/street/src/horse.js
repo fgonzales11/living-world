@@ -1,5 +1,5 @@
-// The horse one rides, as it is drawn once its model is there: Rocketbox's saddled bay (animal-models.js) moved by creatures.js. Until then, and if it cannot be had, it is Juniper as built
-// in mounts.js. It answers to the same calls: { group, parked(on), update(distance, turn, dt, air), lift, rock }.
+// The horse one rides, as it is drawn once its model is there: Rocketbox's saddled bay (animal-models.js) moved by creatures.js. Until then it moves as Juniper of mounts.js does but is not
+// drawn (Juniper was seen first and then replaced); if the model cannot be had, Juniper is the horse. It answers to the same calls: { group, parked(on), update(distance, turn, dt, air), lift, rock }.
 import * as THREE from 'three';
 import { loadAnimal, Herd, coat, mane } from './animal-models.js';
 import { Quadruped } from './creatures.js';
@@ -16,7 +16,8 @@ function straps() {
 }
 
 export function makeHorse(juniper) {
-  const { group } = juniper, plain = [...group.children], sway = { value: new THREE.Vector3() }, time = { value: 0 }, swing = [{ x: 0, v: 0 }, { x: 0, v: 0 }], place = new THREE.Vector3(), one = new THREE.Matrix4(), s = { x: 0, y: 0, z: 0, h: 0, v: 0, turn: 0, ground: null, air: false, graze: false };
+  const { group } = juniper, plain = [...group.children], old = new THREE.Group(), sway = { value: new THREE.Vector3() }, time = { value: 0 }, swing = [{ x: 0, v: 0 }, { x: 0, v: 0 }], place = new THREE.Vector3(), one = new THREE.Matrix4(), s = { x: 0, y: 0, z: 0, h: 0, v: 0, turn: 0, ground: null, air: false, graze: false };
+  old.name = 'Horse of simple shapes'; old.visible = false; old.add(...plain); group.add(old);   // not seen while the horse is on its way (it was seen to turn into it); shown only if the horse does not come
   let real = null, ready = null, resting = true;
   const mount = { group, lift: 0, rock: 0,
     parked(on) { resting = on; juniper.parked(on); s.graze = on; },
@@ -37,8 +38,8 @@ export function makeHorse(juniper) {
   loadAnimal('horse', { small: quality.lite }).then(async model => {
     const herd = new Herd(model, 1, { dress: (m, name) => name === 'coat' ? coat(m, { fine: 520, deep: 0.22, legs: 0.8 }) : name === 'hair' ? mane(m, sway, time) : m }), beast = new Quadruped('horse', model.joints, Math.random()), reins = straps(), stage = new THREE.Group(); stage.add(herd.group, reins.mesh); stage.name = 'Horse';
     beast.step.place(group.position.x, group.position.z, group.rotation.y); s.h = group.rotation.y; place.copy(group.position); try { await ready?.(stage); } catch { /* it is drawn all the same */ }
-    for (const o of plain) { group.remove(o); o.traverse(q => { if (q.isMesh) { q.geometry.dispose(); [q.material].flat().forEach(m => m.dispose()); } }); }
+    group.remove(old); for (const o of plain) { o.traverse(q => { if (q.isMesh) { q.geometry.dispose(); [q.material].flat().forEach(m => m.dispose()); } }); }
     group.add(stage); real = { beast, herd, reins }; mount.update(0, 0, 0);
-  }).catch(e => console.warn('The horse stays as it was:', e.message));
+  }).catch(e => { old.visible = true; console.warn('The horse stays as it was:', e.message); });
   return mount;
 }
