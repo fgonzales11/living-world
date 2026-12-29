@@ -56,3 +56,5 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
   shop fronts and awnings (`simWindows`, `simAwnings`); `src/soundscape.js` plays the words of `models/people/voices.bin` (`tools/make-voices.py`, new).
 - **The Santa Cruz Beach Boardwalk, with a roller coaster to ride.** `src/boardwalk/` (new; used in `world`, `play`): the Giant Dipper from surveyed track, its timetable, its timbers, the rides beside it, the buildings that make room for it, and
   the seat (`game.coaster`); its chain, wheels and riders in `src/soundscape.js`. Test: `tests/boardwalk.mjs`. See `docs/BOARDWALK.md`.
+- **Planes overhead.** `src/play.js`: `game.sky`, called before each picture, may turn the eye for that picture alone; `game.scene`, `game.planeHeard`. `src/soundscape.js`: the rumble of the nearest plane. The planes themselves are the
+  site's own (`web/src/street/overhead.ts`).
