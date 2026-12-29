@@ -64,6 +64,11 @@ The map of any place (`npm run live`) uses the first and the ships' source below
 | Open Waters AIS (ships) | Free for personal use; commercial use by arrangement. Credit Open Waters AIS (openwaters.io/ais) and, for partner data, AISHub (aishub.net). Volunteer-receiver data is CC0 and the aggregate ODbL. Not for navigation. |
 | Caltrans (road cameras in California) | Published at no charge under Caltrans' [Conditions of Use](https://dot.ca.gov/conditions-of-use), with credit |
 | ALERTCalifornia, UC San Diego (lookout cameras) | CC BY-NC-ND 4.0: non-commercial, unchanged, with credit. Pictures are shown from its own site, not copied |
+| CityBikes (bike share docks) | Free service; asks to be named and linked. It gathers operators' own feeds, whose terms vary |
+| Public transport agencies (`server/src/feeds/more/_transit.json`) | Each agency's own developer terms, linked from the [Mobility Database](https://mobilitydatabase.org/) |
+| Open-Meteo air quality | CC BY 4.0, free tier is non-commercial; credit Copernicus Atmosphere Monitoring Service too |
+| National Weather Service, NOAA tides, U.S. Geological Survey, Iowa Environmental Mesonet radar | Public domain; credit appreciated |
+| Caltrans (closures and message signs) | As its cameras above |
 | iNaturalist | Observations carry their observers' licenses; only facts and links are shown |
 | OurAirports (airports and runways) | Public domain |
 | Venue coordinates | Partly from OpenStreetMap (ODbL) |
