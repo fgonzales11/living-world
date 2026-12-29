@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import places from '../tools/live_places.json';
 import { PHOTOS, photosFor, sourcesAt, square, topOf } from '../web/src/stream/photos.ts';
 import { isBlank } from '../web/src/stream/imagery.ts';
 import { latToTy, lonToTx } from '../web/src/stream/frame.ts';
 
+// read, not imported: the server's image is type-checked without tools/
+const places = JSON.parse(readFileSync(new URL('../tools/live_places.json', import.meta.url), 'utf8')) as { name: string; lat: number; lon: number }[];
 const ids = (lat: number, lon: number) => photosFor(lat, lon).map((p) => p.id);
 describe('aerial photographs', () => {
   it('has a source at every zoom the map draws, in every place the site keeps', () => {
