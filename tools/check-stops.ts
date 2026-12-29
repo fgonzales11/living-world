@@ -1,5 +1,5 @@
 /**
- * Where Overture has the landmarks of the guided tours (web/src/stream/stops.ts): each stop is looked for by name among
+ * Where Overture has the landmarks that ambient mode visits (web/src/stream/stops.ts): each stop is looked for by name among
  * Overture's places, buildings, land use and infrastructure about it, and the nearest feature of that name is told.
  *
  *   npx tsx tools/check-stops.ts [place …]       a line for each stop: how far off the named thing is, and where
@@ -7,7 +7,7 @@
 import { PMTiles, FetchSource } from 'pmtiles';
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
-import { GUIDES, FLIGHT, type Stop } from '../web/src/stream/stops.ts';
+import { GUIDES, type Stop } from '../web/src/stream/stops.ts';
 import { SOURCE } from '../web/src/stream/source.ts';
 import { latToTy, lonToTx, txToLon, tyToLat } from '../web/src/stream/frame.ts';
 
@@ -38,5 +38,5 @@ async function check(s: Stop) {
 const ask = process.argv.slice(2);
 for (const [id, g] of Object.entries(GUIDES)) {
   if (ask.length && !ask.includes(id)) continue;
-  console.log(`\n${id}\n` + (await Promise.all(g.stops.filter((s): s is Stop => s !== FLIGHT).map(check))).join('\n')); tiles.clear();
+  console.log(`\n${id}\n` + (await Promise.all(g.stops.map(check))).join('\n')); tiles.clear();
 }

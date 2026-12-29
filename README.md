@@ -179,7 +179,7 @@ light of the hour) and nothing live: aircraft, weather, the activity list and hi
 ## Using it
 
 Drag to pan, right-drag to turn and tilt, scroll to zoom. On touch, pinch and twist. Click anything; double-click a vehicle to ride along.
-`/` search · `L` layers · `P` places · `B` flights · `T` time and playback · `U` underground · `M` ambient · `H` hide interface · `?` about
+`/` search · `L` layers · `P` places · `T` time and playback · `U` underground · `M` ambient mode, with landmarks and flights · `H` hide interface · `?` about
 
 Click a building for its record, and a vehicle to follow it or ride along. Tours are in the places panel (`P`). The layers panel has a group, Under the city, that is off until you switch it on. The time panel has
 a slider, The city in a year; a chooser, The ground in the past, listing the old maps that cover the place in view; and a switch,

@@ -49,8 +49,8 @@ export interface City {
    */
   media?: string[];
   view: { open: Pose; openPhone?: Pose };
-  /** saved views offered under Places */
-  places?: [string, Partial<Pose>][];
+  /** saved views offered under Places and gone through in ambient mode: [name, how the camera looks, what to say of it there] */
+  places?: [string, Partial<Pose>, string?][];
   labels?: {
     /** names drawn on water and other open ground: [name, x, z, most kilometres of camera distance it shows at] */
     water?: [string, number, number, number][];
