@@ -10,6 +10,7 @@ export const SIGHT = 125;
 const COLOURS = {
   usual: { land: '#1d242b', green: '#2c4a39', water: '#2f5f7d', pier: '#343b43', building: '#46505b', road: '#7c8792', path: '#626d78', rail: '#a8765c', me: '#e9c98c', edge: '#14181d', north: '#f2eee5', name: '#ffffff' },
   matrix: { land: '#030d07', green: '#08301a', water: '#06343a', pier: '#0a2415', building: '#0f4a28', road: '#23914c', path: '#1a6b3b', rail: '#2f8f8a', me: '#e6ffee', edge: '#020604', north: '#5dff93', name: '#c9ffdb' },
+  futuristic: { land: '#171022', green: '#1d3a3a', water: '#1c3b6b', pier: '#2a2036', building: '#3b2f55', road: '#c98a5e', path: '#7d5f78', rail: '#4fd8ff', me: '#ffe2b8', edge: '#100b18', north: '#ff9fb8', name: '#fff1e2' },
 };
 type Raw = { center?: number[]; size: number; buildings?: { rings: [number, number][][] }[]; around?: { buildings: { list: number[][] } }; plan?: Plan };
 interface View { player: { position: { x: number; z: number }; rotation: { y: number } }; camera: { position: { x: number; z: number } }; controls: { target: { x: number; z: number } } }
@@ -33,8 +34,8 @@ export function spots({ name, width, line }: Plan['names'][number], long: number
   return out;
 }
 
-export function createMinimap(canvas: HTMLCanvasElement, matrix: boolean) {
-  const g = canvas.getContext('2d')!, c = matrix ? COLOURS.matrix : COLOURS.usual, pictures = new Map<Raw, HTMLCanvasElement>(), named = new Map<Raw, Spot[]>();
+export function createMinimap(canvas: HTMLCanvasElement, look: keyof typeof COLOURS) {
+  const g = canvas.getContext('2d')!, c = COLOURS[look], pictures = new Map<Raw, HTMLCanvasElement>(), named = new Map<Raw, Spot[]>();
   const face = (px: number) => `600 ${(canvas.clientWidth < 180 ? 8.5 : 10) * px}px "Instrument Sans Variable", system-ui, sans-serif`;
   let turn = 0, last = '', sight = SIGHT;
   /** A square from above, a pixel of the picture to a pixel of the screen. */
