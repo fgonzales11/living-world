@@ -1,4 +1,6 @@
-# Living World
+# Living World Streaming
+
+This is a version of [Living World](https://world.pja.fyi/).
 
 **Fly over any city in the world, then enter it and walk its streets.** Both views are built in your browser, from the same open map data,
 when you ask for them. Nothing is prepared for any place beforehand.
