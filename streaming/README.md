@@ -56,6 +56,9 @@ seconds and withholds what must not be shown (military, privacy-listed and priva
 these itself; a site on Vercel does it in one function (`live/api/feed.ts`), which `npm run live:build` puts beside the page too. On a host
 that only serves files the page works without them.
 
+- **The list.** A click on the count of planes at the lower left, the plane among the tools or the B key opens Flights: who is landing,
+  taking off, overhead and on the ground, with height, type, scheduled route, and distance from the middle of the map. A click on
+  a row flies to the plane and follows it. What it says is `board` in `web/src/ui/flights.ts`; baked cities with a server have it too.
 - **Landings and take-offs.** `server/src/feeds/airports.json` holds the runways of 4,009 airports (OurAirports; made by
   `node tools/airports.mjs`). A plane low, in line with a runway and descending or climbing is said to be landing at or taking off from it.
 - **Height.** True up to 1,500 m above the ground, compressed above. Pressure altitude is put right for the day's pressure.
@@ -164,22 +167,36 @@ points of interest and building records, narrated tours, and every live feed but
 
 ### Aerial photographs under the map
 
-In the United States the ground and the roofs of buildings under about 22 m take their colour from aerial photographs
-(`web/src/stream/imagery.ts`, read in the shaders by `imagery()` in `web/src/engine/env.ts`). The source is the U.S.
-Geological Survey's orthoimagery tile cache (The National Map, mostly USDA NAIP): public domain, no key, open to any page,
-and credited in the page's About text. It stops at zoom 16, about 2 m a pixel, and covers only the United States and its
-territories; one tile is asked for first, and where it is missing nothing else is asked and the map looks as it did.
+The ground and the roofs of buildings under about 22 m take their colour from aerial photographs (`web/src/stream/imagery.ts`,
+read in the shaders by `imagery()` in `web/src/engine/env.ts`). `web/src/stream/photos.ts` lists whose they are. Each is published
+under open terms, needs no key and answers a page on any site; the visitor's browser reads it from its publisher, and the
+About text credits the ones the place in view turned out to have.
+A source that is slow to answer when the page opens replaces the coarser one as soon as it does.
 
-Three pictures are kept, each drawn in the place's own frame: the whole place (zoom 12 for a 24 km place), a window about
-the camera's focus (zoom 14) and a smaller one (zoom 16) that both follow the camera. The shader reads the finest that
-covers a point. Close to the ground, where a 2 m pixel would be a blur, the photograph fades to a soft wash under the
-map's own drawing; roofs read it blurred, so a roof is one colour, with a tree's green over it read as grey.
+| Where | Source | Finest used |
+|---|---|---|
+| United States | USGS orthoimagery tiles (mostly USDA NAIP) | 2 m |
+| the same, close up (not Alaska or Hawaii) | USDA NAIP, drawn on request by the USGS | 0.6 m |
+| Massachusetts, close up | MassGIS 2025 | 0.5 m |
+| Portugal, Berlin, Bavaria | DGT 2025, Geoportal Berlin 2025, Bavarian survey | 0.5 m |
+| France, the Netherlands, Switzerland, Austria, Spain, Japan, New South Wales | the national or state survey | 0.5 m |
+| anywhere else, London for one | EOX's cloudless Sentinel-2 satellite mosaic of 2016 | 10 m |
 
-Measured 19 December 2026 on this Mac: 123 requests and 2.8 to 3.7 MB for a first view, about 6 MB after five views of
-Santa Cruz; 0.2 to 0.4 ms a frame at 3000 by 1900 (4 to 8%). Settings has a switch, *Aerial imagery*, kept between
-visits; `?aerial=0` in the address turns it off for one visit. It is drawn on the natural basemap only,
-and not on the lightest rendering tier. Not done: anything finer than 2 m (the USGS image service has 0.3 to 0.6 m but takes 5 to 20 s
-a request), and imagery outside the United States.
+Up to four pictures are kept, each drawn in the place's own frame: the whole place (zoom 12 for a 24 km place), a window about
+the camera's focus (zoom 14), a smaller one (zoom 16), and a close one about a kilometre wide (zoom 18), asked for once the
+camera is within 1.9 km and not on the low tier. The shader reads the finest that covers a point. Where the close picture is
+missing, a 2 m pixel would be a blur near the ground, so there the photograph fades to a soft wash under the map's own
+drawing and a roof is one colour; with it, squares, car parks and roofs show as they were photographed.
+
+The NAIP service draws each picture when asked and took 20 to 27 s an answer on 29 December 2026, so in most of the United
+States the close picture arrives well after the rest; it has a line of its own so that nothing waits behind it. New York
+City's own tiles are closed (every address answers with a notice). San Francisco and other cities have finer pictures without
+a stated licence, which are not used. Tall buildings lean in most of these photographs, so their roofs stay drawn.
+
+Settings has a switch, *Aerial imagery*, kept between visits; `?aerial=0` in the address turns it off for one visit. It is drawn
+on the natural basemap only, and not on the lightest rendering tier. Measured 19 December 2026 on a Mac, before the close picture:
+123 requests and 2.8 to 3.7 MB for a first view, 0.2 to 0.4 ms a frame at 3000 by 1900. The close picture has not been timed on
+a real graphics card.
 
 ### The futuristic basemap
 

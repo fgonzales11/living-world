@@ -28,6 +28,7 @@ import { readTown } from './reader.ts';
 import { readStart, nextTown, runway, leftIn, fits, easeOff, stickAt, incidentIn, DIPPER, SIDE, SIDE_LITE, type Start } from './walk.ts';
 import { createMinimap } from './minimap.ts';
 import { isTouch } from '../engine/device.ts';
+import { createOverhead, type Row } from './overhead.ts';
 
 const el = (id: string) => document.getElementById(id) as HTMLElement;
 /** A phone or a tablet: a smaller square, smaller pictures (HAKONIWA_START.lite), and a stick to walk with. */
@@ -73,7 +74,7 @@ interface Ride { on: boolean; kind: Kind; bike: object | null; toggle(): void; c
 const RIDES: Record<Kind, string> = { motorcycle: 'Motorcycle', car: 'Car', horse: 'Horse' };
 let noticeEnds = 0;
 /** A few words at the top, gone after four seconds. */
-function notice(text: string) { clearTimeout(noticeEnds); el('notice').textContent = text; el('notice').hidden = !text; if (text) noticeEnds = window.setTimeout(() => notice(''), 4000); }
+function notice(text: string) { clearTimeout(noticeEnds); el('notice').classList.remove('plane'); el('notice').textContent = text; el('notice').hidden = !text; if (text) noticeEnds = window.setTimeout(() => notice(''), 4000); }
 function rideButton(ride: Ride) {
   const back = (act: () => void) => () => { act(); el('view').querySelector('canvas')?.focus(); }, key = (k: string) => Object.assign(document.createElement('kbd'), { textContent: k });
   const buttons = (Object.keys(RIDES) as Kind[]).map((kind, i) => { const b = document.createElement('button'); b.type = 'button'; b.append(RIDES[kind], key(String(i + 1))); b.onclick = back(() => { showAbout(false); ride.choose(kind); }); return { kind, b }; });
@@ -99,6 +100,28 @@ function dipperButtons(coaster: Coaster) {
   coaster.onChange = (what) => { draw(); if (what === 'aboard') { showAbout(false); show(false); notice(touch ? 'Drag to look around' : 'Drag to look around. C: see the train. F: get off'); } }; clearInterval(dipperTimer); dipperTimer = window.setInterval(draw, 300); draw();
 }
 let dipperTimer = 0;
+
+// ---------------------------------------------------------------- the planes overhead (overhead.ts): L looks up at one, and at the next; About lists them
+let overhead: ReturnType<typeof createOverhead> | null = null, skyTimer = 0; const planeRows = new Map<string, HTMLButtonElement>();
+/** While one is watched its name stands at the top, where the short notices are. */
+function captioned(row: Row | null) { clearTimeout(noticeEnds); el('notice').classList.toggle('plane', Boolean(row)); el('notice').hidden = !row; el('notice').textContent = row ? `${row.name} · ${row.more}${row.seen ? '' : ' · behind the buildings'}` : ''; el('notice').title = el('notice').textContent!; }
+function lookAtPlane(id?: string) {
+  const sky = overhead; if (!sky || current?.game.coaster.on) return; const was = sky.watching;
+  if (sky.watch(id)) { showAbout(false); el('view').querySelector('canvas')?.focus(); return; } if (was) return;      // (that was the last of them)
+  const rows = sky.rows(), n = rows.length; notice(sky.state === 'none' ? 'There are no live planes on this copy of the site' : sky.state === 'error' ? 'The plane feed is not answering just now' : sky.state === 'asking' ? 'Asking which planes are near' : n ? `${n === 1 ? 'One plane is' : `${n} planes are`} near, but none can be seen from here` : 'No plane is reported near here just now');
+}
+/** The list in About. A row stays where it is while the list is open, so that it does not slip from under a finger. */
+function listPlanes() {
+  const sky = overhead; if (!sky || about.hidden) return; el('sky').hidden = sky.state === 'none'; const rows = sky.rows().slice(0, 8), told = new Set(rows.map((r) => r.id));
+  for (const [id, b] of planeRows) if (!told.has(id)) { b.remove(); planeRows.delete(id); }
+  for (const r of rows) { let b = planeRows.get(r.id); if (!b) { b = document.createElement('button'); b.type = 'button'; b.onclick = () => lookAtPlane(r.id); planeRows.set(r.id, b); el('planes').append(b); } const words = r.more + (r.seen ? '' : ' · cannot be seen from here'); b.disabled = !r.seen; if (b.title !== r.name + words) { b.title = r.name + words; b.replaceChildren(r.name, Object.assign(document.createElement('small'), { textContent: words })); } }
+  el('sky-note').textContent = sky.state === 'error' ? 'The plane feed is not answering just now.' : sky.state === 'asking' ? 'Asking which planes are near.' : rows.length ? 'Real planes, where receivers on the ground last heard them. Choose one to look up at it.' : 'No plane is reported near here just now.';
+}
+function openSky(game: any) {
+  if (overhead) return; overhead = createOverhead(game.scene, () => current?.state.raw as Town | null, captioned); game.sky = (m: any) => overhead!.draw(m.dt, m); game.planeHeard = () => overhead!.heard;
+  game.canvas.addEventListener('pointerdown', () => overhead!.stop()); clearInterval(skyTimer); skyTimer = window.setInterval(listPlanes, 1500);
+  window.addEventListener('keydown', (e) => { const t = e.target; if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) return; if (e.code === 'KeyL') lookAtPlane(); else if (e.code === 'Escape') overhead!.stop(); });
+}
 
 // ---------------------------------------------------------------- a thumb on the stick, and a button to jump or to brake
 if (touch) {
@@ -141,7 +164,7 @@ g.HAKONIWA_START = {
   },
   onTown(at: { game: any; state: any }) {
     if (!current) at.game.canvas.addEventListener('webglcontextrestored', comeBack);
-    current = at; unveil(); rideButton(at.game.ride); dipperButtons(at.game.coaster);
+    current = at; unveil(); openSky(at.game); rideButton(at.game.ride); dipperButtons(at.game.coaster);
     if (!boarded && at.game.coaster.gate) { boarded = true; at.game.goTo(...at.game.coaster.gate); at.game.coaster.board(); }
     // where something has happened one arrives beside it, looking at it: once, not again when the hour or the weather is changed
     const inc = at.state.world?.incident; if (inc && !shown) { shown = true; if (at.game.goTo(inc.stand[0], inc.stand[1])) { const p = at.game.player.position; at.game.face(inc.look[0] - p.x, inc.look[1] - p.z, true); lookUp(at.game, inc); } }   // (true: the camera comes round behind, so that the view is of it too)
@@ -207,14 +230,14 @@ el('back').onclick = () => {
 const panel = el('panel'), open = el('open'), about = el('about'), openAbout = el('open-about');
 // Town and About open in the same place: one at a time
 const show = (on: boolean) => { if (on) showAbout(false); panel.classList.toggle('closed', !on); open.setAttribute('aria-expanded', String(on)); };
-function showAbout(on: boolean) { if (on) show(false); about.hidden = !on; openAbout.setAttribute('aria-expanded', String(on)); }
+function showAbout(on: boolean) { if (on) show(false); about.hidden = !on; openAbout.setAttribute('aria-expanded', String(on)); if (on) { planeRows.clear(); el('planes').replaceChildren(); listPlanes(); } }
 open.onclick = () => show(panel.classList.contains('closed'));
 openAbout.onclick = () => showAbout(about.hidden === true); el('close-about').onclick = () => { showAbout(false); openAbout.focus(); };
 about.addEventListener('keydown', (e) => { if (e.key === 'Escape') { showAbout(false); openAbout.focus(); } });
 const RIDE_NOTE: [string, string][] = start.at && Math.hypot((start.at.lat - DIPPER.lat) * 111, (start.at.lon - DIPPER.lon) * 89) < 12 ? [[touch ? 'Ride' : 'R', 'Ride the Giant Dipper, from the Boardwalk in front of its station']] : [];
 const CONTROLS: [string, string][] = touch
   ? [['Stick', 'Walk or ride; push it all the way to run'], ['Drag', 'Look around'], ['Jump', 'Jump, or brake on the motorcycle and in the car'], ...RIDE_NOTE]
-  : [['W A S D', 'Walk, ride or drive (arrow keys too)'], ['Shift', 'Run, gallop or go faster'], ['Space', 'Jump, or brake on the motorcycle and in the car'], ['Drag', 'Look around'], ['1 2 3', 'Motorcycle, car, horse'], ['F', 'Get on or off'], ...RIDE_NOTE];
+  : [['W A S D', 'Walk, ride or drive (arrow keys too)'], ['Shift', 'Run, gallop or go faster'], ['Space', 'Jump, or brake on the motorcycle and in the car'], ['Drag', 'Look around'], ['1 2 3', 'Motorcycle, car, horse'], ['F', 'Get on or off'], ['L', 'Look up at a plane, then at the next'], ...RIDE_NOTE];
 el('controls').replaceChildren(...CONTROLS.flatMap(([a, b]) => [Object.assign(document.createElement('dt'), { textContent: a }), Object.assign(document.createElement('dd'), { textContent: b })]));
 
 // the faces of the signs, before the first sign is painted

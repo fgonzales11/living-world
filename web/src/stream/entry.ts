@@ -75,6 +75,8 @@ const [here, live] = await Promise.all([sky(), install({ lat, lon, half, tiles: 
   }
   throw e;
 });
+/** The credit for the aerial photographs goes between these once it is known whose they are (they print as nothing). */
+const AERIAL = '', AERIAL_END = '\u200b';
 const reach = half * 1000, mLat = 111320, mLon = 111320 * Math.cos((lat * Math.PI) / 180);
 (globalThis as Record<string, unknown>).__LIVE_ENV__ = here.env;
 // a built page reads __LIVE_CITY__ (Vite writes that name in place of __CITY__); the dev server defines __CITY__ itself as a global, before this runs
@@ -87,8 +89,8 @@ const reach = half * 1000, mLat = 111320, mLon = 111320 * Math.cos((lat * Math.P
   places: [[name, { ...spot, dist: 3400, az: 20, tilt: 30 }], ...(guide?.views ?? []), ['From above', { x: 0, z: 0, dist: 9000, az: 0, tilt: 62 }], ['The whole map', { x: 0, z: 0, dist: reach * 1.3, az: 0, tilt: 50 }]],
   text: {
     buildingRest: 'Footprint and height: Overture Maps (OpenStreetMap, Microsoft and Esri building footprints). Height is estimated from the kind of building where none is recorded',
-    form: 'Buildings, streets, water and land are Overture Maps data and the ground’s height is Mapterhorn’s, both built into this map in your browser while you look. In the United States the ground and low roofs are colored from U.S. Geological Survey aerial photographs. Walls, windows and trees are stylized.',
-    credits: ['City form: ', ['Overture Maps Foundation', 'https://overturemaps.org/'], ' (with © ', ['OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'], ', Microsoft and Esri Community Maps footprints); elevation: ', ['Mapterhorn', 'https://mapterhorn.com/attribution'], '; aerial imagery, in the United States: ', ['U.S. Geological Survey, The National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map'], ' (public domain). Weather: ', ['Open-Meteo', 'https://open-meteo.com/'], ' (CC BY 4.0). Place search: ', ['Open-Meteo', 'https://open-meteo.com/en/docs/geocoding-api'], ' (', ['GeoNames', 'https://www.geonames.org/'], ') and ', ['Photon', 'https://photon.komoot.io/'], ' (© OpenStreetMap contributors). '],
+    form: 'Buildings, streets, water and land are Overture Maps data and the ground’s height is Mapterhorn’s, both built into this map in your browser while you look. The ground and low roofs are colored from aerial photographs, or from satellite pictures where no open photographs exist. Walls, windows and trees are stylized.',
+    credits: ['City form: ', ['Overture Maps Foundation', 'https://overturemaps.org/'], ' (with © ', ['OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'], ', Microsoft and Esri Community Maps footprints); elevation: ', ['Mapterhorn', 'https://mapterhorn.com/attribution'], AERIAL, AERIAL_END, '. Weather: ', ['Open-Meteo', 'https://open-meteo.com/'], ' (CC BY 4.0). Place search: ', ['Open-Meteo', 'https://open-meteo.com/en/docs/geocoding-api'], ' (', ['GeoNames', 'https://www.geonames.org/'], ') and ', ['Photon', 'https://photon.komoot.io/'], ' (© OpenStreetMap contributors). '],
     standing: 'Proof of concept for an electric utility digital twin.',
   },
 };
@@ -97,6 +99,10 @@ await import('../main.ts');
 void import('./feeds.ts').then((m) => m.mount({ lat, lon, half }, (globalThis as any).lb));
 void import('./cams.ts').then((m) => m.mount({ lat, lon, half }, (globalThis as any).lb.live));
 void import('./goto.ts').then((m) => m.mount({ lat, lon, half, name }, kept));
-void import('./imagery.ts').then((m) => m.mount({ lat, lon, half }));
+void import('./imagery.ts').then((m) => m.mount({ lat, lon, half }, (from) => {
+  // the credits name the photographs that this place turned out to have
+  const c = (globalThis as any).__LIVE_CITY__.text.credits as (string | [string, string])[], i = c.indexOf(AERIAL), end = c.indexOf(AERIAL_END);
+  if (i >= 0 && end > i) c.splice(i + 1, end - i - 1, '; aerial imagery: ', ...from.flatMap((p, k): (string | [string, string])[] => [k ? ', ' : '', p.credit, ` (${p.terms})`]));
+}));
 { const s = guide?.tour.stops.find((q) => q.n === SIGN); if (s) void import('./sign.ts').then((m) => m.mount((globalThis as any).lb.e, s.x, s.z)); }
 { const at = boardwalkIn(lat, lon, reach); if (at) void import('./boardwalk.ts').then((m) => m.mount((globalThis as any).lb.e, at[0], at[1])); }
