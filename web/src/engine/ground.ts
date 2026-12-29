@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { COMMON_FRAG, COMMON_VERT, U } from './env.ts';
+import { T, TRAFFIC_GLSL } from './traffic.ts';
 
 // index order must match MAT in tools/bake/bake.py  [day colour]
 const PAL: [string, string][] = [
@@ -18,7 +19,7 @@ attribute vec4 pos4; attribute vec4 attr; varying vec3 vW; varying float vAlong;
 void main(){ vec4 A=floor(attr*255.+.5); vec4 w=modelMatrix*vec4(pos4.xyz,1.); vW=w.xyz; vL=pos4.xz*2047.9375; vMat=A.x; vAcross=A.y/127.5-1.; vW8=A.z*.25; vInfo=A.w; vAlong=pos4.w*8191.75; gl_Position=projectionMatrix*viewMatrix*w; }`
   ;
 
-const FRAG = COMMON_FRAG + /* glsl */ `
+const FRAG = COMMON_FRAG + TRAFFIC_GLSL + /* glsl */ `
 varying vec3 vW; varying float vAlong; varying float vMat; varying float vW8; varying float vInfo; varying float vAcross; varying vec2 vL;
 uniform vec3 uPal[${PAL.length}]; uniform float uMode; uniform vec2 uFarO; uniform float uMaskLo;
 float band(float x,float c,float w,float aa){return 1.-smoothstep(w,w+aa,abs(x-c));}
@@ -30,7 +31,7 @@ void main(){
   float px=max(length(dFdx(vW)),length(dFdy(vW)));
   vec3 alb=uPal[m]; vec3 N=terrainN(vW.xz,2.1);
   ${'' /* the photograph is the ground's colour where there is one; the lines, wear and seasons below are drawn over it. Close to, where it would be a blur, it is a wash of colour, unless the close picture reaches there */}
-  vec2 gx=dFdx(vW.xz), gy=dFdy(vW.xz);
+  vec2 gx=dFdx(vW.xz), gy=dFdy(vW.xz), ga=vec2(dFdx(vAlong),dFdy(vAlong));
   if(uImgOn>.01&&m!=37&&m!=21&&m<41){ float nk=imgNear(px); vec4 im=imagery(vW.xz,gx,gy,mix(9.,1.,nk),1.); nk=max(nk,imgF); alb=mix(alb,imgAlb(im.rgb),im.a*(m>=28&&m<=34||m==39?mix(.3,.85,nk):mix(.5,1.,nk))); } float rough=noise(vW.xz*.011)*.6+noise(vW.xz*.0017)*.4; vec3 emit=vec3(0.); float road=0.;
   bool veg=(m>=1&&m<=6)||m==8||m==18||m==24||m==25;
   if(m==21||m==38||m>=41||m==20&&abs(normalize(cross(dFdx(vW),dFdy(vW))).y)<.4){ N=normalize(cross(dFdx(vW),dFdy(vW))); if(m==21) alb*=.82+.18*step(.12,fract(vW.y*.8)); }
@@ -83,8 +84,8 @@ void main(){
       ${'' /* futuristic: streets glow amber, and cars leave trails: white one way, red the other */}
       float k=m==32?.95:m==31||m==39?.80:m==30?.40:m==29?.13:.03, far=smoothstep(1.5,8.,px), ax=abs(vAcross); fe=emit*.55+am*k*mix(.20+.24*ax*ax,.42,far);
       if(uTrafficOn>.5&&m>=30&&m<=32){
-        float n=max(2.,floor(mod(vInfo,16.)+.5)), x=(vAcross*.5+.5)*n, ln=floor(x), one=step(15.5,mod(vInfo,32.)), dir=one>.5?1.:(ln>=n*.5?1.:-1.), s=dir*vAlong-uTime*(m==32?30.:15.);
-        float run=smoothstep(.46,.70,noise(vec2(s*.0021,ln*.137+floor(vInfo)*.031))), aw=max(.10,px*n/max(vW8,1.)*.7), core=exp(-pow((fract(x)-.5)/aw,2.)*.9);
+        float n=max(2.,floor(mod(vInfo,16.)+.5)), x=(vAcross*.5+.5)*n, ln=floor(x), dir=laneDir(ln,n,vInfo), s=dir*vAlong-uRun[m-30]*.5;
+        float run=smoothstep(.46,.70,.24*uBusy[m-30]-.10+noise(vec2(s/480.,ln*.137+floor(vInfo)*.031))), aw=max(.10,px*n/max(vW8,1.)*.7), core=exp(-pow((fract(x)-.5)/aw,2.)*.9);
         fe+=(dir>0.?vec3(1.,.13,.05):vec3(1.,.80,.52))*run*mix(core,.32,smoothstep(.35,.8,aw))*(m==32?1.05:m==31?.85:.36);
       }
     } else if(m==27||m==28||m==17||m==11||m==19||m==16||m==40) fe=am*(m==27?.13:m==17?.11:.045);
@@ -98,8 +99,8 @@ void main(){
     ${'' /* Matrix: black wet ground. Streets carry light in broken runs down their lanes, as if the lamps and windows stood in the wet of them */}
     vec3 g=vec3(.03,1.,.32), me=vec3(0.); float wet=smoothstep(.40,.78,noise(vW.xz*.030)*.6+noise(vW.xz*.11+.3)*.4), far=smoothstep(1.5,9.,px);
     if(road>.5){
-      float k=m==32?.62:m==31||m==39?.50:m==30?.22:m==29?.07:m==28?.02:.25, n=max(2.,floor(mod(vInfo,16.)+.5)), x=(vAcross*.5+.5)*n, ln=floor(x), dir=ln>=n*.5?1.:-1., hd=h21(vec2(ln,floor(vInfo)));
-      float q=fract((dir*vAlong+hd*400.-uTime*(m==32?34.:18.))/190.), run=pow(q,5.), lane=mix(smoothstep(.42,.12,abs(fract(x)-.5)),.55,smoothstep(.3,1.2,px*n/max(vW8,1.)));
+      float k=m==32?.62:m==31||m==39?.50:m==30?.22:m==29?.07:m==28?.02:.25, n=max(2.,floor(mod(vInfo,16.)+.5)), x=(vAcross*.5+.5)*n, ln=floor(x), dir=laneDir(ln,n,vInfo), hd=h21(vec2(ln,floor(vInfo)));
+      float q=fract((dir*vAlong+hd*400.-(m>=30&&m<=32?uRun[m-30]:uTime*18.)*.5)/190.), run=pow(q,mix(9.,3.5,m>=30&&m<=32?uBusy[m-30]:.4)), lane=mix(smoothstep(.42,.12,abs(fract(x)-.5)),.55,smoothstep(.3,1.2,px*n/max(vW8,1.)));
       me=g*k*(mix(.05+.42*wet,.30,far)+run*lane*1.5)+vec3(.55,1.,.7)*k*smoothstep(.985,1.,q)*lane*smoothstep(4.,1.,px);
     } else if(m>=41||m==38) me=g*.10; else if(m==27||m==17||m==11||m==16||m==19) me=g*(.012+.05*wet)*mix(1.,.6,far); else if(!veg) me=g*.010*wet;
     emit=mix(emit,me,uMtx);
@@ -114,28 +115,47 @@ void main(){
     }
     if(road>.5){
       float k=m==32?1.:m==31||m==39?.80:m==30?.42:m==29?.14:m==28?.07:.45, ax=abs(vAcross), far=smoothstep(1.5,8.,px), aa=clamp(px/max(vW8,1.)*2.,.03,.6), kerb=smoothstep(.90-aa,.96,ax);
-      float dir=vAcross>0.?1.:-1., q=fract((dir*vAlong+floor(vInfo)*37.-uTime*(m==32?46.:26.))/260.), run=pow(q,7.);
+      bool dr=m>=30&&m<=32; float dir=dr?laneDir(vAcross>0.?1.:0.,2.,vInfo):vAcross>0.?1.:-1., q=fract((dir*vAlong+floor(vInfo)*37.-(dr?uRun[m-30]*.75:uTime*26.))/260.), run=pow(q,mix(11.,4.5,dr?uBusy[m-30]:.4));
       he=cy*k*mix(kerb*1.3+.05,.50,far)+vec3(.45,.95,1.)*k*run*mix(smoothstep(.32,.0,abs(ax-.42)),.30,far)*1.5;
       if(m==32||m==31) he+=vec3(1.,.36,.10)*(m==32?1.3:.95)*mix(smoothstep(.10+aa,.0,ax),.34,far);
     }
     emit=mix(emit,he,uHolo);
   }
-  ${'' /* representative traffic: simulated, density follows observed/typical conditions */}
+  ${'' /* representative traffic: simulated, as dense and as fast as is usual for the place and the hour (traffic.ts) */}
   if(uTrafficOn>.5&&m>=30&&m<=32&&vInfo<250.){
-    float n=max(1.,floor(mod(vInfo,16.)+.5)), one=step(15.5,mod(vInfo,32.)), hw=vW8*.5, lw=(hw*2.-(m==32?2.4:m==31?1.6:2.))/n, d=vAcross*hw+lw*n*.5, ln=floor(d/lw);
+    int k=m-30; float n=max(1.,floor(mod(vInfo,16.)+.5)), hw=vW8*.5, lw=(hw*2.-(m==32?2.4:m==31?1.6:2.))/n, d=vAcross*hw+lw*n*.5, ln=floor(d/lw);
     if(ln>=0.&&ln<n){
-      float dir=one>.5?1.:(ln>=n*.5?1.:-1.); float spd=(m==32?24.:m==31?10.:7.5)*(.9+.2*h11(ln+3.)); float gap=m==32?42.:m==31?38.:74.;
-      float s=dir*vAlong-uTime*spd; float cell=floor(s/gap); float r=h21(vec2(cell+ln*17.,floor(vInfo)+7.)); float den=uTraffic*(m==32?.95:m==31?.7:.42);
-      if(r<den){
-        float o=fract(s/gap)*gap-gap*.5+(h11(cell*3.7+ln)-.5)*gap*.4, x=d-(ln+.5)*lw, big=step(.93,h11(cell+9.)); float L=2.2+big*2.4, W=.92+big*.25;
-        float vis=smoothstep(2.6,.9,px); float body=(1.-smoothstep(L-.1,L+px*.6,abs(o)))*(1.-smoothstep(W-.1,W+px*.6,abs(x)));
-        float sh=(1.-smoothstep(L,L+.6+px,abs(o+.3)))*(1.-smoothstep(W,W+.6+px,abs(x-.3))); c*=1.-sh*.4*vis;
-        vec3 cc=h11(cell*7.3)<.24?vec3(.82):h11(cell*5.1)<.35?vec3(.12,.13,.15):h11(cell*2.9)<.4?vec3(.42,.44,.47):mix(vec3(.36,.07,.06),vec3(.10,.17,.32),step(.5,h11(cell*1.7)));
-        float cab=(1.-smoothstep(1.1,1.2,abs(o+.2)))*(1.-smoothstep(.7,.8,abs(x))); cc=mix(cc,vec3(.05,.06,.08),cab*.55); c=mix(c,lit(cc,vec3(0.,1.,0.),vW,1.),body*vis);
-        ${'' /* head and tail lamps */}
-        float hl=exp(-pow(max(0.,o-L)/7.,2.)-x*x*.5)*step(L-.3,o); float tl=exp(-pow((o+L)/1.1,2.)-x*x*.9); float gl=max(uLamps,uWet*.35); float k=mix(1.,2.1,smoothstep(1.,5.,px));
-        emit+=(vec3(1.,.92,.76)*hl*.8+vec3(1.,.06,.03)*tl*.9)*gl*k*(1.-.8*uHolo)*(1.-.6*uMtx);
+      ${'' /* which way the road runs in the world: the way in which the distance along it grows */}
+      vec2 t=vec2(ga.x*gy.y-ga.y*gx.y,ga.y*gx.x-ga.x*gy.x)*sign(gx.x*gy.y-gx.y*gy.x); t/=max(length(t),1e-9);
+      float dir=laneDir(ln,n,vInfo), den=dense(k,vW.xz,t*dir), gl=max(uLamps,uWet*.35)*(1.-.8*uHolo)*(1.-.6*uMtx);
+      vec2 eye=cameraPosition.xz-vW.xz; float s=dir*vAlong, far=smoothstep(2.2,5.5,px), white=smoothstep(-.22,.22,dot(t*dir,eye)/max(length(eye),1.));
+      if(far<1.){
+        Car q=carAt(k,s,ln,fromKerb(ln,n,vInfo,dir),dir,vInfo,den);
+        if(q.show>0.){
+          vec3 D=DIM[q.kind]; float L=D.x*.5, W=D.y*.5, o=q.o, x=(d-(ln+.5)*lw-q.x)*dir; ${'' /* x: to the right as the driver sees it */}
+          float vis=smoothstep(2.6,.9,px)*q.show, near=uBodies.w*smoothstep(1.,.86,distance(vW.xz,uBodies.xy)/uBodies.z), e=px*.6;
+          ${'' /* its shadow lies away from the sun, as far as it is tall; in the shade it is only the dark under it */}
+          float sun=abs(o)<L+6.&&uShadowOn>.5&&vis>.02?shadowAt(vW,vec3(0.,1.,0.)):0.; vec2 sd=-uSunDir.xz/max(uSunDir.y,.4)*D.z*.5*sun; float so=dot(sd,t*dir), sx=dot(sd,vec2(-t.y,t.x)*dir);
+          float sh=(1.-smoothstep(L+abs(so)*.6,L+abs(so)*.6+.5+px,abs(o-so)))*(1.-smoothstep(W+abs(sx)*.6,W+abs(sx)*.6+.5+px,abs(x-sx))); c*=1.-sh*mix(.24,.5,sun)*vis;
+          float body=(1.-smoothstep(L-.1,L+e,abs(o)))*(1.-smoothstep(W-.1,W+e,abs(x)))*(1.-near);
+          if(body>0.){
+            vec3 cc=coat(q), dark=vec3(.03,.035,.045); bool box=q.kind==4||q.kind==5;
+            if(box){ float cab=L-(q.kind==5?3.4:2.2); if(o<cab) cc=BOX[int((q.h>>5)&3u)]; cc*=1.-.8*smoothstep(.3,.1,abs(o-cab)); }
+            else if(q.kind==6) cc=mix(cc,cc*.72,step(abs(x),.55)*step(.5,fract(o/4.)));
+            else if(q.kind==3) cc=mix(cc,dark,step(abs(o),.5));
+            else { ${'' /* glass before and behind the roof */} float r0=q.kind==2?-9.:q.kind==1?-1.7:-1.15, r1=q.kind==2?1.75:.35; float g=(smoothstep(r1,r1+.15,o)-smoothstep(r1+.75,r1+.9,o))+(smoothstep(r0-.7,r0-.55,o)-smoothstep(r0-.1,r0,o)); cc=mix(cc,dark,clamp(g,0.,1.)*step(abs(x),W-.12)*smoothstep(1.1,.35,px)); }
+            c=mix(c,lit(cc,vec3(0.,1.,0.),vW,1.),body*vis);
+          }
+          if(gl>.01){
+            ${'' /* lamps: near, the road lit ahead of it and red behind it; farther off a spark, white from those that come and red from those that go */}
+            float hl=exp(-pow(max(0.,o-L)/4.5,2.)-x*x*mix(1.4,.75,clamp((o-L)*.3,0.,1.)))*smoothstep(L-.2,L+.5,o)*smoothstep(0.,3.,q.end), tl=exp(-pow((o+L)/1.1,2.)-x*x*.9), w=max(1.3,px*.75), sp=exp(-(o*o+x*x*.6)/(w*w));
+            vec3 by=vec3(1.,.92,.76)*hl*.5+vec3(1.,.06,.03)*tl*.9*(1.-.6*near), off=mix(vec3(1.,.07,.03)*.95,vec3(1.,.93,.80)*1.5,white)*sp*(q.kind==3?.5:1.);
+            emit+=mix(by,off,smoothstep(.7,1.9,px))*gl*q.show*(1.-far);
+          }
+        }
       }
+      ${'' /* from far the cars run together: as much light as there are lamps, thicker and thinner as it goes */}
+      if(far>0.&&gl>.01){ float r=min(den*CELL[k],1.), flow=.45+1.1*smoothstep(.3,.7,noise(vec2((s-uRun[k]*.5)/480.,dir*.21+floor(vInfo)*.037))); emit+=mix(vec3(1.,.09,.04)*.62,vec3(1.,.92,.78),white)*pow(r,.8)*flow*(m==32?1.75:m==31?.95:.36)*far*gl; }
     }
   }
   c+=emit;
@@ -146,7 +166,7 @@ void main(){
 export function groundMaterial(mode: 'base' | 'overlay' | 'structure' | 'far' | 'faroverlay') {
   const far = mode.startsWith('far'), ov = mode === 'overlay' || mode === 'faroverlay';
   const m = new THREE.ShaderMaterial({
-    uniforms: { ...U, uPal: { value: col }, uMode: { value: far ? 2 : 0 }, uMaskLo: { value: 0 }, uFarO: { value: new THREE.Vector2() } },
+    uniforms: { ...U, ...T, uPal: { value: col }, uMode: { value: far ? 2 : 0 }, uMaskLo: { value: 0 }, uFarO: { value: new THREE.Vector2() } },
     vertexShader: VERT, fragmentShader: FRAG, side: mode === 'structure' || mode === 'base' || mode === 'far' ? THREE.DoubleSide : THREE.FrontSide,
   });
   if (ov) { m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = -1.5; m.polygonOffsetUnits = -6; }

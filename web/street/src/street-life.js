@@ -10,6 +10,7 @@ import { createPeople, lightPeople } from './people.js';
 import { crowd } from './manners.js';
 import { createFleet, drawCar } from './vehicles.js';
 import { KINDS } from './vehicle-kinds.js';
+import { townFlow } from './town-flow.js';
 import { quality, QUALITY } from './style/quality.js';
 import { KERB, kerbSteps, chooseSlots, kerbMost, carryKerb, joinKerb, away, touch } from './kerb-parking.js';
 
@@ -99,7 +100,7 @@ export function createStreetLife({ lite = false, code = false, warm = null } = {
   }
   return { group, sim, folk, fleet, get kerb() { return kerb; },
     /** What the simulation needs to know of a town. */
-    describe(world) { const s = world.surface, c = world.preset?.conditions || {}; return { hour: c.hour, weather: c.weather, /* a live wire on the ground, as a line: nobody goes near it */ danger: () => world.incident ? [world.incident.at, ...world.incident.hot.map(p => [p[0], p[2]])] : null, graph: world.roadGraph(), roads: world.scene.roads, side: world.scene.region?.side === 'right' ? 'right' : 'left', half: s.half, /* doors people come out of and go in at, the fronts of shops, awnings to stand under (buildings.js) */ doors: world.scene.simEntrances || null, windows: world.scene.simWindows || null, awnings: world.scene.simAwnings || null, origin: world.scene.origin || null, ground: (x, z, y) => s.groundAt(x, z, y), kind: (x, z) => s.classAt(x, z), level: s.levelOn, walkable: (x, z, y) => s.canWalk(x, z, y ?? null, 'free') && !s.railAt(x, z) && [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]].every(([a, b]) => s.classAt(x + a, z + b) !== C.BUILDING), rail: s.railAt, signals: () => world.signals(), crossings: () => world.levelCrossings(), movers: s.solids.movers }; },
+    describe(world) { const s = world.surface, c = world.preset?.conditions || {}; return { hour: c.hour, weather: c.weather, /* what is usual on its roads at this hour and season */ flow: townFlow({ center: world.scene.center, country: world.scene.region?.country, roads: world.scene.roads, conditions: c }), /* a live wire on the ground, as a line: nobody goes near it */ danger: () => world.incident ? [world.incident.at, ...world.incident.hot.map(p => [p[0], p[2]])] : null, graph: world.roadGraph(), roads: world.scene.roads, side: world.scene.region?.side === 'right' ? 'right' : 'left', half: s.half, /* doors people come out of and go in at, the fronts of shops, awnings to stand under (buildings.js) */ doors: world.scene.simEntrances || null, windows: world.scene.simWindows || null, awnings: world.scene.simAwnings || null, origin: world.scene.origin || null, ground: (x, z, y) => s.groundAt(x, z, y), kind: (x, z) => s.classAt(x, z), level: s.levelOn, walkable: (x, z, y) => s.canWalk(x, z, y ?? null, 'free') && !s.railAt(x, z) && [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]].every(([a, b]) => s.classAt(x + a, z + b) !== C.BUILDING), rail: s.railAt, signals: () => world.signals(), crossings: () => world.levelCrossings(), movers: s.solids.movers }; },
     /** Beforehand, for the next town: its routes (see ready in play.js). */
     prepare(world) { world.life = this.describe(world); world.lifeRoutes = plan(world.life); },
     /** What kerb-parking.js is told of a town: its map, what stands in it already, and settle(place): whether its ground lets a car stand there (which also gives the place its height and lean). */

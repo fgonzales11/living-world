@@ -7,6 +7,7 @@ import { waterMaterial, shore } from './water.ts';
 import { decodeHeight, type Sections } from './codec.ts';
 import { dress, streets, type Way } from './futuristic.ts';
 import { wire } from './holo.ts';
+import { strips, type Strip } from './traffic.ts';
 import type { Basemap } from './modes.ts';
 import { lampMaterial, treeDepth, treeGeometry, treeMaterial, treeUniforms } from './trees.ts';
 
@@ -56,6 +57,8 @@ export class City {
   /** The basemap that near building tiles are being dressed for, null for one that adds nothing to them; and the streets each ground tile holds, for the futuristic one's raised line. */
   private look: Dressed | null = null; private dressing = 0; readonly ways = new Map<string, Way[]>();
   setLook(b: Basemap) { this.look = b === 'futuristic' || b === 'matrix' || b === 'holo' ? b : null; }
+  /** The driven roads of the ground tiles held now, for the vehicles on them (vehicles.ts); laid counts its changes. */
+  readonly lanes = new Map<string, Strip[]>(); laid = 0;
   /** A ground tile's streets. One not in yet is asked for, behind everything in view, and is null; one the place does not have is empty. */
   waysIn(tx: number, ty: number): Way[] | null { const w = this.ways.get(`${tx}_${ty}`); if (w) return w; const t = this.get('g', tx, ty); if (!t) return []; this.want(t, 5e5); return null; }
   /** What the basemap adds (roof gardens and screens, code, wires) to a tile that was built before it was chosen. Its numbers went to the graphics card, so it is read again. */
@@ -141,7 +144,7 @@ export class City {
     const masked = (o: THREE.Mesh, which: 'gmask' | 'bmask') => { o.onBeforeRender = (_r, _s, _c, _g, mat: any) => { if (!mat.uniforms?.uMaskLo) return; mat.uniforms.uMaskLo.value = (t as any)[which] ?? 0; mat.uniformsNeedUpdate = true; }; };
     const R = t.kind === 'v' ? 23200 / K : t.kind === 'f' || t.kind === 'l' ? 2900 : 740;
     if (t.kind === 'g') {
-      this.ways.set(`${t.tx}_${t.ty}`, streets(s, t.cx, t.cz));
+      this.ways.set(`${t.tx}_${t.ty}`, streets(s, t.cx, t.cz)); this.lanes.set(t.key, strips(s, t.cx, t.cz)); this.laid++;
       if (s.bp) add(new THREE.Mesh(geom(s.bp, s.ba, s.bi, R), this.mats.base), 0);
       if (s.wp) { add(new THREE.Mesh(geom(s.wp, s.wa, s.wi, R), this.mats.water), 4); (t as any).wet = Math.abs(this.height(t.cx, t.cz) - 2) < 6; }
       if (s.op) add(new THREE.Mesh(geom(s.op, s.oa, s.oi, R), this.mats.overlay), 1);
@@ -268,7 +271,7 @@ export class City {
   }
   private evict() {
     const list = [...this.tiles.values()].filter((t) => t.state === 2 && t.kind !== 'f' && t.kind !== 'l' && t.kind !== 'v').sort((a, b) => a.used - b.used); let bytes = list.reduce((s, t) => s + t.bytes, 0); const cap = this.budget * Math.min(1, this.quality);
-    const drop = (t: Tile) => { for (const o of t.objs) { this.group.remove(o); (o as THREE.Mesh).geometry.dispose(); } t.objs = []; t.state = 0; t.info = undefined; };
+    const drop = (t: Tile) => { for (const o of t.objs) { this.group.remove(o); (o as THREE.Mesh).geometry.dispose(); } t.objs = []; t.state = 0; t.info = undefined; if (this.lanes.delete(t.key)) this.laid++; };
     for (const t of list) { if (bytes < cap || this.frame - t.used < 240) break; bytes -= t.bytes; drop(t); }
     if (!this.regions.length) return;
     // a region's far tiles are too many to keep: the ones longest out of view go once they hold more than their share

@@ -95,7 +95,7 @@ export interface BPiece { col: string; id: string; p: Paths; cut: number; h: num
 export interface BTile { x: number; y: number; box: Box; b: BPiece[] }
 // ---------------------------------------------------------------- roads and rails
 export interface Flag { values: string[]; between?: [number, number] }
-export interface RPiece { id: string; c: Line; cutA: boolean; cutB: boolean; rail: string; cls: string; link: boolean; sub: string; flags: Flag[]; /** which level it runs on, where that is not the ground's */ levels: { value: number; between?: [number, number] }[]; name: string }
+export interface RPiece { id: string; c: Line; cutA: boolean; cutB: boolean; rail: string; cls: string; link: boolean; sub: string; flags: Flag[]; /** which level it runs on, where that is not the ground's */ levels: { value: number; between?: [number, number] }[]; name: string; /** driven one way: along its line (1) or against it (-1) */ one?: 1 | -1 }
 export interface TTile { x: number; y: number; box: Box; r: RPiece[] }
 // ---------------------------------------------------------------- land, water and what stands on them
 export interface Area { p: Paths; bb: Box; c: string; rnd: number; whole: boolean }
@@ -113,6 +113,12 @@ const AREA: [string, string, string | null][] = [['leisure', 'park', 'park'], ['
   ['aeroway', 'aerodrome', 'aerodrome'], ['aeroway', 'apron', 'apron'], ['place', 'square', 'plaza'], ['highway', 'pedestrian', 'plaza'], ['highway', 'footway', 'plaza']];
 function areaClass(t: Record<string, string>): string | null { for (const [k, v, c] of AREA) if (t[k] === v) return c; return null; }
 export const RAIL: Record<string, string> = { standard_gauge: 'rail', subway: 'subway', light_rail: 'light_rail', tram: 'tram', narrow_gauge: 'narrow_gauge', funicular: 'rail', monorail: 'light_rail' };
+
+/** Whether a road is driven one way: one of its two headings is closed to everyone, over most of it. */
+export function oneWay(s: unknown): 1 | -1 | undefined {
+  if (typeof s !== 'string' || !s.includes('heading')) return; let l: any[] = []; try { l = JSON.parse(s); } catch { return; }
+  for (const r of l) { const w = r?.when; if (r?.access_type !== 'denied' || !w?.heading || Object.keys(w).length > 1 || (r.between && r.between[1] - r.between[0] < 0.5)) continue; return w.heading === 'backward' ? 1 : -1; }
+}
 
 export class Source {
   private kept = new Map<string, Promise<unknown>>();
@@ -167,7 +173,7 @@ export class Source {
         const rail = q.subtype === 'rail' ? RAIL[q.class] ?? '' : ''; if (q.subtype !== 'road' && !rail) continue;
         let flags: Flag[] = []; const fs = q.subtype === 'road' ? q.road_flags : q.rail_flags; if (typeof fs === 'string') try { flags = JSON.parse(fs); } catch { /* none */ }
         let levels: RPiece['levels'] = []; if (typeof q.level_rules === 'string') try { levels = JSON.parse(q.level_rules); } catch { /* none */ }
-        for (const g of lines(a, ft)) out.r.push({ id: String(q.id), ...g, rail, cls: q.class ?? '', link: q.subclass === 'link', sub: q.subclass ?? '', flags, levels, name: q['@name'] ?? '' });
+        for (const g of lines(a, ft)) out.r.push({ id: String(q.id), ...g, rail, cls: q.class ?? '', link: q.subclass === 'link', sub: q.subclass ?? '', flags, levels, name: q['@name'] ?? '', one: rail ? undefined : oneWay(q.access_restrictions) });
       }
       return out;
     });

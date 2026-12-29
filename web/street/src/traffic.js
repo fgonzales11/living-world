@@ -52,7 +52,7 @@ export function carRoutes(graph, { side = 'left', rail = () => false } = {}) {
     const t = track(r.shared && !r.oneway ? beside(l.center, hand * r.width / 4) : l.center); if (t.length < 3) continue;
     let railed = 0, n = 0; for (let d = 0; d <= t.length; d += 3, n++) { const p = placeOn(t, d), q = placeOn(t, d + 0.1), u = unit(p, q); if ([0, 0.9, -0.9].some(o => rail(p[0] + u[1] * o, p[1] - u[0] * o))) railed++; }
     if (railed > Math.max(2, n * 0.2)) continue;                         // (crossing a line is one thing, driving along it another)
-    lanes.set(l.id, { id: l.id, road: r.id, source: r.source, track: t, room: r.oneway ? Infinity : r.shared ? r.width / 2 : r.laneWidth || r.width / 2,   /* (room: how far the line of what comes the other way is from this one) */ speed: Math.min(12.5, (r.speed || 11) * 0.85), to: l.to, from: l.from, next: [], leaves: false, stop: false, turn: false });
+    lanes.set(l.id, { id: l.id, road: r.id, source: r.source, track: t, room: r.oneway ? Infinity : r.shared ? r.width / 2 : r.laneWidth || r.width / 2,   /* (room: how far the line of what comes the other way is from this one) */ speed: Math.min(12.5, (r.speed || 11) * 0.85), limit: (r.speed || 11) * 0.95, to: l.to, from: l.from, next: [], leaves: false, stop: false, turn: false });
   }
   for (const j of graph.junctions) {
     for (const l of lanes.values()) if (l.to === j.id) { l.leaves = j.control === 'gate'; l.stop = j.stopRoads.includes(l.road); }
@@ -86,7 +86,16 @@ export function walkRoutes(graph, roads, used = new Set()) {
  */
 export function makeTraffic(limits = TRAFFIC, random = Math.random) {
   const cars = [], people = []; let town = null, lanes = [], walks = [], clock = 0, search = 0, lamps = new Map(), lampAt = -1, share = 1, serial = 0, held = new Map(), paths = null, doors = [], windows = null, scares = [], starved = 0; const barks = makeBarks(random);
-  const pick = list => list[Math.floor(random() * list.length)];
+  const pick = list => list[Math.floor(random() * list.length)], STEP = 15; let load = null, usual = Infinity, luck = 0.5;
+  /** What is typical here at this hour (town.flow: town-flow.js), laid on the lanes: how busy each is, how fast one goes there, and spots every few metres at which someone new may start. */
+  function laden() {
+    load = null; const f = town.flow; if (!f) return; load = [];
+    for (const l of lanes) { l.load = f.load(l); l.pace = f.pace(l); l.speed = Math.min(f.top(l), l.limit) * l.pace; const n = Math.max(1, Math.round(l.track.length / STEP)); for (let i = 0; i < n; i++) { const s = (i + 0.5) / n * l.track.length, [x, z] = placeOn(l.track, s); load.push({ l, s, x, z, wide: l.track.length / n, much: l.load * l.track.length / n }); } }
+  }
+  /** The spots within reach of the one who plays, and how many vehicles are usually on the lanes there: not one number but a little more or fewer from one half minute to the next, as chance has it. */
+  function about(me) { let sum = 0; const spots = []; for (const q of load) { const d = hyp(q.x - me.x, q.z - me.z); if (d < limits.carsFar && Math.max(Math.abs(q.x), Math.abs(q.z)) < town.half - 6) { sum += q.much; spots.push(q); } } if (random() < 0.012) luck = random(); usual = sum + (luck - 0.5) * Math.min(4, 1.6 * Math.sqrt(sum) + 0.999); return { spots, sum }; }
+  /** One of them, the busier the sooner. */
+  const draw = ({ spots, sum }) => { let k = random() * sum; for (const q of spots) if ((k -= q.much) < 0) return q; return spots.at(-1); };
   /** The height at which a lane or a way begins, for whoever starts on it: that of its own road where others pass over or under it. */
   const level = (way, x, z) => (way?.source != null && town.level ? town.level(way.source, x, z) : null);
 
@@ -94,13 +103,15 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
   const ahead = c => c.legs.reduce((s, l) => s + l.track.length, 0) - c.s;
   /** The place at a distance d from the middle of the car along its way, before it (d > 0) or behind. */
   function along(c, d) { let s = c.s + d; if (s < 0 && c.last) { const l = c.last.track; if (s + l.length >= 0) return placeOn(l, s + l.length); } let i = 0; while (i < c.legs.length - 1 && s > c.legs[i].track.length) s -= c.legs[i++].track.length; return placeOn(c.legs[i].track, s); }
-  function extend(c) { while (ahead(c) < 70) { const l = c.legs.at(-1); if (l.turn) { c.legs.push(l.lane); continue; } if (!l.next.length) break; const wide = l.next.filter(n => fits(c, n.lane)); c.legs.push(pick(wide.length ? wide : l.next)); } }   // (a wide one keeps to roads where two of its kind pass, where it has the choice)
+  /** Which way someone takes at a junction: any, or, where it is known how busy the roads are, rather straight on and rather the busy one, so that through traffic stays on the big roads. */
+  function onward(list) { if (!load || list.length < 2) return pick(list); const w = list.map(n => (n.lane.load + 1e-5) ** 0.7 * (n.bend === 'straight' ? 2.2 : 1)); let k = random() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < list.length; i++) if ((k -= w[i]) < 0) return list[i]; return list[0]; }
+  function extend(c) { while (ahead(c) < 70) { const l = c.legs.at(-1); if (l.turn) { c.legs.push(l.lane); continue; } if (!l.next.length) break; const wide = l.next.filter(n => fits(c, n.lane)); c.legs.push(onward(wide.length ? wide : l.next)); } }   // (a wide one keeps to roads where two of its kind pass, where it has the choice)
   /** The height of the road there: that of the lane's own road, so that a flyover beside or above it is not climbed by mistake; on the way over a junction, whatever is underfoot. */
   function under(c, d, p, y) { let s = c.s + d, i = 0; if (s < 0) return town.ground(p[0], p[1], y); while (i < c.legs.length - 1 && s > c.legs[i].track.length) s -= c.legs[i++].track.length; return level(c.legs[i], p[0], p[1]) ?? town.ground(p[0], p[1], y); }
   function stand(c, snap) { const f = along(c, c.axle), b = along(c, -c.axle), y = c.y ?? level(c.legs[0], (f[0] + b[0]) / 2, (f[1] + b[1]) / 2); c.x = (f[0] + b[0]) / 2; c.z = (f[1] + b[1]) / 2; c.heading = headingOf(b, f);
     const yf = under(c, c.axle, f, y), yb = under(c, -c.axle, b, y), to = (yf + yb) / 2, tilt = -Math.atan2(yf - yb, 2 * c.axle), k = snap ? 1 : 0.35; c.y = c.y == null ? to : y + (to - y) * k; c.pitch = c.pitch == null ? tilt : c.pitch + (tilt - c.pitch) * k; }
   const fits = (c, lane) => !(lane.room < 2 * c.half + 0.3);
-  function newCar(lane, s) { let kind = kindFor(random()); for (let again = 0; again < 6 && !fits(KINDS[kind], lane); again++) kind = kindFor(random()); const k = KINDS[kind], c = { id: ++serial, kind, tint: random(), long: k.long, half: k.half, axle: k.axle, legs: [lane], last: null, s, v: lane.speed * 0.7, y: null, pitch: null, waited: 0, stopped: false, keen: 0.85 + random() * 0.25 }; extend(c); stand(c, true); return c; }
+  function newCar(lane, s) { const some = () => (town.flow ? town.flow.kind(random(), lane) : kindFor(random())); let kind = some(); for (let again = 0; again < 6 && !fits(KINDS[kind], lane); again++) kind = some(); const k = KINDS[kind], c = { id: ++serial, kind, tint: random(), paint: town.flow?.paint(kind) ?? null, long: k.long, half: k.half, axle: k.axle, legs: [lane], last: null, s, v: lane.speed * 0.7, y: null, pitch: null, waited: 0, stopped: false, keen: 0.85 + random() * 0.25 }; extend(c); stand(c, true); return c; }
   const release = c => { for (const [j, who] of held) if (who.has(c)) { who.delete(c); if (!who.size) held.delete(j); } };
   function lampFor(lane) {                                                 // 'green', 'yellow', 'red', or null where there is no signal
     if (clock - lampAt > 0.2 || lampAt < 0) { lampAt = clock; lamps = new Map(); town.lampStates = town.signals?.() || []; }
@@ -292,8 +303,8 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
   // ------------------------------------------------------------------ who is there
   /** Someone new must not appear before one's eyes: out of sight, or far away. */
   const unseen = (x, z, y, eye, far) => !eye?.sees || hyp(x - eye.x, z - eye.z) > far || !eye.sees(x, z, y);
-  function addCar(me, eye, first) { const l = pick(lanes), s = 3 + random() * Math.max(0, l.track.length - 8), [x, z] = placeOn(l.track, s), d = hyp(x - me.x, z - me.z);
-    if (d < (first ? 14 : limits.carsNear) || d > limits.carsFar || Math.max(Math.abs(x), Math.abs(z)) > town.half - 6 || cars.some(o => hyp(o.x - x, o.z - z) < 17) || (town.standing || []).some(o => hyp(o.x - x, o.z - z) < o.long + o.half + 5) || (!first && !unseen(x, z, town.ground(x, z, null), eye, limits.carsFar * 0.75))) return; cars.push(newCar(l, s)); }
+  function addCar(me, eye, first, near) { const q = near && draw(near), l = q ? q.l : pick(lanes), s = q ? Math.max(3, Math.min(l.track.length - 5, q.s + (random() - 0.5) * q.wide)) : 3 + random() * Math.max(0, l.track.length - 8), [x, z] = placeOn(l.track, s), d = hyp(x - me.x, z - me.z);
+    if (d < (first ? 14 : limits.carsNear) || d > limits.carsFar || Math.max(Math.abs(x), Math.abs(z)) > town.half - 6 || cars.some(o => hyp(o.x - x, o.z - z) < (q ? 9 + Math.min(8, o.long) : 17) && (!q || Math.abs(turnBy(o.heading, headingOf(placeOn(l.track, s - 0.5), placeOn(l.track, s + 0.5)))) < 1.2)) || (town.standing || []).some(o => hyp(o.x - x, o.z - z) < o.long + o.half + 5) || (!first && !unseen(x, z, town.ground(x, z, null), eye, limits.carsFar * 0.75))) return; cars.push(newCar(l, s)); }
   function addPerson(me, eye, first) {
     if (people.length && doors.length && random() < (first ? 0.15 : 0.6)) { const q = pick(doors), d = hyp(q.x - me.x, q.z - me.z); if (d < 14 || d > limits.peopleFar || people.some(o => hyp(o.x - q.x, o.z - q.z) < 3) || nearDanger(danger(), q.x, q.z, KEEP_OFF + 4)) return; const y = town.ground(q.x, q.z, null); if (Math.abs(y - (me.y ?? y)) > 14) return;
       const o = { x: q.x, y, z: q.z, heading: Math.atan2(...q.facing), inside: [q.x - q.facing[0] * 2.8, q.z - q.facing[1] * 2.8] }, p = join({ id: ++serial, look: random(), ...o });
@@ -306,20 +317,20 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
       for (const rank of random() < 0.36 && p.pace < 1.35 ? [1, 2] : [1]) { if (rank === 2 && !room()) break; const m = newPerson(run, p.s - 0.04); m.lane = m.side = rank === 2 ? p.side + 0.3 : p.side + PASS; m.s = p.s - (rank === 2 ? 1.15 : 0.04); m.track = p.track; m.heading = null; putPerson(m, 1); if (roadway(m.x, m.z) || roadway(p.x, p.z)) return; m.with = p; m.rank = rank; m.errand = p.errand; p.led = true; m.pace = p.pace; m.v = p.v; if (m.carry === 'call' || m.carry === 'phone') m.carry = null; if (p.carry === 'umbrella' && m.carry === 'umbrella') m.carry = null; people.push(m); } } }
   const drop = (list, i) => { const [o] = list.splice(i, 1); if (list === cars) release(o); else o.gone = true; };
   function populate(me, eye, first = false) {
-    const nc = Math.round(limits.cars * share), np = Math.round(limits.people * share);
+    const near = load && about(me), nc = Math.round((usual === Infinity ? limits.cars : limits.cars * Math.tanh(usual / limits.cars)) * share), np = Math.round(limits.people * share);   // (where more are usual than can be drawn, a busy hour still has more than a quieter one)
     for (let i = cars.length - 1; i >= 0; i--) { const c = cars[i], d = hyp(c.x - me.x, c.z - me.z); if (d > limits.carsGone || ((cars.length > nc || c.waited > 9) && unseen(c.x, c.z, c.y, eye, limits.carsFar)) || (nc === 0)) drop(cars, i); }
     for (let i = people.length - 1; i >= 0; i--) { const p = people[i], d = hyp(p.x - me.x, p.z - me.z); p.deep = roadway(p.x, p.z) && !kerbside(p.x, p.z) ? (p.deep || 0) + 1 : 0;          // out in a road, away from its edge, for some looks running: its way is wrong for this ground (it goes when nobody sees)
       if (d > limits.peopleGone || np === 0 || (p.goal && !p.arrived && (p.late = (p.late || 0) + 1) > 60) || ((people.length > np || p.deep > 2 || eye && (p.over || p.done && !p.goal)) && unseen(p.x, p.z, p.y, eye, p.deep > 2 ? 30 : limits.peopleFar))) drop(people, i); }
-    for (let k = first ? 160 : 6; k > 0 && lanes.length && cars.length < nc; k--) addCar(me, eye, first);
+    for (let k = first ? 160 : 6; k > 0 && lanes.length && cars.length < nc && !(near && !near.spots.length); k--) addCar(me, eye, first, near);
     for (let k = first ? 160 : 4 + 2 * (np - people.length); k > 0 && walks.length && people.length < np; k--) addPerson(me, eye, first);          // (the more are missing, the harder it looks for room: the number may rise at any time, see quality.people)
   }
-  return { cars, people, settle, join, barks, /** Someone is walked into. */ bump(o) { if (clock - (o.bumped ?? -9) < 1.2) return; o.bumped = clock; if (people.includes(o)) o.hit = true; else speak(o, 'bump'); }, /** Someone says something (BARKS of manners.js), if it is time for it. */ speak, get clock() { return clock; }, get paths() { return paths; }, /** Takes someone who has arrived where they were going out of those who walk. */ leave(p) { const i = people.indexOf(p); if (i >= 0) drop(people, i); }, get lanes() { return lanes; }, get walks() { return walks; },
+  return { cars, people, settle, join, barks, /** Someone is walked into. */ bump(o) { if (clock - (o.bumped ?? -9) < 1.2) return; o.bumped = clock; if (people.includes(o)) o.hit = true; else speak(o, 'bump'); }, /** Someone says something (BARKS of manners.js), if it is time for it. */ speak, get clock() { return clock; }, get paths() { return paths; }, /** Takes someone who has arrived where they were going out of those who walk. */ leave(p) { const i = people.indexOf(p); if (i >= 0) drop(people, i); }, get lanes() { return lanes; }, get walks() { return walks; }, /** How many vehicles are usual within reach just now (Infinity: not known, and there are as many as may be). */ get usual() { return usual; },
     /** How much of the usual number there is: 0 for nobody. */
     set share(v) { share = v; }, get share() { return share; },
     /** Into another town. With a shift, everyone who has a place in it goes on from where they are. routes: what plan() made beforehand. */
     enter(next, shift = null, routes = plan(next)) {
       town = next; lanes = routes.lanes; walks = routes.walks; held = new Map(); lamps = new Map(); lampAt = -1; paths = makePaths(town, walks, { roadway, island, level }); doors = (town.doors || []).filter(q => q.main && Math.max(Math.abs(q.x), Math.abs(q.z)) < town.half - 6 && !roadway(q.x, q.z)); windows = town.windows || null; scares = []; starved = 0;
-      if (!shift) { cars.length = 0; for (const p of people) p.gone = true; people.length = 0; return; }
+      usual = Infinity; laden(); if (!shift) { cars.length = 0; for (const p of people) p.gone = true; people.length = 0; return; }
       for (let i = cars.length - 1; i >= 0; i--) { const c = cars[i], x = c.x + shift[0], z = c.z + shift[1]; let best = null, off = 1.6; if (c.y != null) c.y += shift[2] || 0;
         // in the middle of a junction: the way through it that lies under the car
         for (const l of lanes) for (const leg of [l, ...l.next]) { const n = nearestOn(leg.track, x, z); if (n.off < off && Math.abs(turnBy(headingOf(placeOn(leg.track, n.at - 0.3), placeOn(leg.track, n.at + 0.3)), c.heading)) < 0.7) { off = n.off; best = [leg, n.at, l]; } }
