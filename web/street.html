@@ -105,7 +105,9 @@ body.future{--acc:#ffb9a8;--bg:#1a101eea;background:#140c18}
 body.future #veil{background:#140c18}
 body.future #top button:hover{background:#3a2238}
 body.future #bar>*{background:#1a101ecc}
-#minimap{position:fixed;left:16px;bottom:16px;width:208px;height:208px;border-radius:50%;pointer-events:none;box-shadow:0 0 0 2px #f2eee540,0 6px 24px #0008}
+body{--map-size:138px}
+#top{right:calc(var(--map-size) + 32px + env(safe-area-inset-right))}
+#minimap{position:fixed;right:calc(16px + env(safe-area-inset-right));top:calc(16px + env(safe-area-inset-top));width:var(--map-size);height:var(--map-size);border-radius:50%;cursor:zoom-in;padding:0;border:none;background:var(--bg);overflow:hidden;box-shadow:0 0 0 2px #f2eee540,0 6px 24px #0008}
 body.matrix #minimap{box-shadow:0 0 0 2px #5dff9366,0 0 22px #5dff9333}
 body.future #minimap{box-shadow:0 0 0 2px #ff9fb866,0 0 22px #ff9fb833}
 body.photo #minimap,#panel:not(.closed)~#minimap,#about:not([hidden])~#minimap,#veil:not(.out)~#minimap{display:none}
@@ -123,9 +125,24 @@ body.touch kbd{display:none}
 @media (max-width:720px){#facts,#where{display:none}#top :is(#ride,#notice){position:fixed;left:16px;top:60px}#top #ride:not([hidden])~#notice{left:112px}#top:has(~:is(#panel:not(.closed),#about:not([hidden]))) :is(#ride,#dipper,#notice){display:none}
 #dipper{position:fixed;left:16px;top:60px}#top #ride:not([hidden])~#dipper{left:112px}body.aboard #top #ride:not([hidden])~#dipper{left:16px}#dipper-view{position:fixed;left:112px;top:60px}#top #dipper:not([hidden])~#notice{top:112px;left:16px}}
 @media (max-width:720px){body.touch #top :is(#ride,#dipper,#dipper-view,#notice){top:calc(60px + env(safe-area-inset-top))}body.touch #top #dipper:not([hidden])~#notice{top:calc(112px + env(safe-area-inset-top))}}
-@media (max-width:720px){#minimap{width:148px;height:148px}}
-body.touch #minimap{width:148px;height:148px;left:calc(12px + env(safe-area-inset-left));bottom:calc(204px + env(safe-area-inset-bottom))}
-@media (max-height:480px){body.touch #minimap{left:calc(166px + env(safe-area-inset-left));bottom:calc(84px + env(safe-area-inset-bottom))}}
+@media (max-width:720px),(max-height:480px){
+  body{--map-size:96px}
+  #here{display:none}
+  #top{gap:5px;left:10px}
+  #top button{padding:7px 10px}
+  #top #notice{max-width:calc(100vw - 234px)}
+}
+@media (max-width:370px){body{--map-size:80px}#top button{padding:6px 7px}}
+#map-dialog{background:transparent;color:inherit;border:0;padding:0;overflow:visible;text-align:center}
+#map-dialog::backdrop{background:#060a10bc;backdrop-filter:blur(5px)}
+#map-large{width:min(100dvh - 116px,90vw,720px);height:auto;aspect-ratio:1;border-radius:50%;cursor:grab;box-shadow:0 0 0 2px #ffffff50,0 12px 45px #0009}
+#map-large:active{cursor:grabbing}
+#map-dialog button{min-width:40px;min-height:38px;border-radius:12px;color:var(--acc);background:var(--bg);font-weight:600}
+#map-dialog button:hover,#map-dialog #map-yes{background:var(--acc);color:#14181d}
+#map-tools,#map-ask{position:absolute;bottom:0;left:50%;transform:translate(-50%,108%);background:var(--bg);border-radius:16px;box-shadow:0 4px 24px #0006;padding:6px;white-space:nowrap}
+#map-ask span{margin:0 8px}
+#map-hint{position:absolute;top:0;left:50%;transform:translate(-50%,-115%);background:var(--bg);border-radius:14px;padding:8px 14px;white-space:nowrap}
+#map-pin{position:absolute;pointer-events:none;transform:translate(-50%,-50%);width:18px;height:18px;border-radius:50%;border:3px solid white;background:var(--acc);box-shadow:0 0 0 5px #14181d99}
 </style>
 </head>
 <body>
@@ -226,7 +243,19 @@ body.touch #minimap{width:148px;height:148px;left:calc(12px + env(safe-area-inse
   </div>
 </section>
 <div id="pad"><div id="stick" role="group" aria-label="Move: drag to walk, further to run"><i></i></div><button id="hop" type="button">Jump</button></div>
-<canvas id="minimap" role="img" aria-label="Map of the streets around you"></canvas>
+<button id="minimap" hidden aria-label="Open street map" aria-haspopup="dialog"><canvas></canvas></button>
+<dialog id="map-dialog" aria-label="Street map">
+  <canvas id="map-large" aria-label="Street map, north up"></canvas>
+  <div id="map-hint" role="status">Drag to pan · Tap a destination</div>
+  <div id="map-tools">
+    <button id="map-out" aria-label="Zoom out">−</button>
+    <button id="map-center">Recenter</button>
+    <button id="map-in" aria-label="Zoom in">+</button>
+    <button id="map-close">Close</button>
+  </div>
+  <i id="map-pin" hidden></i>
+  <div id="map-ask" hidden><span>Go to this location?</span><button id="map-no">No</button> <button id="map-yes">Yes</button></div>
+</dialog>
 <div id="bar">
   <span id="title"></span><span id="facts"></span><span id="where" title="x: east, z: south (metres from the middle of the town)"></span>
   <span id="status" role="status">Loading…</span>

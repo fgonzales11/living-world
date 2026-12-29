@@ -1,8 +1,8 @@
 import { quality, setLevel, setVegetation, nextLevel, createPace } from './style/quality.js';
 import { namedMotion } from './style/avatar-motion.js';
 // Walk, run and jump inside the town. The render loop, camera, character GLB loading, recording and GLB export are here too.
-import { SEATS } from './walker.js';
-import { makeRider, makeHelmeted } from './rider.js';
+import { SEATS, makeWalker } from './walker.js';
+import { makeRider } from './rider.js';
 import { makeRide, stepRide, fits, RIDES } from './ride.js';
 import { makeMount } from './mounts.js';
 import { createStreetLife } from './street-life.js';
@@ -97,7 +97,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   // the character (walker.js, until a GLB is opened)
   const player = new THREE.Group(), avatar = new THREE.Group();
   player.add(avatar); scene3.add(player);
-  const walker = code ? makeRider() : makePlayer(makeHelmeted(), { lite, warm, ground: (x, z, y) => world ? surface().groundAt(x, z, y) : y, mount: () => mount?.group }), proxy = walker.group, was = new THREE.Vector3(); avatar.add(proxy);
+  const walker = code ? makeRider() : makePlayer(makeWalker({ jointsOnly: true }), { lite, warm, ground: (x, z, y) => world ? surface().groundAt(x, z, y) : y, mount: () => mount?.group }), proxy = walker.group, was = new THREE.Vector3(); avatar.add(proxy);
   const fill = characterFill(player.matrixWorld); fill.install(proxy);
   const lantern = new THREE.PointLight('#ffd8a8', 0, 13, 1.5);           // A small light near the character at night. It is not a child of the character, so the number of lights stays the same when the reflection is drawn
 
@@ -106,10 +106,21 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   const mounts = {}, ride = makeRide(), headlight = code ? new THREE.SpotLight('#ffeccb', 90, 46, 0.5, 0.7, 1.5) : null, pose = {};
   let kind = 'motorcycle', mount = null, riding = code, seat = code ? 1 : 0, alight = false, parkedAt = null, dragged = 0, clock = 0, grain = null, lane = null, laneTimer = 0, slowTo = Infinity, onRide = () => {};
   if (code) scene3.add(headlight, headlight.target);
-  function take(next) {                                                   // makes `next` the mount in use
+  let request = 0;
+  function prepareMount(next) {
+    if (mounts[next]) return mounts[next];
+    const m = mounts[next] = makeMount(next, { code });
+    fill.install(m.group);
+    m.whenReal?.(g => { fill.install(g); return warm(g); });
+    m.group.rotation.order = 'YXZ';
+    m.group.visible = false;
+    scene3.add(m.group);
+    return m;
+  }
+  function take(next) {
     if (mount && kind !== next) { unpark(); mount.group.visible = false; }
-    kind = next; if (!mounts[kind]) { mounts[kind] = makeMount(kind, { code, side: world?.scene.region?.side === 'right' ? 'right' : 'left' }); fill.install(mounts[kind].group); mounts[kind].whenReal?.(g => { fill.install(g); return warm(g); }); mounts[kind].group.rotation.order = 'YXZ'; scene3.add(mounts[kind].group); }
-    mount = mounts[kind]; mount.group.visible = true;
+    kind = next;
+    mount = prepareMount(next); mount.group.visible = true;
   }
   // the few people and cars that are about (street-life.js)
   const life = withAnimals(createStreetLife({ lite, code, warm }), { lite, code, warm }), me = { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.3, long: 0.3 }; scene3.add(life.group); const sound = createSoundscape({ lite }), heard = {}, sexOf = o => life.folk?.states.get(o.id)?.rig.body.info.sex, crackle = { of: null, arc: null };
@@ -193,6 +204,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   const appear = (x, z, h) => { park(x, z, h); puffs.userData.emit('road', x, mount.group.position.y, z, 14, [0, 0], 1.5); };
   /** F: step off (it brakes first), get on when it is near, or have it brought when it is not. */
   function toggleRide() {
+    request++;
     if (dipper.on) return dipper.leave();
     if (!world || !spawn) return;
     if (riding) { alight = true; return; }
@@ -204,7 +216,24 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   /** Straight into another saddle, or into the first: what was ridden before is put away. */
   function chooseRide(next) {
     if (!(next in RIDES) || !world || !spawn || !grounded || dipper.on) return false;
+    const id = ++request;
     if (riding && next === kind) return true;
+    const m = prepareMount(next);
+    if (m.ready) {
+      onRide('loading', next);
+      m.ready.then(() => {
+        m.ready = null;
+        if (id !== request) return;
+        if (!grounded || dipper.on) onRide(riding ? 'riding' : 'walking', kind);
+        else chooseRide(next);
+      }, error => {
+        scene3.remove(m.group);
+        delete mounts[next];
+        console.warn('Could not load ride', next, error);
+        if (id === request) onRide('failed', next);
+      });
+      return true;
+    }
     const v = riding ? ride.v : 0; unpark(); const facing = heading, at = riding && fits(RIDES[next], player.position.x, player.position.z, heading, 0, rideFree) ? [player.position.x, player.position.z, facing] : roomNear(next);
     if (!at) { if (!riding) putBack(); onRide('tight', next); return false; }
     take(next); appear(...at); getOn(); ride.v = Math.max(0, Math.min(v, RIDES[next].top)); return true;

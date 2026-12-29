@@ -1,8 +1,7 @@
-// What can be ridden besides the motorcycle (rider.js): Pebble, a small open car, and Juniper, a bay horse. Both are this project's own designs, built here
-// from simple shapes; the car is of no make. Both face +z and stand on y = 0. Each answers to the same calls as the motorcycle: { group, parked(on), update(...) }.
+// The Matrix style uses its own clear horse. Other rides load their finished models directly.
 import * as THREE from 'three';
-import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
-import { glow, guard, makeMoth } from './rider.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { guard } from './rider.js';
 import { makeHorse } from './horse.js';
 import { makeConcept } from './vehicles.js';
 import { SEATS } from './walker.js';
@@ -20,36 +19,6 @@ function compact(root) {
     for (const [material, list] of by) { const shapes = list.map(m => { m.updateMatrix(); const s = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix); for (const k of Object.keys(s.attributes)) if (k !== 'position' && k !== 'normal') s.deleteAttribute(k); return s; });
       for (const m of list) { g.remove(m); m.geometry.dispose(); } const one = new THREE.Mesh(mergeGeometries(shapes), material); one.castShadow = !material.transparent; g.add(one); } }
   return root;
-}
-
-// ---------------------------------------------------------------------------------------------- the car
-export function makePebble({ clear = false, side = 'right', dark = false } = {}) {
-  const group = new THREE.Group(), body = std(dark ? '#0d0e10' : '#2f7f86', 0.3, 0.15), trim = std(dark ? '#8b9299' : '#efe6d2', 0.36, dark ? 0.45 : 0.05), hide = std(dark ? '#24262a' : '#8a5a38', 0.8), floor = std('#1b1d20', 0.9), tyre = std('#121315', 0.92), hub = std('#b9bfc2', 0.35, 0.6), steel = std('#9aa2a6', 0.3, 0.75);
-  const pane = std('#cfe3ea', 0.05, 0, { transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }), lamp = glow('#fff0cf', 5), tail = glow('#ff3a24', 2.4), hand = side === 'right' ? 1 : -1;      // where traffic keeps to the right one sits on the left, which is +x
-  // the tub: sections across it from tail to nose, each [z, half width, top of the side, open]. Where it is open there is a floor, elsewhere a deck
-  const S = [[-1.86, 0.42, 0.62, 0], [-1.8, 0.6, 0.74, 0], [-1.55, 0.74, 0.86, 0], [-1.15, 0.8, 0.92, 0], [-0.8, 0.81, 0.92, 0], [-0.8, 0.81, 0.92, 1], [-0.45, 0.81, 0.87, 1], [0.05, 0.8, 0.85, 1], [0.5, 0.8, 0.89, 1], [0.5, 0.8, 0.89, 0], [0.9, 0.79, 0.88, 0], [1.3, 0.76, 0.83, 0], [1.62, 0.68, 0.74, 0], [1.82, 0.54, 0.62, 0], [1.88, 0.38, 0.52, 0]];
-  const ring = ([, w, y, open]) => { const inner = open ? [[w - 0.13, y + 0.01], [w - 0.15, 0.3], [0, 0.3]] : [[w - 0.17, y + 0.035], [w * 0.45, y + 0.075], [0, y + 0.09]]; return [[0, 0.2], [w * 0.8, 0.2], [w * 0.97, 0.3], [w, 0.46], [w * 0.985, y - 0.1], [w - 0.05, y - 0.005], ...inner]; };
-  const pos = [], quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...b, ...d, ...c); for (const s of [1, -1]) { const at = (k, j) => { const [x, y] = ring(S[k])[j]; return [x * s, y, S[k][0]]; };
-    for (let k = 0; k + 1 < S.length; k++) for (let j = 0; j < 8; j++) { const [a, b, c, d] = [at(k, j), at(k, j + 1), at(k + 1, j), at(k + 1, j + 1)]; if (s > 0) quad(a, b, c, d); else quad(b, a, d, c); }
-    for (const [k, out] of [[0, -1], [S.length - 1, 1]]) for (let j = 0; j < 8; j++) { const m = [0, 0.42, S[k][0]], a = at(k, j), b = at(k, j + 1); pos.push(...(s * out > 0 ? [...m, ...a, ...b] : [...m, ...b, ...a])); } }
-  const raw = new THREE.BufferGeometry(); raw.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); body.side = THREE.DoubleSide; put(group, toCreasedNormals(raw, 0.7), body);
-  put(group, new THREE.BoxGeometry(1.3, 0.03, 1.26), floor, 0, 0.315, -0.15); put(group, new THREE.BoxGeometry(1.34, 0.17, 0.12), hide, 0, 0.83, 0.47);                                        // the floor, the dashboard
-  for (const s of [-1, 1]) { const x = s * 0.35; put(group, new THREE.CapsuleGeometry(0.12, 0.3, 6, 14), hide, x, 0.4, -0.36, 0, 0, Math.PI / 2, 0.9, 1, 2); put(group, new THREE.CapsuleGeometry(0.2, 0.34, 6, 16), hide, x, 0.68, -0.68, -0.2, 0, 0, 1.12, 1, 0.42);
-    const hoop = put(group, new THREE.TorusGeometry(0.17, 0.024, 8, 22, Math.PI), steel, x, 0.9, -0.88); hoop.scale.y = 1.35;
-    put(group, new THREE.BoxGeometry(0.012, 0.3, 0.02), floor, s * 0.812, 0.68, 0.36); put(group, new THREE.BoxGeometry(0.02, 0.025, 0.14), steel, s * 0.818, 0.76, -0.4);                          // a door's edge and its handle
-    put(group, new THREE.BoxGeometry(0.03, 0.05, 2.0), trim, s * 0.8, 0.33, 0); put(group, new THREE.SphereGeometry(0.075, 14, 10), body, s * 0.85, 0.93, 0.42, 0, 0, 0, 1, 0.75, 0.7);
-    put(group, new THREE.CylinderGeometry(0.125, 0.125, 0.09, 22), trim, s * 0.5, 0.63, 1.77, Math.PI / 2 - 0.25, 0, s * -0.35); put(group, new THREE.SphereGeometry(0.1, 18, 10), lamp, s * 0.51, 0.635, 1.79, 0, 0, 0, 1, 1, 0.5);          // round lamps
-    put(group, new THREE.CapsuleGeometry(0.036, 0.16, 4, 10), tail, s * 0.46, 0.66, -1.835, 0, 0, Math.PI / 2, 1, 1, 0.7); }
-  put(group, new THREE.CapsuleGeometry(0.055, 1.02, 4, 10), trim, 0, 0.36, 1.86, 0, 0, Math.PI / 2, 1, 1, 0.8); put(group, new THREE.CapsuleGeometry(0.055, 1.06, 4, 10), trim, 0, 0.36, -1.86, 0, 0, Math.PI / 2, 1, 1, 0.8);
-  // the windscreen, bent round
-  const glassy = new THREE.CylinderGeometry(1.15, 1.2, 0.4, 18, 1, true, -0.62, 1.24); put(group, glassy, pane, 0, 0.71, -0.64, -0.32); put(group, new THREE.TorusGeometry(1.155, 0.016, 6, 24, 1.26), trim, 0, 0.9, -0.705, Math.PI / 2 - 0.32, 0, Math.PI / 2 - 0.63); for (const s of [-1, 1]) rod(group, [s * 0.7, 0.8, 0.32], [s * 0.67, 1.2, 0.185], 0.016, trim);
-  const wheel = new THREE.Group(); wheel.position.set(hand * 0.35, 0.93, 0.2); wheel.rotation.x = -1.05 + Math.PI / 2; group.add(wheel); const rim = joint(wheel); put(rim, new THREE.TorusGeometry(0.165, 0.016, 8, 26), hide); for (const a of [0, 2.1, 4.2]) rod(rim, [0, 0, 0], [Math.sin(a) * 0.16, Math.cos(a) * 0.16, 0], 0.011, steel); rod(group, [hand * 0.35, 0.93, 0.2], [hand * 0.35, 0.82, 0.44], 0.022, floor);
-  const R = 0.315, wheels = []; for (const z of [1.18, -1.16]) for (const s of [-1, 1]) {
-    const arch = put(group, new THREE.TorusGeometry(0.375, 0.05, 8, 24, Math.PI), body, s * 0.77, R + 0.01, z, 0, Math.PI / 2); arch.scale.z = 1.7; put(group, new THREE.CylinderGeometry(0.36, 0.36, 0.05, 24), floor, s * 0.745, R + 0.02, z, 0, 0, Math.PI / 2);
-    const steer = joint(group, s * 0.78, R, z), w = joint(steer); put(w, new THREE.TorusGeometry(R - 0.075, 0.075, 10, 26), tyre, 0, 0, 0, 0, Math.PI / 2, 0, 1, 1, 1.15); put(w, new THREE.CylinderGeometry(0.19, 0.19, 0.1, 22), trim, 0, 0, 0, 0, 0, Math.PI / 2); put(w, new THREE.SphereGeometry(0.07, 14, 8), hub, s * 0.05, 0, 0, 0, 0, 0, 0.5, 1, 1);
-    for (let k = 0; k < 5; k++) put(w, new THREE.CylinderGeometry(0.028, 0.028, 0.012, 10), floor, s * 0.051, Math.cos(k * 1.2566) * 0.125, Math.sin(k * 1.2566) * 0.125, 0, 0, Math.PI / 2); wheels.push({ steer, w, front: z > 0 }); }
-  compact(group); if (clear) guard(group); group.name = 'Pebble';
-  return { group, seatX: hand * 0.35, parked() {}, update(distance, turn) { for (const { steer, w, front } of wheels) { w.rotation.x += distance / R; if (front) steer.rotation.y = -turn * 0.45; } rim.rotation.z = -turn * 1.4; } };
 }
 
 // ---------------------------------------------------------------------------------------------- the horse
@@ -102,5 +71,5 @@ export function makeJuniper({ clear = false } = {}) {
       dock.rotation.set(haste * 0.75, sin(clock * 1.3) * 0.12, sin(clock * 0.9) * 0.1); tuft.rotation.set(haste * 0.35 + 0.05 * sin(clock * 1.7), 0, sin(clock * 1.1 + 1) * 0.14 * (1 + go)); ears.forEach((e, i) => { e.rotation.x = 0.15 - haste * 0.4 + Math.max(0, sin(clock * 0.7 + i * 2) - 0.92) * 3; });
     } };
 }
-/** One mount of a kind. side: the side traffic keeps to; code: for the 'code' style. */
-export const makeMount = (kind, { code = false, side = 'right' } = {}) => kind === 'car' ? makeConcept(makePebble({ clear: code, dark: code, side }), { dark: code, skin: code ? keepClear : m => m, seats: SEATS }) : kind === 'horse' ? (code ? makeJuniper({ clear: true }) : makeHorse(makeJuniper())) : makeBike({ clear: code, dark: code });
+/** One mount of a kind. code: for the 'code' style. */
+export const makeMount = (kind, { code = false } = {}) => kind === 'car' ? makeConcept({ dark: code, skin: code ? keepClear : m => m, seats: SEATS }) : kind === 'horse' ? (code ? makeJuniper({ clear: true }) : makeHorse()) : makeBike({ clear: code, dark: code });
