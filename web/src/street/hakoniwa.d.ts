@@ -41,3 +41,4 @@ declare module '*/street/src/boardwalk/model.js' {
   export function buildModel(o: { paint: (color: string, look: { name?: string; rough?: number; metal?: number; glow?: number }) => THREE.Material; fine?: number; night?: boolean; people?: boolean }): { group: THREE.Group; clock: number; update(dt: number): void };
 }
 declare module '*/street/src/boardwalk/parts.js' { export function surveyedGround(x: number, z: number): number; }
+declare module '*/street/src/style/screen-pictures.js' { export const SCREEN_PICTURES: string; }

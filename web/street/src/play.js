@@ -27,6 +27,9 @@ import { whoMoves } from './style/over-time.js';
 import { KINDS } from './vehicle-kinds.js';
 import { holdWall } from './style/street-glass.js';
 import { createSkyDome, advanceWind } from './style/sky.js';
+import { createFutureSky, FUTURE_LIGHT } from './style/future-sky.js';
+import { futureSteps, advanceFuture } from './future-city.js';
+import { finish as finishSteps } from './steps.js';
 import { createPuffs, leafMark, lifeTime, wind } from './life.js';
 import { createFollowRig } from './style/follow-rig.mjs';
 import { createCoasterRide } from './boardwalk/aboard.js';
@@ -49,6 +52,7 @@ const MOVE_KEYS = { ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0,
 // finish: 'takabounce' = post-processing (ambient shading, glow, colour grading) and a painted sky / 'anime' = the same plus outlines and colour steps / 'plain' = none (lighter)
 export function createGame(view, { onStatus = () => {}, onQuality = () => {}, finish = 'crisp', style = null, lite = false } = {}) {   // lite: a device with little memory (see app.js)
   const code = style === 'code';                                       // the night written over in characters, with a rider who starts on a motorcycle (code-look.js, rider.js)
+  const future = style === 'future';                                   // a night to come: a sky full of ribbons of light over it, lines of light, screens and craft in it (future-sky.js, future-city.js)
   // 'high-performance': on a laptop with two graphics chips (most Windows laptops with a GeForce or Radeon) the browser otherwise gives a page the
   // weak one built into the processor. This was written and tuned on one fast Mac; nothing in it is Mac-only, but it never asked for the fast chip.
   const renderer = new THREE.WebGLRenderer({ antialias: !lite, preserveDrawingBuffer: true, powerPreference: 'high-performance', reversedDepthBuffer: true });   // (depth: style/depth.js)
@@ -74,8 +78,10 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   let baseFov = 50, heading = 0, stuckTime = 0;
   const rig = createFollowRig();                                         // Follows as TakaBounce Campus 3D does (height follows with a lag, the view widens a little when running, the body leans)
   const controls = new OrbitControls(camera, canvas);
-  controls.enableDamping = true; controls.minDistance = 2.5; controls.maxPolarAngle = Math.PI * 0.495;
-  const pipeline = createPostPipeline(renderer, { code });
+  controls.enableDamping = true; controls.minDistance = 2.5; controls.maxPolarAngle = Math.PI * (future ? 0.62 : 0.495);
+  // under the sky to come one looks over the character's head and a little upwards, and can drag the eye down to the ground to see more of it; elsewhere, down over the shoulder
+  const aim = future ? 2.2 : 1.3, eyeAt = back => future ? -0.7 : 1.2 + back * 0.22;
+  const pipeline = createPostPipeline(renderer, { code, future });
   const warm = createWarm(renderer, pipeline, scene3, camera);       // what loads late is made ready for the graphics card before it is shown (style/warm.js)
   let skyDome = null, finishMode = finish;
   const applyFinish = () => {
@@ -218,13 +224,13 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     if (world) world.fog.density = world.fogDensity * (following ? 1 : 0.3);
     if (following) {
       controls.maxDistance = 60;
-      controls.target.copy(player.position).add(new THREE.Vector3(0, 1.3, 0));
+      controls.target.copy(player.position).add(new THREE.Vector3(0, aim, 0));
       // Put the camera in the direction with the clearest view so buildings do not hide it, and face the character the other way (where it will go)
       let best = 0, bestRun = -1;
       const walkRun = (dx, dz, limit) => { for (let d = 0.6; d <= limit; d += 0.6) if (!surface().canWalk(player.position.x + dx * d, player.position.z + dz * d, null, policy)) return d - 0.6; return limit; };
       for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2, run = Math.min(8, clearRun(player.position.x, player.position.z, Math.sin(a), Math.cos(a), 14)) + walkRun(-Math.sin(a), -Math.cos(a), 30) * 0.6; if (run > bestRun) { bestRun = run; best = a; } }
       const back = Math.min(7.5, Math.max(2.5, clearRun(player.position.x, player.position.z, Math.sin(best), Math.cos(best), 14) - 0.6));
-      camera.position.copy(controls.target).add(new THREE.Vector3(Math.sin(best) * back, 1.2 + back * 0.22, Math.cos(best) * back));
+      camera.position.copy(controls.target).add(new THREE.Vector3(Math.sin(best) * back, eyeAt(back), Math.cos(best) * back));
       player.rotation.y = heading = best + Math.PI;
       if (riding) { ride.heading = heading; ride.v = 0; }
       rig.reset({ x: player.position.x, y: player.position.y, z: player.position.z, heading });
@@ -241,11 +247,12 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     world.urbanNight?.(finishMode === 'real');
     fill.update(world);
     surfaceFinish(world.city, finishMode === 'real');                                              // swap the sky and ambient light to match the current finish
-    if (skyDome && !(quiet && finishMode !== 'plain')) { scene3.remove(skyDome.mesh); skyDome.dispose(); skyDome = null; }
+    if (skyDome && !(quiet && (future || finishMode !== 'plain'))) { scene3.remove(skyDome.mesh); skyDome.dispose(); skyDome = null; }
     const on = finishMode !== 'plain';
-    world.paintedSky.visible = !on;
+    world.paintedSky.visible = !on && !future;
+    if (future) { skyDome ??= createFutureSky(renderer, world.sunDirection, { weather: world.preset.conditions?.weather, lite }); scene3.add(skyDome.mesh); for (const name of ['Sky show', 'Stars']) { const o = world.environment.getObjectByName(name); if (o) o.visible = false; } }   // (this sky stays when the finish is switched off: it is the look itself)
     if (on) {
-      const L = { ...(FINISH_LIGHT[finishMode]?.[world.look] || {}), ...(globalThis.hakoniwaLook?.light || {}) };      // (hakoniwaLook: tuning from the console; call game.setFinish again to apply)
+      const L = { ...(future ? FUTURE_LIGHT : FINISH_LIGHT[finishMode]?.[world.look] || {}), ...(globalThis.hakoniwaLook?.light || {}) };      // (hakoniwaLook: tuning from the console; call game.setFinish again to apply)
       skyDome ??= createSkyDome(renderer, world.look, world.sunDirection, { ...world.skyTint, ...(L.sky || {}) });
       scene3.add(skyDome.mesh);
       scene3.environment = skyDome.environment; scene3.environmentIntensity = skyDome.intensity * 0.7 * (L.env ?? 1);   // less light from all round, so that shadows read as shadows
@@ -273,6 +280,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     lighten(renderer.getContext(), world.city, world.environment);   // the big shapes are kept by the graphics card alone from here on
     background(sendAhead(world)).catch(() => {});
     if (code) { if (!world.signed) world.environment.add(buildCodeSigns(world.lots || [], world.scene.buildings)); grain = streetGrain(world.scene.roads); }
+    if (future && !world.future) world.environment.add(world.future = finishSteps(futureSteps(world, { lite, from: old?.future, shift: stay && shift })));
     parkedAt = null; life.enter(world, shift && stay ? [...shift, 0] : null);
     scene3.add(world.city, world.environment);
     scene3.fog = world.fog;
@@ -285,7 +293,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       player.position.set(at[0], surface().groundAt(at[0], at[1], null), at[1]);
       heading = stay.facing; velocity = 0; grounded = true;
       if (mount && !riding) { const b = mount.group.position, x = b.x + (shift?.[0] || 0), z = b.z + (shift?.[1] || 0); if (b.y > -400 && surface().canWalk(x, z, null, policy)) park(x, z, mount.group.rotation.y); else { b.set(x, -500, z); } }   // out of the new square: F brings it
-      if (following) { controls.target.copy(player.position).add(new THREE.Vector3(0, 1.3, 0)); camera.position.copy(controls.target).add(stay.offset); rig.reset({ x: at[0], y: player.position.y, z: at[1], heading }); lastDistance = -1; }
+      if (following) { controls.target.copy(player.position).add(new THREE.Vector3(0, aim, 0)); camera.position.copy(controls.target).add(stay.offset); rig.reset({ x: at[0], y: player.position.y, z: at[1], heading }); lastDistance = -1; }
       else { controls.target.copy(stay.target); camera.position.copy(stay.target).add(stay.offset); }
       world.fog.density = world.fogDensity * (following ? 1 : 0.3);
       controls.update();
@@ -346,6 +354,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   }
   function* ready(next, shift) {
     if (code) { next.environment.add(buildCodeSigns(next.lots || [], next.scene.buildings)); next.signed = true; yield 'signs'; }
+    if (future) next.environment.add(next.future = yield* futureSteps(next, { lite, from: world.future, shift }));
     life.prepare(next); yield 'traffic'; for (const step of life.prepareKerb(next)) yield step;   // (where cars may stand along its kerbs: in small pieces)
     lighten(renderer.getContext(), next.city, next.environment); yield 'lighten';
     surfaceFinish(next.city, finishMode === 'real'); next.urbanNight?.(finishMode === 'real'); next.setQuality?.(); yield 'finish';
@@ -913,7 +922,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       world.update(dt, dipper.on ? controls.target : following ? player.position : controls.target, camera.position);
       world.foliage?.bake(renderer);                                             // the far pictures of the trees, a kind a frame (style/foliage.js)
       if (finishMode !== 'plain') stabiliseSunShadow(world.sun);
-      advanceWind(dt); skyDome?.update(camera);
+      advanceWind(dt); skyDome?.update(camera); if (future) { advanceFuture(dt); world.future?.userData.update(); }
     }
     if (!dipper.on) controls.update();
     if (world && !dipper.on) {                                                              // Keep the camera above the ground and the water (when following and when orbiting). Also lift it by what the near clipping plane needs
@@ -984,7 +993,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   function face(dx, dz, view = false) { if (!Number.isFinite(dx) || !Number.isFinite(dz) || !(dx || dz)) return false; heading = Math.atan2(dx, dz); player.rotation.y = heading;
     if (view && following && world) { const sin = Math.sin(heading), cos = Math.cos(heading), was = Math.hypot(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
       const back = Math.min(Math.max(was, 2.5), Math.max(2.5, clearRun(player.position.x, player.position.z, -sin, -cos, 14) - 0.6));
-      camera.position.set(controls.target.x - sin * back, controls.target.y + 1.2 + back * 0.22, controls.target.z - cos * back); wantDistance = camera.position.distanceTo(controls.target); lastDistance = -1; controls.update(); }
+      camera.position.set(controls.target.x - sin * back, controls.target.y + eyeAt(back), controls.target.z - cos * back); wantDistance = camera.position.distanceTo(controls.target); lastDistance = -1; controls.update(); }
     rig.reset({ x: player.position.x, y: player.position.y, z: player.position.z, heading }); return true; }
   const api = { sound, renderer, camera, controls, pipeline, player, canvas, setWorld, goTo, face, background, ready, scene: scene3, planeHeard: null,
     /** sky({ dt, camera, world, me, moving, aboard, above, tall }): called before each picture, when the camera is where it will be. It may move it, and returns what puts it back. */

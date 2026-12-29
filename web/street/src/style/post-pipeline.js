@@ -4,6 +4,7 @@
 // runs from `python3 server.py` (and Colab) with no build step or extra download.
 import * as T from 'three';
 import { createCodePass, CODE_GRADE } from './code-look.js';
+import { FUTURE_GRADE } from './future-sky.js';
 import { depthGLSL } from './depth.js';
 import { createOverTime, drift } from './over-time.js';
 import { createEye, EYE } from './eye.js';
@@ -285,7 +286,7 @@ function pass(fragmentShader, uniforms, depth = '') {
   return new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: depth + fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false });
 }
 
-export function createPostPipeline(renderer, { code = false } = {}) {
+export function createPostPipeline(renderer, { code = false, future = false } = {}) {
   const depth = depthGLSL(renderer), writing = code ? createCodePass(VERT, depth) : null; let codeTarget = null;          // the 'code' style: one more pass between the scene and the glow (code-look.js)
   let focus = null;
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), null);
@@ -353,7 +354,7 @@ export function createPostPipeline(renderer, { code = false } = {}) {
   return {
     get active() { return settings.post; }, get eyePoint() { return pupil?.point; },
     configure(next) { settings = { ...settings, ...next }; build(); },
-    setWeather(weather, finish, sun) { dim = writing ? null : { sun: weather === 'night' ? null : sun, sky: DIM[finish]?.[weather] ?? -1 }; base = { ...(WEATHER_LOOK[weather] || WEATHER_LOOK.sunny), ...(FINISH_LOOK[finish]?.[weather] || {}), ...(writing ? CODE_GRADE : {}), eye: EYE[weather] ?? EYE.sunny }; if (kept !== weather + finish) forget(); kept = weather + finish; },
+    setWeather(weather, finish, sun) { dim = writing ? null : { sun: weather === 'night' ? null : sun, sky: DIM[finish]?.[weather] ?? -1 }; base = { ...(WEATHER_LOOK[weather] || WEATHER_LOOK.sunny), ...(FINISH_LOOK[finish]?.[weather] || {}), ...(writing ? CODE_GRADE : future ? FUTURE_GRADE : {}), eye: EYE[weather] ?? EYE.sunny }; if (kept !== weather + finish) forget(); kept = weather + finish; },
     /** After a cut (another place, another hour): the picture is neither averaged with the last ones nor is the eye still used to them. */
     forget,
     /** The town was moved by a vector, and the camera with it. */
