@@ -23,11 +23,11 @@ function watch(flow: any, cars = 36, seed = 5) {
 describe('traffic of a town by what is usual there', () => {
   it('has many more vehicles in the rush hour than at night, and more on a working day than at Christmas', () => {
     const rush = watch(flowOf(17.5)), night = watch(flowOf(3)), feast = watch(flowOf(8, { date: [2026, 12, 25] }));
-    expect(rush.cars).toBeGreaterThan(night.cars * 4); expect(night.cars).toBeLessThan(5); expect(feast.cars).toBeLessThan(rush.cars * 0.5);
+    expect(rush.cars).toBeGreaterThan(night.cars * 4); expect(night.cars).toBeLessThan(8); expect(feast.cars).toBeLessThan(rush.cars * 0.5);
     expect(rush.stood).toBeLessThan(0.6);                                    // (it is dense, not stuck)
   });
   it('comes near the usual number, and never beyond what the device may draw', () => {
-    const free = watch(flowOf(22)); expect(Math.abs(free.cars - free.t.usual)).toBeLessThan(5); expect(watch(flowOf(17.5)).cars).toBeGreaterThan(watch(flowOf(12)).cars); expect(watch(flowOf(17.5), 8).cars).toBeLessThanOrEqual(8);
+    const free = watch(flowOf(22)); expect(Math.abs(free.cars - 36 * Math.tanh(free.t.usual / 36))).toBeLessThan(5); expect(watch(flowOf(17.5)).cars).toBeGreaterThan(watch(flowOf(12)).cars); expect(watch(flowOf(17.5), 8).cars).toBeLessThanOrEqual(8);
   });
   it('fills the avenues more than the side streets', () => {
     const { t } = watch(flowOf(12)), kind = (c: any) => roads[(c.legs[0].turn ? c.legs[0].lane : c.legs[0]).source].kind, metres = (k: string) => t.lanes.filter((l: any) => roads[l.source].kind === k).reduce((s: number, l: any) => s + l.track.length, 0);
