@@ -19,7 +19,7 @@ interface Town { center?: number[]; size: number; terrain?: { minElevation?: num
 export interface Moment { camera: THREE.PerspectiveCamera; world: any; me: Spot; moving: boolean; aboard: boolean; above: number; tall: number }
 export interface Heard extends Spot { far: number; prop: boolean }
 export interface Row { id: string; name: string; more: string; seen: boolean }
-interface Track { e: Entity; at: Spot; hd: number; bank: number; model: string; len: number; wide: number; colour: string; seed: number; mesh: THREE.Mesh | null; drawn: string; now: Spot; far: number; seen: boolean; born: number }
+interface Track { e: Entity; at: Spot; hd: number; bank: number; model: string; len: number; wide: number; colour: string; seed: number; mesh: THREE.Mesh | null; drawn: string; now: Spot; far: number; seen: boolean; fresh: boolean; born: number }
 
 /** A miniature of the map's, its livery painted on, with its cabin windows marked so that they can be lit. */
 const shapes = new Map<string, THREE.BufferGeometry>();
@@ -43,7 +43,7 @@ const soft = (a: number, b: number, v: number) => { const t = Math.min(1, Math.m
 
 export function createOverhead(scene: THREE.Scene, townNow: () => Town | null | undefined, onWatch: (row: Row | null) => void) {
   const group = new THREE.Group(), tracks = new Map<string, Track>(); group.name = 'Planes overhead'; scene.add(group);
-  let frame: Frame | null = null, state: 'asking' | 'ok' | 'error' | 'none' = 'asking', ahead = -Infinity, good = 0, fails = 0, timer = 0, busy = false, walls: Wall[] = [], wallsOf: object | null = null, look = 0, watched: string | null = null, seenIds = new Set<string>(), near = 0, zoom = 45, clock = 0, heard: Heard | null = null;
+  let frame: Frame | null = null, state: 'asking' | 'ok' | 'error' | 'none' = 'asking', ahead = -Infinity, good = 0, fails = 0, timer = 0, busy = false, walls: Wall[] = [], wallsOf: object | null = null, look = 0, turns = 0, watched: string | null = null, seenIds = new Set<string>(), near = 0, zoom = 45, clock = 0, heard: Heard | null = null;
   const eye: Spot = { x: 0, y: 0, z: 0 }, E = new THREE.Euler(0, 0, 0, 'YXZ'), V = new THREE.Vector3(), M = new THREE.Matrix4(), aim = new THREE.Vector3(), at = new THREE.Vector3();
 
   // the lights: a point each, never smaller than one can see
@@ -74,7 +74,7 @@ export function createOverhead(scene: THREE.Scene, townNow: () => Town | null | 
     for (const e of list) {
       if (e.kind !== 'aircraft' && e.kind !== 'helicopter') continue; told.add(e.id); const old = tracks.get(e.id); if (old) { old.e = e; continue; }
       const type = String(e.props.type ?? ''), model = e.kind === 'helicopter' ? 'heli' : aircraftModel(type, String(e.props.category ?? '')), size = aircraftSize(type), m = MODELS[model];
-      tracks.set(e.id, { e, at: spotOf(e, frame, 0, (Date.now() + ahead - e.t) / 1000), hd: e.heading ?? 0, bank: 0, model, len: size?.len ?? m.len, wide: size?.span ?? m.wide, colour: livery(String(e.props.callsign ?? '')) ?? (e.kind === 'helicopter' ? '#c25b3a' : '#7d8a94'), seed: Math.random(), mesh: null, drawn: '', now: { x: 0, y: 0, z: 0 }, far: Infinity, seen: false, born: clock });
+      tracks.set(e.id, { e, at: spotOf(e, frame, 0, (Date.now() + ahead - e.t) / 1000), hd: e.heading ?? 0, bank: 0, model, len: size?.len ?? m.len, wide: size?.span ?? m.wide, colour: livery(String(e.props.callsign ?? '')) ?? (e.kind === 'helicopter' ? '#c25b3a' : '#7d8a94'), seed: Math.random(), mesh: null, drawn: '', now: { x: 0, y: 0, z: 0 }, far: Infinity, seen: false, fresh: true, born: clock });
     }
     for (const id of [...tracks.keys()]) if (!told.has(id)) drop(id);
   }
@@ -95,13 +95,13 @@ export function createOverhead(scene: THREE.Scene, townNow: () => Town | null | 
     const ox = toX(frame, town.center[1]), oz = -toN(frame, town.center[0]), base = town.terrain?.minElevation ?? 0, night = world.look === 'night', c = world.preset?.conditions ?? {}, grey = c.weather === 'rain' || c.weather === 'snow' ? 2 : c.weather === 'cloudy' ? 1 : 0, sight = [30e3, 16e3, 9e3][grey], half = town.size / 2 - 1, blink = clock % 1.1;
     // one looks from the eye that is lent as well as from behind the figure: for things kilometres off they are the same place
     eye.x = me.x; eye.y = me.y + above; eye.z = me.z; lit.value = night ? 1.6 : 0; wallsIn(town, world); const check = (look -= dt) <= 0; if (check) look = 0.7;
-    const list = [...tracks.values()]; let nl = 0, nt = 0;
+    const list = [...tracks.values()], turnOf = list.length ? list[(turns = (turns + 1) % list.length)] : null; let nl = 0, nt = 0;
     for (const t of list) {
       const e = t.e, ground = e.props.onGround === true, to = spotOf(e, frame, 0, (Date.now() + ahead - e.t) / 1000), v = e.speed ?? 0, h = ((e.heading ?? t.hd) * Math.PI) / 180, k = 1 - Math.exp(-dt * 1.6);
       if (Math.hypot(to.x - t.at.x, to.z - t.at.z) > 4000) Object.assign(t.at, to); else { t.at.x += Math.sin(h) * v * dt; t.at.z -= Math.cos(h) * v * dt; t.at.x += (to.x - t.at.x) * k; t.at.y += (to.y - t.at.y) * k; t.at.z += (to.z - t.at.z) * k; }
       const turn = ((((e.heading ?? t.hd) - t.hd) % 360) + 540) % 360 - 180; t.hd += turn * (1 - Math.exp(-dt * 2)); t.bank += (Math.max(-0.45, Math.min(0.45, turn * 0.05)) - t.bank) * Math.min(1, dt * 1.5);
       const p = t.now; p.x = t.at.x - ox; p.z = t.at.z - oz; const floor = world.surface.heightAt(Math.max(-half, Math.min(half, p.x)), Math.max(-half, Math.min(half, p.z))); p.y = ground ? floor + 0.1 : Math.max(t.at.y - base, floor + 0.1); t.far = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z);
-      if (check) t.seen = !hidden(p, eye, walls) && t.far < sight * 1.1;
+      if (t === turnOf || t.fresh) { t.fresh = false; t.seen = t.far < sight * 1.1 && !hidden(p, eye, walls); }          // (one a picture: there may be five thousand buildings to look past)
     }
     list.sort((a, b) => a.far - b.far);
     list.forEach((t, i) => {
