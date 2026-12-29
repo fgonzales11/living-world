@@ -16,7 +16,7 @@ describe('what ambient mode shows', () => {
   it('does not keep coming back to the only plane there is', () => { const p = over({ plane: ['p1'] }); expect([1, 2, 3, 4, 5].map(() => said(p.next()))).toEqual([0, 'p1', 1, 2, 0]); });
   it('goes back over what was shown, passing by what has gone, and on from there', () => {
     const p = over({ plane: ['p1', 'p2'] }); for (let i = 0; i < 5; i++) p.next(); expect(p.here).toEqual({ k: 'spot', i: 2 }); expect(p.canBack).toBe(true);
-    expect(said(p.back(() => false))).toBe(1); expect(said(p.back(() => true))).toBe('p1'); expect(said(p.next())).toBe(2);
+    expect(said(p.back(() => false))).toBe(1); expect(said(p.back(() => true))).toBe('p1'); expect(said(p.next())).toBe(1);
   });
   it('cannot go back from the first', () => { const p = over({}); p.next(); expect(p.canBack).toBe(false); expect(p.back(() => true)).toBeNull(); expect(said(p.here)).toBe(0); });
   it('has nothing to show where there are neither views nor anything live', () => { expect(over({}, []).next()).toBeNull(); expect(said(over({ boat: ['b1'] }, []).next())).toBe('b1'); });

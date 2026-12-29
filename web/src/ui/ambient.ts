@@ -39,9 +39,9 @@ export class Programme {
     const s = this.here?.k === 'spot' || !this.spots.length ? this.live() ?? this.spot() : this.spot();
     if (s) { if (this.here) this.past = [...this.past, this.here].slice(-KEPT); this.here = s; } return s;
   }
-  /** The shot before this one, passing over what is no longer there. */
+  /** The shot before this one, passing over what is no longer there. The landmarks go on from the last one shown by then. */
   back(there: (s: Shot) => boolean): Shot | null {
-    while (this.past.length) { const s = this.past.pop()!; if (s.k !== 'spot' && !there(s)) continue; this.here = s; if (s.k === 'spot') this.at = s.i + 1; return s; }
+    while (this.past.length) { const s = this.past.pop()!; if (s.k !== 'spot' && !there(s)) continue; this.here = s; const l = [...this.past, s].reverse().find((q) => q.k === 'spot'); if (l?.k === 'spot') this.at = l.i + 1; return s; }
     return null;
   }
   get canBack() { return this.past.length > 0; }
