@@ -46,4 +46,10 @@ let same2 = 0; for (const t of [0, 7.3, 512.9, 900, 1300]) { const there = at(ot
 const cross = [{ kind: 'street', width: 10, points: [[-100, 0], [100, 0]] }, { kind: 'street', width: 10, points: [[0, -100], [0, 100]] }], onRoad = (x, z) => Math.abs(z) < 5 || Math.abs(x) < 5, runs = kerbLines(cross, 150, onRoad, () => 0);
 assert.equal(runs.length, 8); for (const p of runs.flat()) assert.ok(onRoad(p[0], p[2]) && !(Math.abs(p[0]) < 4.5 && Math.abs(p[2]) < 4.5));
 assert.equal(futureHour(12), 22); assert.equal(futureHour(23), 23); assert.equal(futureHour(2), 2);
+{ // walking from square to square, those left behind are let go
+  const { setFlagsFromString } = await import('node:v8'), { runInNewContext } = await import('node:vm'), { futureSteps } = await import('../src/future-city.js'), { finish } = await import('../src/steps.js'); setFlagsFromString('--expose-gc'); const gc = runInNewContext('gc'), gone = [];
+  const square = () => ({ scene: { size: 400, origin: [0, 0], buildings: [], roads: [roads[0]] }, lots: [], surface: { heightAt: flat, groundAt: flat, classAt: () => 0 } }); let last = finish(futureSteps(square()));
+  for (let i = 0; i < 4; i++) { gone.push(new WeakRef(last.userData)); last = finish(futureSteps(square(), { from: last, shift: [0, 0] })); }
+  for (let i = 0; i < 3; i++) { await new Promise(r => setTimeout(r, 5)); gc(); } assert.ok(last.userData.ways.length); assert.equal(gone.filter(r => r.deref()).length, 0, 'the squares before are not kept');
+}
 console.log('future city: ok');

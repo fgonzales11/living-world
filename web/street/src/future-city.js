@@ -218,6 +218,8 @@ function buildCraft(ways) {
   group.userData.update(); return group;
 }
 
+/** Made out here, because it is kept with the square: made inside futureSteps it would hold on to all that is there, the square before included, and that one to the one before it. */
+const heightsOf = surface => (x, z) => surface.heightAt(x, z);
 /** Everything of the above for a town, a piece at a time (steps.js). from, shift: that of the square one comes from, and what is added to its places. Returns a group for its surroundings; userData.update moves the craft. */
 export function* futureSteps(world, { lite = false, from = null, shift = null } = {}) {
   const { scene, surface, lots = [] } = world, half = scene.size / 2, origin = scene.origin || null, group = new THREE.Group(); group.name = 'Future city';
@@ -231,7 +233,7 @@ export function* futureSteps(world, { lite = false, from = null, shift = null } 
   const ways = [...all.filter(w => w.old), ...all.filter(w => !w.old)].slice(0, lite ? 5 : 14);                                      // (first the streets that had craft in the square before, or those would vanish before one's eyes)
   // the two squares may count heights from different zeros: what one ground lies above the other
   const rises = ways.filter(w => w.old).map(w => surface.heightAt(w.old.x, w.old.z) - before.heightAt(w.old.x - shift[0], w.old.z - shift[1])).filter(Number.isFinite).sort((a, b) => a - b), zero = rises.length ? before.zero + rises[rises.length >> 1] : 0;
-  const heightAt = (x, z) => surface.heightAt(x, z), inside = v => Math.min(half - 0.5, Math.max(0.5 - half, v)), topOf = (x, z) => surface.groundAt(inside(x), inside(z), 1e4);
+  const heightAt = heightsOf(surface), inside = v => Math.min(half - 0.5, Math.max(0.5 - half, v)), topOf = (x, z) => surface.groundAt(inside(x), inside(z), 1e4);
   const houses = scene.buildings.map((b, i) => ({ ring: b.rings[0], top: Math.max(baseOf(i, b.rings[0]), ...b.rings[0].map(p => heightAt(p[0], p[1])).filter(Number.isFinite)) + b.height + (b.roofPlanes?.length ? 4 : 0) }));
   world.city?.getObjectByName('Hung bridges')?.traverse(o => { const p = o.geometry?.getAttribute('position')?.array; if (p) for (let i = 0; i < p.length; i += 9) if (Math.abs(p[i]) < half && Math.abs(p[i + 2]) < half) houses.push({ ring: [[p[i], p[i + 2]], [p[i + 3], p[i + 5]], [p[i + 6], p[i + 8]]], top: Math.max(p[i + 1], p[i + 4], p[i + 7]) }); });
   yield* laneSteps(ways, topOf, houses, zero, half);
