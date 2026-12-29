@@ -53,5 +53,10 @@ describe('the bodies and the hour', () => {
       // the volume inside its faces, which is a good part of the box about it only if they are wound outward
       const p = g.getAttribute('position'), I = g.index!.array; let V = 0; for (let i = 0; i < I.length; i += 3) { const [a, b, c] = [I[i], I[i + 1], I[i + 2]].map((q) => [p.getX(q), p.getY(q), p.getZ(q)]); V += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6; } expect(V / (L * W * H)).toBeGreaterThan(k === 3 ? 0.12 : 0.4); });
   });
-  it('take a season chosen for the light as its month, on the same day of the week', () => { const t = Date.UTC(2026, 11, 29, 13), a = momentFor(t, 'America/New_York', null, 'rain'), b = momentFor(t, 'America/New_York', 'summer', 'rain'); expect([a.w.month, a.w.dow, a.w.hour, a.wx]).toEqual([12, 2, 8, 'rain']); expect([b.w.month, b.w.dow, b.wx]).toEqual([7, 2, 'clear']); });
+  it('take a season by the hemisphere: summer in Sydney is January, and near the equator the month stays', () => {
+    const t = Date.UTC(2026, 9, 14, 2), at = (season: string, tz: string, lat: number) => { const { w } = momentFor(t, tz, season, 'clear', lat); return [w.month, w.dow]; }, dow = momentFor(t, 'Australia/Sydney', null, 'clear', -33.87).w.dow;
+    expect(['spring', 'summer', 'autumn', 'snow'].map((s) => at(s, 'Australia/Sydney', -33.87))).toEqual([[10, dow], [1, dow], [4, dow], [7, dow]]);
+    expect(['summer', 'snow'].map((s) => at(s, 'Asia/Singapore', 1.35)[0])).toEqual([10, 10]); expect(at('summer', 'Europe/London', 51.5)[0]).toBe(7);
+  });
+  it('take a season chosen for the light as its month, on the same day of the week', () => { const t = Date.UTC(2026, 11, 29, 13), a = momentFor(t, 'America/New_York', null, 'rain', 40.7), b = momentFor(t, 'America/New_York', 'summer', 'rain', 40.7); expect([a.w.month, a.w.dow, a.w.hour, a.wx]).toEqual([12, 2, 8, 'rain']); expect([b.w.month, b.w.dow, b.wx]).toEqual([7, 2, 'clear']); });
 });

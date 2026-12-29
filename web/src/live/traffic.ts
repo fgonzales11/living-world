@@ -11,7 +11,7 @@ import { Vehicles } from '../engine/vehicles.ts';
 import type { Engine } from '../engine/engine.ts';
 import { regionOf } from '../street/region.ts';
 import { flowAt, hireAt, momentAt, onDay, placeFor, roadAt, say, type Flow, type Moment, type Place, type Road } from '../../street/src/flow.js';
-import { CABS } from '../../street/src/town-flow.js';
+import { CABS, dayFor, type Day } from '../../street/src/town-flow.js';
 import type { Clock } from '../ui/clock.ts';
 import { layer } from './layers.ts';
 import type { Live } from './store.ts';
@@ -25,10 +25,10 @@ const TRUCKS = [0.6, 0.8, 1.3], BUSES = [0.5, 1.5, 0.3], TAXIS = [0.9, 1.15, 0.4
 
 /** Taxis that are one colour, in linear light. Elsewhere they are painted as other cars are. */
 export function taxiColour(p: Pick<Place, 'country' | 'city'>): THREE.Color | null { const c = CABS[p.city ?? ''] ?? CABS[p.country]; return c ? new THREE.Color(c) : null; }
-/** The moment the light stands for, and the weather. A season chosen in the light panel is a month of its own, on the same day of the week. */
-export function momentFor(t: number, tz: string, preview: string | null, wx?: string): { w: Moment; wx: string } {
-  let w = momentAt(t, tz); const m = ({ spring: 4, summer: 7, autumn: 10, snow: 1 } as Record<string, number>)[preview ?? ''];
-  if (m && m !== w.month) { const dow = w.dow; let d = 14; while (onDay(w.year, m, d, 0).dow !== dow) d++; w = onDay(w.year, m, d, w.hour); } return { w, wx: preview === 'snow' || preview === 'rain' || preview === 'fog' ? preview : m ? 'clear' : wx ?? 'clear' };
+/** The moment the light stands for, and the weather. A season chosen in the light panel is a month of its own, by the hemisphere as in the street view, on the same day of the week. */
+export function momentFor(t: number, tz: string, preview: string | null, wx: string | undefined, lat: number): { w: Moment; wx: string } {
+  const season = preview === 'snow' ? 'winter' : preview === 'spring' || preview === 'summer' || preview === 'autumn' ? preview : null, now = momentAt(t, tz), d: Day = [now.year, now.month, now.day], day = dayFor(d, season, lat);
+  return { w: day.join() === d.join() ? now : onDay(...day, now.hour), wx: preview === 'snow' || preview === 'rain' || preview === 'fog' ? preview : season ? 'clear' : wx ?? 'clear' };
 }
 /** Of the pairs of cells, how many must hold one long vehicle for a share of all vehicles to be long, at a density. In whole 4096ths, which a graphics card holds exactly. */
 export function longShare(share: number, density: number, cell: number) { const p = Math.min(0.97, Math.max(0.01, density * cell)), two = 1 - (1 - p) ** 2; return Math.round((4096 * 2 * p * share) / (two * (1 - share) + 2 * p * share)) / 4096; }
@@ -43,7 +43,7 @@ export class Traffic {
   /** Speeds a feed reports now, against an empty road's, or null where none does. */
   private observed(): number | null { let s = 0, n = 0; for (const e of this.live.entities.values()) if (e.kind === 'roadsegment' && typeof e.props.ratio === 'number') { s += e.props.ratio; n++; } return n > 5 ? s / n : null; }
   private ask() {
-    const c = this.clock, { w, wx } = momentFor(c.lightTime(), CITY.tz, c.preview, c.weather()?.wx), f = (this.flow = flowAt(this.place, w, wx)), H = T.uHub.value, at = this.en.rig.focus, away = Math.hypot(at.x - H.x, at.z - H.y) / 1000, seen = this.observed(), to = this.to;
+    const c = this.clock, { w, wx } = momentFor(c.lightTime(), CITY.tz, c.preview, c.weather()?.wx, CITY.center.lat), f = (this.flow = flowAt(this.place, w, wx)), H = T.uHub.value, at = this.en.rig.focus, away = Math.hypot(at.x - H.x, at.z - H.y) / 1000, seen = this.observed(), to = this.to;
     // the same number of cars an hour at another speed stand closer or farther apart
     const usual = (f.highway.speed / f.highway.free + f.arterial.speed / f.arterial.free) / 2, slow = seen === null ? 1 : Math.min(1.5, Math.max(0.35, seen / usual)), hire = hireAt(f, away).marked;   // (those that look it: a car called by telephone is a car like any other)
     ROADS.forEach((r, i) => {

@@ -13,4 +13,4 @@ declare module '*/street/src/flow.js' {
   export function hireAt(flow: Flow, away?: number): { all: number; marked: number };
   export function say(flow: Flow, w: Moment): string;
 }
-declare module '*/street/src/town-flow.js' { export const CABS: Record<string, string>; }
+declare module '*/street/src/town-flow.js' { export const CABS: Record<string, string>; export type Day = [year: number, month: number, day: number]; export function dayFor(date: Day, season: string | null, lat: number): Day; }
