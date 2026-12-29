@@ -77,6 +77,8 @@ const [here, live] = await Promise.all([sky(), install({ lat, lon, half, tiles: 
   }
   throw e;
 });
+/** The credit for the aerial photographs goes between these once it is known whose they are (they print as nothing). */
+const AERIAL = '', AERIAL_END = '\u200b';
 const reach = half * 1000, mLat = 111320, mLon = 111320 * Math.cos((lat * Math.PI) / 180);
 (globalThis as Record<string, unknown>).__LIVE_ENV__ = here.env;
 // a built page reads __LIVE_CITY__ (Vite writes that name in place of __CITY__); the dev server defines __CITY__ itself as a global, before this runs
@@ -101,6 +103,10 @@ void import('./feeds.ts').then((m) => m.mount({ lat, lon, half }, (globalThis as
 void import('./cams.ts').then((m) => m.mount({ lat, lon, half }, (globalThis as any).lb.live));
 void import('./more.ts').then((m) => m.mount({ lat, lon, half }, (globalThis as any).lb));
 void import('./goto.ts').then((m) => m.mount({ lat, lon, half, name }, kept));
-void import('./imagery.ts').then((m) => m.mount({ lat, lon, half }));
+void import('./imagery.ts').then((m) => m.mount({ lat, lon, half }, (from) => {
+  // the credits name the photographs that this place turned out to have
+  const c = (globalThis as any).__LIVE_CITY__.text.credits as (string | [string, string])[], i = c.indexOf(AERIAL), end = c.indexOf(AERIAL_END);
+  if (i >= 0 && end > i) c.splice(i + 1, end - i - 1, '; aerial imagery: ', ...from.flatMap((p, k): (string | [string, string])[] => [k ? ', ' : '', p.credit, ` (${p.terms})`]));
+}));
 { const s = guide?.tour.stops.find((q) => q.n === SIGN); if (s) void import('./sign.ts').then((m) => m.mount((globalThis as any).lb.e, s.x, s.z)); }
 { const at = boardwalkIn(lat, lon, reach); if (at) void import('./boardwalk.ts').then((m) => m.mount((globalThis as any).lb.e, at[0], at[1])); }

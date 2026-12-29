@@ -8,6 +8,7 @@ import { futureForm, shipLight } from './futureships.ts';
 import { COMMON_FRAG, COMMON_VERT } from '../engine/env.ts';
 import { aircraftModel, aircraftSize, hullOf, skyY } from './sizes.ts';
 import { liveCity } from '../offline.ts';
+import { livery } from './liveries.ts';
 
 export class Path {
   s: Float32Array; len: number; n: number;
@@ -22,7 +23,6 @@ export interface RailRoute { color: string; name: string; type: string; lines: P
 /** Rendered state of one moving thing. Displayed position chases observed fixes; it never invents new ones. */
 export interface Track { e: Entity; kind: EntityKind; x: number; y: number; z: number; hd: number; path: Path | null; s: number; s0: number; s1: number; x0: number; z0: number; y0: number; x1: number; z1: number; y1: number; t0: number; T: number; sgn: number; lastFix: number; gap: number; u: number; vx: number; vz: number; vy: number; seed: number; color: THREE.Color; model: string; born: number; trail: Float32Array; tn: number; ti: number; tt: number; fade: number; speed: number; fixes: number; /** metres: how long and how wide it is */ len: number; wide: number }
 const DR = new Set<EntityKind>(['aircraft', 'helicopter', 'vessel']);
-const AIRLINE: [RegExp, string][] = [[/^JBU/, '#1b4f9c'], [/^DAL|^EDV/, '#a3132f'], [/^AAL|^RPA|^ENY|^JIA|^PDT/, '#2f66a8'], [/^UAL/, '#12418c'], [/^SWA/, '#e0a526'], [/^NKS/, '#e5c419'], [/^FFT/, '#2c7a4b'], [/^KAP/, '#2a6ca0'], [/^BAW/, '#1f3c7d'], [/^DLH/, '#1b2f5f'], [/^AFR/, '#2a3f8f'], [/^EIN/, '#1d8a6b'], [/^ICE/, '#173a72'], [/^UAE/, '#b4232c'], [/^QTR/, '#6b2140'], [/^THY/, '#b3202b'], [/^FDX/, '#5b2c86'], [/^UPS/, '#5c3b1e'], [/^ACA|^JZA/, '#b3202b'], [/^VIR/, '#a8182f'], [/^KLM/, '#2f9fd0'], [/^TAP/, '#2e8a4e'], [/^SAS/, '#23357a'], [/^IBE/, '#c8872a'], [/^HAL/, '#5b2a7a'], [/^ASA/, '#1d4f72']];
 
 export class Fleet {
   tracks = new Map<string, Track>(); rail: Record<string, RailRoute> = {}; bus: Record<string, Path[]> = {}; group = new THREE.Group(); private batch = new Map<string, Batch>(); hidden = new Set<string>(); selected: string | null = null; hover: string | null = null; trails = true; xray = 0; playback = 1; lines: THREE.Group = new THREE.Group(); private dots: THREE.Points; private dotN = 0; private trailMesh: THREE.LineSegments; private wake: THREE.InstancedMesh; private wakeN = 0; /** the light a ship of the futuristic basemap throws on the water about it */ private pool: THREE.InstancedMesh; private poolN = 0; private K = new THREE.Color(); visible: Track[] = []; show: (t: Track) => boolean = () => true; stationsY = new Map<string, number>();
@@ -64,7 +64,7 @@ export class Fleet {
   }
   private style(t: Track) {
     const e = t.e, p = e.props, cs = String(p.callsign ?? ''); let c = String(p.color ?? '');
-    switch (e.kind) { case 'subway': t.model = 'subway'; break; case 'lightrail': t.model = 'trolley'; break; case 'commuter': t.model = 'coach'; c ||= '#80276C'; break; case 'amtrak': t.model = 'coach'; c ||= '#1c5c8c'; break; case 'bus': t.model = 'bus'; c ||= '#FFC72C'; break; case 'silverline': t.model = 'artic'; c = '#8a959c'; break; case 'shuttle': t.model = 'shuttle'; c ||= '#b5653a'; break; case 'ferry': t.model = 'ferry'; c = '#2f86a6'; break; case 'helicopter': t.model = 'heli'; c ||= '#c25b3a'; break; case 'aircraft': t.model = aircraftModel(String(p.type ?? ''), String(p.category ?? '')); c = AIRLINE.find(([r]) => r.test(cs))?.[1] ?? c; c ||= '#7d8a94'; break;
+    switch (e.kind) { case 'subway': t.model = 'subway'; break; case 'lightrail': t.model = 'trolley'; break; case 'commuter': t.model = 'coach'; c ||= '#80276C'; break; case 'amtrak': t.model = 'coach'; c ||= '#1c5c8c'; break; case 'bus': t.model = 'bus'; c ||= '#FFC72C'; break; case 'silverline': t.model = 'artic'; c = '#8a959c'; break; case 'shuttle': t.model = 'shuttle'; c ||= '#b5653a'; break; case 'ferry': t.model = 'ferry'; c = '#2f86a6'; break; case 'helicopter': t.model = 'heli'; c ||= '#c25b3a'; break; case 'aircraft': t.model = aircraftModel(String(p.type ?? ''), String(p.category ?? '')); c = livery(cs) ?? c; c ||= '#7d8a94'; break;
       case 'vessel': t.model = hullOf(String(p.class ?? 'other'), Number(p.length) || 0, Number(p.beam) || 0).model; c ||= ({ cargo: '#3a5a7a', container: '#3a5a7a', tanker: '#9a4a38', tug: '#c98a2b', cruise: '#2f6da8', sailing: '#e8dcc0', fishing: '#3d7d78' } as any)[String(p.class)] ?? '#56707f'; break; }
     if (c) t.color.set(c);
     const m = MODELS[t.model], a = e.kind === 'aircraft' || e.kind === 'helicopter' ? aircraftSize(String(p.type ?? '')) : undefined, v = e.kind === 'vessel' ? hullOf(String(p.class ?? 'other'), Number(p.length) || 0, Number(p.beam) || 0) : undefined;
