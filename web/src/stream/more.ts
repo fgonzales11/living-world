@@ -16,9 +16,9 @@ import type { App } from '../ui/app.ts';
 import { noFeed } from './feeds.ts';
 
 interface Where { lat: number; lon: number; half: number }
-interface Kind { kind: string; layers: string[]; sources: string[]; every: number; /** how long an answer is still shown when no newer one comes */ keep: number; here: (w: Where) => boolean }
+interface Kind { kind: string; layers: string[]; /** a layer of another feed that this one adds to: it is a reason to ask, but its note is not this feed's */ also?: string; sources: string[]; every: number; /** how long an answer is still shown when no newer one comes */ keep: number; here: (w: Where) => boolean }
 export const KINDS: Kind[] = [
-  { kind: 'transit', layers: ['rail', 'commuter', 'bus'], sources: ['transit'], every: 15e3, keep: 120e3, here: (w) => hasTransit(w.lat, w.lon, w.half) },
+  { kind: 'transit', layers: ['rail', 'commuter', 'bus'], also: 'sea', sources: ['transit'], every: 15e3, keep: 120e3, here: (w) => hasTransit(w.lat, w.lon, w.half) },
   { kind: 'bikes', layers: ['bikes'], sources: ['citybikes'], every: 60e3, keep: 15 * 60e3, here: () => true },
   { kind: 'hazards', layers: ['weatheralerts'], sources: ['nws-alerts'], every: 2 * 60e3, keep: 30 * 60e3, here: (w) => nearStates(w.lat, w.lon) },
   { kind: 'water', layers: ['buoys'], sources: ['noaa-tides', 'usgs-rivers'], every: 6 * 60e3, keep: 3600e3, here: (w) => nearStates(w.lat, w.lon) },
@@ -32,7 +32,7 @@ export function mount(w: Where, { live, app }: { live: Live; app: App }) {
   app.setNames(NAMES); const clocks: (() => void)[] = [];
   for (const k of KINDS) {
     if (!k.here(w)) continue;
-    const ls = k.layers.map(layer), on = () => ls.some((l) => l.on), note = (s?: string) => { let moved = false; for (const l of ls) if (l.note !== s) { l.note = s; moved = true; } if (moved) app.layersChanged(); };
+    const ls = k.layers.map(layer), asked = k.also ? [...ls, layer(k.also)] : ls, on = () => asked.some((l) => l.on), note = (s?: string) => { let moved = false; for (const l of ls) if (l.note !== s) { l.note = s; moved = true; } if (moved) app.layersChanged(); };
     for (const l of ls) l.remote = true;   // fetched while switched on, so listed though it holds nothing yet
     let timer = 0, due = 0, busy = false, good = 0, fails = 0, gone = false; const heard = new Map<string, number>();
     /** Put an answer on the map, in place of the one before. */
