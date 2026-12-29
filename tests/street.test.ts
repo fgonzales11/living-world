@@ -11,6 +11,7 @@ type Pt = [number, number];
 describe('the address of a street', () => {
   it('reads where, when and how large', () => expect(readStart('?at=48.857,2.359&name=Paris&size=430&hour=18.6&weather=rain&season=autumn')).toEqual({ at: { lat: 48.857, lon: 2.359 }, name: 'Paris', size: 450, hour: 18.5, weather: 'rain', season: 'autumn', matrix: false, wind: null, incident: null }));
   it('asks for a place when there is none, or none on earth', () => { for (const q of ['', '?at=', '?at=paris', '?at=95,10', '?at=10']) expect(readStart(q).at).toBeNull(); });
+  it('takes a date, and the season from it unless one is named', () => { expect(readStart('?at=40,-74&date=2026-12-25')).toMatchObject({ date: [2026, 12, 25], season: 'winter' }); expect(readStart('?at=40,-74&date=2026-12-25&season=summer').season).toBe('summer'); expect(readStart('?at=40,-74&date=soon').date).toBeUndefined(); });
   it('ignores what it does not know', () => expect(readStart('?at=0,0&weather=frogs&season=x&hour=noon')).toMatchObject({ at: { lat: 0, lon: 0 }, hour: null, weather: null, season: null }));
 });
 

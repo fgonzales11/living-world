@@ -25,7 +25,7 @@ export function readStart(query: string, side = SIDE): Start {
   return {
     wind: matrix ? null : windOf(q.get('wind')) ?? (incident ? WIND.windy : null), incident,
     matrix, ...(date ? { date } : {}), ...(q.get('ride') === 'giant-dipper' && !matrix ? { ride: 'giant-dipper' as const } : {}), at: ride ? { ...ride } : ok ? { lat: at[0], lon: at[1] } : null, name: (q.get('name') ?? '').trim().slice(0, 60), size: Number.isFinite(size) ? Math.min(1000, Math.max(100, Math.round(size / 50) * 50)) : side,
-    hour: matrix ? 22 : q.get('hour') && Number.isFinite(hour) ? Math.round((((hour % 24) + 24) % 24) * 4) / 4 : null, weather: matrix ? 'after' : pick(q.get('weather'), WEATHER), season: pick(q.get('season'), SEASON),
+    hour: matrix ? 22 : q.get('hour') && Number.isFinite(hour) ? Math.round((((hour % 24) + 24) % 24) * 4) / 4 : null, weather: matrix ? 'after' : pick(q.get('weather'), WEATHER), season: pick(q.get('season'), SEASON) ?? (date && ok ? seasonAt(Date.UTC(date[0], date[1] - 1, date[2]), at[0]) : null),
   };
 }
 /**
