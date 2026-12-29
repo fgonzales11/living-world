@@ -80,12 +80,12 @@ describe('people', () => {
     for (const w of ways.walks) if (next() < 0.5) { const tr = track(w.pts), d = 5 + next() * Math.max(0, tr.length - 10), a = placeOn(tr, d), b = placeOn(tr, d + 0.5), side = (next() - 0.5) * 0.8; still.push({ x: a[0] + (b[1] - a[1]) * 2 * side, z: a[1] - (b[0] - a[0]) * 2 * side, y: a[0] * 0.05, heading: next() * 6, v: 0 }); }
     expect(still.length).toBeGreaterThan(20);
     const t = makeTraffic({ ...TRAFFIC, cars: 0, people: 60, peopleNear: 0, peopleFar: 240, peopleGone: 400, peopleFull: Infinity }, dice(11)); t.enter({ ...where, still }, null, ways);
-    let through = 0, each = 0, seen = 0, speed = 0;
-    run(t, 300, me(44, 40), () => { const P = t.people; for (let a = 0; a < P.length; a++) { seen++; speed += P[a].v; for (const o of still) if (Math.hypot(P[a].x - o.x, P[a].z - o.z) < 0.3) through++; for (let b = a + 1; b < P.length; b++) if (Math.hypot(P[a].x - P[b].x, P[a].z - P[b].z) < 0.3) each++; } });
+    let through = 0, each = 0, seen = 0, speed = 0; const close = (x: number, z: number) => x < 0.3 && x > -0.3 && x * x + z * z < 0.09;   // (nearer than 0.3 m; millions of pairs, for which Math.hypot took a quarter of the test's time)
+    run(t, 300, me(44, 40), () => { const P = t.people; for (let a = 0; a < P.length; a++) { seen++; speed += P[a].v; const { x, z } = P[a]; for (const o of still) if (close(x - o.x, z - o.z)) through++; for (let b = a + 1; b < P.length; b++) if (close(x - P[b].x, z - P[b].z)) each++; } });
     expect(t.people.length).toBeGreaterThan(30); expect(seen).toBeGreaterThan(200000);
     expect(through / seen, 'walking through someone who stands').toBeLessThan(2e-5); expect(each / seen, 'walking through each other').toBeLessThan(5e-5);   // (before: about 2e-3 and 2e-4)
     expect(speed / seen).toBeGreaterThan(1.05);                              // and nobody is held up by it
-  });
+  }, 60_000);   // five minutes of walking, sixty people: 8 to 14 seconds of work on GitHub's machines
   it('walk on the pavements, step aside, and are never walked through', () => {
     const t = makeTraffic({ ...TRAFFIC, cars: 0 }, dice(7)); t.enter(town()); run(t, 120, me(), () => { for (const p of t.people) { const to = Math.min(...[-160, -80, 0, 80, 160].flatMap((a) => [Math.abs(p.x - a), Math.abs(p.z - a)])); expect(to).toBeGreaterThan(2.6); } });
     expect(t.people.length).toBe(TRAFFIC.people); const p = t.people[0], at = me(p.x + Math.sin(p.heading) * 3, p.z + Math.cos(p.heading) * 3); expect(t.blocks(p.x, p.z, p.y, at)).toBe(true); expect(t.blocks(at.x, at.z, p.y, at)).toBe(false);

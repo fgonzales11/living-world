@@ -18,7 +18,7 @@ let open: HTMLDialogElement | null = null;
 
 export function enterStreet(engine: Engine, clock: Clock, app: Fly, at: { lat: number; lon: number; name?: string }) {
   if (open) return;
-  const name = at.name ?? (/°/.test(CITY.name) ? '' : CITY.name), q = new URLSearchParams({ at: `${at.lat.toFixed(6)},${at.lon.toFixed(6)}`, hour: clock.lightHour().toFixed(2), weather: streetWeather(clock.weather()), season: seasonAt(clock.now(), at.lat) });
+  const name = at.name ?? (/°/.test(CITY.name) ? '' : CITY.name), q = new URLSearchParams({ at: `${at.lat.toFixed(6)},${at.lon.toFixed(6)}`, hour: clock.lightHour().toFixed(2), weather: streetWeather(clock.weather()), season: seasonAt(clock.now(), at.lat), date: new Intl.DateTimeFormat('en-CA', { timeZone: CITY.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(clock.now()) });
   if (name) q.set('name', name); if (engine.basemap === 'matrix' || engine.basemap === 'futuristic') q.set('basemap', engine.basemap);   // these two have streets of their own, always by night (walk.ts)
   if (isTouch()) { leave(engine); location.href = 'street.html?' + q; return; }
   const frame = h('iframe', { title: name ? `${name} at street level` : 'Street level', allow: 'fullscreen' }), dialog = h('dialog', { class: 'street', 'aria-label': name ? `Walk in ${name}` : 'Walk here' }, frame);

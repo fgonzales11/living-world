@@ -47,3 +47,9 @@ export function tell(e: Entity, p: Spot, eye: Spot): { name: string; more: strin
   more.push(`${km < 10 ? km.toFixed(1) : Math.round(km)} km to the ${wayTo(p, eye)}`);
   return { name: e.label, more: more.join(' · ') };
 }
+
+/** Which planes are drawn when there are more than `most`: only those near enough to be seen at all, the one being watched before all others, then those in the air, nearest first. One on the ground is no more than a speck beyond 2.5 km. */
+export function drawn<T extends { far: number; e: { id: string; props: { onGround?: unknown } } }>(list: T[], sight: number, most: number, watched: string | null): T[] {
+  const down = (t: T) => t.e.props.onGround === true, turn = (t: T) => (t.e.id === watched ? 0 : down(t) ? 2 : 1);
+  return list.filter((t) => t.far < sight * 1.3 && !(down(t) && t.far > 2500)).sort((a, b) => turn(a) - turn(b) || a.far - b.far).slice(0, most);
+}

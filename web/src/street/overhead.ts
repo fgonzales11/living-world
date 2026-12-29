@@ -10,7 +10,7 @@ import { livery } from '../live/liveries.ts';
 import { MODELS } from '../live/models.ts';
 import { aircraftModel, aircraftSize } from '../live/sizes.ts';
 import { makeFrame, toN, toX, type Frame } from '../stream/frame.ts';
-import { hidden, onShell, spotOf, tell, type Spot, type Wall } from './sightline.ts';
+import { drawn, hidden, onShell, spotOf, tell, type Spot, type Wall } from './sightline.ts';
 
 const EVERY = 5000, KEEP = 60e3, MOST = 30, LIGHTS = 6, BITS = 10, TRAIL_FROM = 8500;
 interface Town { center?: number[]; size: number; terrain?: { minElevation?: number } | null; buildings?: { height?: number | null; rings: [number, number][][] }[]; around?: { buildings: { list: number[][] } } }
@@ -103,10 +103,9 @@ export function createOverhead(scene: THREE.Scene, townNow: () => Town | null | 
       const p = t.now; p.x = t.at.x - ox; p.z = t.at.z - oz; const floor = world.surface.heightAt(Math.max(-half, Math.min(half, p.x)), Math.max(-half, Math.min(half, p.z))); p.y = ground ? floor + 0.1 : Math.max(t.at.y - base, floor + 0.1); t.far = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z);
       if (t === turnOf || t.fresh) { t.fresh = false; t.seen = t.far < sight * 1.1 && !hidden(p, eye, walls); }          // (one a picture: there may be five thousand buildings to look past)
     }
-    list.sort((a, b) => a.far - b.far);
-    list.forEach((t, i) => {
-      const ground = t.e.props.onGround === true, on = i < MOST && t.far < sight * 1.3 && !(ground && t.far > 2500); if (!on) { if (t.mesh) t.mesh.visible = false; return; }
-      const p = t.now, s = onShell(p, camera.position), vy = Number(t.e.props.vr ?? 0) || 0, up = p.y - eye.y, heli = t.e.kind === 'helicopter', jet = !heli && t.model !== 'ga' && t.model !== 'prop', down = MODELS[t.model + '+'] && (ground || up < (vy > 1 ? 120 : 600)) ? t.model + '+' : t.model;
+    for (const t of list) if (t.mesh) t.mesh.visible = false;
+    drawn(list, sight, MOST, watched).forEach((t) => {
+      const ground = t.e.props.onGround === true, p = t.now, s = onShell(p, camera.position), vy = Number(t.e.props.vr ?? 0) || 0, up = p.y - eye.y, heli = t.e.kind === 'helicopter', jet = !heli && t.model !== 'ga' && t.model !== 'prop', down = MODELS[t.model + '+'] && (ground || up < (vy > 1 ? 120 : 600)) ? t.model + '+' : t.model;
       if (t.drawn !== down) { t.drawn = down; const g = shape(down, t.colour); if (t.mesh) t.mesh.geometry = g; else { t.mesh = new THREE.Mesh(g, skin()); t.mesh.frustumCulled = false; t.mesh.renderOrder = 2; group.add(t.mesh); } }
       const m = t.mesh!, size = MODELS[down], fade = Math.exp(-t.far / sight) * Math.min(1, (clock - t.born) * 0.7), climb = ground ? 0 : Math.atan2(vy, Math.max(30, t.e.speed ?? 0)); m.visible = true; (m.material as THREE.MeshStandardMaterial).opacity = Math.min(1, fade * 1.35);
       E.set(ground ? 0 : Math.max(-0.12, Math.min(0.3, climb + (heli ? 0 : up < 900 ? 0.09 : 0.03))), (-t.hd * Math.PI) / 180, ground ? 0 : -t.bank); m.rotation.copy(E); m.position.set(s.x, s.y, s.z); m.scale.set(t.wide / size.wide, t.len / size.len, t.len / size.len).multiplyScalar(s.k); m.updateMatrixWorld(); M.copy(m.matrixWorld);

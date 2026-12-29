@@ -91,7 +91,7 @@ export interface Way { p: Float32Array; cost: number }
 /** The streets drawn in a ground tile, read back from its ribbons: two corners a step, left and right of the middle. Points a straight line passes within a metre of are left out. */
 export function streets(s: Sections, cx: number, cz: number): Way[] {
   const P: Int16Array | undefined = s.op, A: Uint8Array = s.oa, out: Way[] = []; if (!P) return out;
-  let run: number[] = [], mat = -1, at = 0; const cost = (m: number) => (m === MATS.avenue ? 1 : m === MATS.street ? 2.2 : 0);
+  let run: number[] = [], mat = -1, at = 0, lx = 0, lz = 0; const cost = (m: number) => (m === MATS.avenue ? 1 : m === MATS.street ? 2.2 : 0);
   const end = () => { if (run.length >= 4) out.push({ p: Float32Array.from(run), cost: cost(mat) }); run = []; };
   const push = (x: number, z: number) => {
     const n = run.length; if (n >= 4) { const ax = run[n - 4], az = run[n - 3], dx = x - ax, dz = z - az, L = Math.hypot(dx, dz) || 1; if (L < 250 && Math.abs((run[n - 2] - ax) * dz - (run[n - 1] - az) * dx) / L < 1) { run[n - 2] = x; run[n - 1] = z; return; } }
@@ -99,7 +99,9 @@ export function streets(s: Sections, cx: number, cz: number): Way[] {
   };
   for (let v = 0; v + 1 < P.length / 4; v++) {
     const a = v * 4, b = a + 4, m = A[a]; if (!cost(m) || A[b] !== m || A[a + 1] !== 0 || A[b + 1] !== 255 || P[a + 3] !== P[b + 3]) { if (!cost(m)) end(); continue; }
-    if (run.length && (m !== mat || P[a + 3] <= at)) end(); mat = m; at = P[a + 3]; push(cx + (P[a] + P[b]) / 32, cz + (P[a + 2] + P[b + 2]) / 32); v++;
+    // the next strip in the buffer is another street unless it goes on from here
+    const x = cx + (P[a] + P[b]) / 32, z = cz + (P[a + 2] + P[b + 2]) / 32;
+    if (run.length && (m !== mat || P[a + 3] <= at || Math.hypot(x - lx, z - lz) > (P[a + 3] - at) / 4 + 2)) end(); mat = m; at = P[a + 3]; lx = x; lz = z; push(x, z); v++;
   }
   end(); return out;
 }

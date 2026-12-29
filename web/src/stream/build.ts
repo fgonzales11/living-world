@@ -34,13 +34,31 @@ const grow = (b: Box, m: number): Box => [b[0] - m, b[1] - m, b[2] + m, b[3] + m
 const lineBox = (c: Line): Box => { let a = Infinity, b = Infinity, x = -Infinity, y = -Infinity; for (let i = 0; i < c.length; i += 2) { if (c[i] < a) a = c[i]; if (c[i] > x) x = c[i]; if (c[i + 1] < b) b = c[i + 1]; if (c[i + 1] > y) y = c[i + 1]; } return [a, b, x, y]; };
 
 /** A road or a rail, whole or as much of it as the tiles at hand hold, of one kind from end to end: on the ground, or a bridge. */
-interface Road { id: string; c: Line; s: Float64Array; len: number; bb: Box; cls: number; mat: number; w: number; n: number; link: boolean; rail: string; svc: boolean; br: boolean; quay: boolean; vague: boolean; lv: number; cutA: boolean; cutB: boolean; name: string }
+interface Road { id: string; c: Line; s: Float64Array; len: number; bb: Box; cls: number; mat: number; w: number; n: number; link: boolean; rail: string; svc: boolean; br: boolean; quay: boolean; vague: boolean; lv: number; cutA: boolean; cutB: boolean; name: string; /** driven one way: along the line (1) or against it (-1) */ one?: 1 | -1 }
 /** A part of a building, as the map records it: its outline, where its walls start and stop, and its roof. */
 interface Part { p: Paths; h: number | null; fl: number | null; lo: number; roof: string; rh: number; mat: string }
 interface Bld extends Part { col: string; id: string; cls: string; sub: string; name: string; x: number; n: number; area: number; parts: Part[] }
 /** One block to stand on the ground or on another: from lo to top above the building's foot z0, under a roof rh tall. wall is the height the walls are drawn for (the whole building's). */
 interface Solid { poly: Poly; z0: number; lo: number; top: number; wall: number; sty: number; r: number; area: number; roof: string; rh: number; part: boolean }
 const WALLS: Record<string, string> = { glass: 'glass', brick: 'brick', stone: 'stone', sandstone: 'stone', limestone: 'stone', marble: 'stone', granite: 'stone', concrete: 'concrete', cement_block: 'concrete', plaster: 'concrete', stucco: 'concrete', metal: 'modern', steel: 'modern', wood: 'wood', timber_framing: 'wood' };
+
+/** What the engine is told of a road beside its width: its lanes, whether it is driven one way (16, and 64 against its line) and whether it is a slip road (32). */
+const infoOf = (r: Road) => Math.min(r.n, 15) | (r.one ? 16 : 0) | (r.link ? 32 : 0) | (r.one === -1 ? 64 : 0);
+/**
+ * Where the distance along each road starts, metres. Traffic is worked out from that distance (engine/traffic.ts), so if every road began at nothing, roads side by side
+ * would carry the same cars; and where one road goes on as the next, the distance goes on too, so that cars drive through the joint. A chain of roads is followed
+ * back to a joint that chance picks out by its place, so that every tile that sees the chain starts it alike.
+ */
+export function starts(roads: { c: Line; len: number; mat: number; n: number; link: boolean; rail: string; name: string; one?: 1 | -1 }[]): Map<unknown, number> {
+  type R = (typeof roads)[number]; const kind = (r: R) => `${r.mat}/${r.n}/${r.link}/${r.one ?? 0}/${r.name}/`, spot = (x: number, y: number) => Math.round(x) + '_' + Math.round(y), first = (r: R) => spot(r.c[0], r.c[1]), out = new Map<unknown, number>(), into = new Map<string, R[]>(), from = new Map<string, number>();
+  const chance = (s: string) => { let h = 7; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return ((h ^ (h >>> 13)) >>> 0) % 4000; };
+  for (const r of roads) if (!r.rail) { const m = r.c.length, k = kind(r) + spot(r.c[m - 2], r.c[m - 1]), l = into.get(k), a = kind(r) + first(r); if (l) l.push(r); else into.set(k, [r]); from.set(a, (from.get(a) ?? 0) + 1); }
+  for (const r of roads) if (!r.rail) {
+    let q = r, back = 0; for (let k = 0; k < 14; k++) { const at = first(q), key = kind(q) + at, p = into.get(key); if (chance(at) % 7 === 0 || p?.length !== 1 || from.get(key) !== 1 || p[0] === r || back + p[0].len > 3500) break; q = p[0]; back += q.len; }
+    out.set(r, Math.max(0, Math.min(chance(first(q)) + back, 8150 - r.len)));   // (a strip counts to 8190 m)
+  }
+  return out;
+}
 
 export class Builder {
   constructor(private f: Frame, private g: Ground, private src: Source) {}
@@ -118,7 +136,7 @@ export class Builder {
           const c = u <= 0 && v >= L ? q.c : subLine(q.c, s, u, v), len = v - u; if (len < 0.5 || (r.cls === 'footway' && len < 4)) continue;
           let w = 3, n = 1, mat = MAT.rail;
           if (!r.rail) { n = r.link ? 1 : DEFL[cls]; w = n * WIDTH[cls]; if (cls === 5) w = Math.max(w, 6.4) + 1.4; if (cls >= 2 && cls <= 4 && !r.link) w += 1.4; if (cls <= 1) w += 2; if (cls === 6) w = ['driveway', 'parking_aisle', 'alley'].includes(r.sub) ? 3 : 4.2; if (cls === 8) w = r.cls === 'cycleway' ? 2.4 : 1.8; if (cls === 7) w = 5; mat = MAT[RMAT[cls]]; }
-          out.push({ id: r.id + ':' + k + ':' + Math.round(u), c, s: chain(c), len, bb: lineBox(c), cls, mat, w, n, link: r.link, rail: r.rail, svc: false, br, quay: br && !r.flags.some((fl) => fl.values?.includes('is_bridge')), vague: !complete && !br && r.flags.some((fl) => fl.values?.includes('is_bridge')), lv, cutA: u <= 0.01 && q.cutA, cutB: v >= L - 0.01 && q.cutB, name: r.name });
+          out.push({ id: r.id + ':' + k + ':' + Math.round(u), c, s: chain(c), len, bb: lineBox(c), cls, mat, w, n, link: r.link, rail: r.rail, svc: false, br, quay: br && !r.flags.some((fl) => fl.values?.includes('is_bridge')), vague: !complete && !br && r.flags.some((fl) => fl.values?.includes('is_bridge')), lv, cutA: u <= 0.01 && q.cutA, cutB: v >= L - 0.01 && q.cutB, name: r.name, one: r.one });
         }
       }
     }
@@ -245,7 +263,7 @@ export class Builder {
     const x0 = tx * TILE, n0 = ty * TILE, box: Box = [x0, n0, x0 + TILE, n0 + TILE], g = this.g, H = g.land;
     const [gt, { roads, deck, ramps, under }, hung] = await Promise.all([this.groundTiles(box, 13), this.crossings(tx, ty), this.hung(box)]);
     const { land, inl, pr } = this.landWater(box, gt), landA = areaOf(land);
-    const spans = roads.filter((r) => r.br && boxesMeet(r.bb, box));
+    const spans = roads.filter((r) => r.br && boxesMeet(r.bb, box)), start = starts(roads), s0 = (r: Road) => start.get(r) ?? 0;
     if (landA <= 1 && areaOf(pr) <= 1 && areaOf(inl) < 1 && !spans.length && !hung.length) return { head: {}, s: {} };
     const base = new Mesh(), ov = new Mesh(), st = new Mesh(), wa = new Mesh();
     drape(base, land, x0, n0, TILE, 32, MAT.land, H); skirt(base, land, box, H, 7, MAT.seawall);
@@ -263,7 +281,7 @@ export class Builder {
     const pieces = new Map<Road, { c: Line; s0: number }[]>(); for (const r of surf) pieces.set(r, clipLine(r.c, cb).map((p) => ({ c: densify(p.c, ps.length ? 6 : 24), s0: p.s0 })));
     const zs = (c: Line) => { const z = new Float64Array(c.length / 2); for (let i = 0; i < z.length; i++) z[i] = way(c[2 * i], c[2 * i + 1]); return z; };
     for (const r of surf) if (r.cls >= 2 && r.cls <= 5 && !r.link) for (const p of pieces.get(r)!) ribbon(ov, p.c, r.w + (r.cls < 5 ? 3.6 : 2.6), MAT.sidewalk, zs(p.c));
-    for (const r of surf) { const info = Math.min(r.n, 15) | (r.link ? 32 : 0); for (const p of pieces.get(r)!) ribbon(ov, p.c, r.w, r.mat, zs(p.c), info, true, p.s0); }
+    for (const r of surf) { const info = infoOf(r); for (const p of pieces.get(r)!) ribbon(ov, p.c, r.w, r.mat, zs(p.c), info, true, p.s0 + s0(r)); }
     const runs = gt.flatMap((t) => t.run), far = grow(box, 40);
     for (const kind of ['taxiway', 'runway'] as const) for (const r of runs) if (r.kind === kind && boxesMeet(lineBox(r.c), far)) for (const p of clipLine(r.c, box)) { const c = densify(p.c, 24); if (kind === 'taxiway') ribbon(ov, c, r.w, MAT.taxiway, zs(c)); else ribbon(ov, c, Math.max(r.w, 30), MAT.runway, zs(c), 0, false, p.s0); }
     for (const r of roads) if (r.rail && !r.br && boxesMeet(r.bb, box)) for (const p of clipLine(r.c, box)) { const c = densify(p.c, 24); ribbon(ov, c, 3, MAT.rail, zs(c), r.rail === 'light_rail' || r.rail === 'tram' ? 1 : 0, false, p.s0); }
@@ -273,7 +291,7 @@ export class Builder {
       const coat = hung.find((h) => h.r.paint && h.r.paint !== 'granite' && h.r.on(mx, my, 7))?.r, side = coat ? MAT[coat.paint!] : MAT.deckside, deep = coat && coat.kind === 'susp' && cl < 6 ? 3 : cl < 6 ? 1.2 : 0.5;
       for (const { p, z, s } of this.within(d, box)) {
         ribbon(st, p, w + (sw ? 2.4 : 0.8), sw ? MAT.sidewalk : side, z.map((v) => v - 0.06), 0, false, 0, deep, cl < 6 || coat ? side : null);
-        ribbon(st, p, w, r.mat, z.map((v) => v + 0.05), r.rail ? 0 : Math.min(r.n, 15), false, s[0]);
+        ribbon(st, p, w, r.mat, z.map((v) => v + 0.05), r.rail ? 0 : infoOf(r), false, s[0] + s0(r));
       }
       this.piers(st, r, d, box, under, hung);
     }
@@ -282,7 +300,7 @@ export class Builder {
       const r = way as Road, sw = !r.rail && r.cls >= 2 && r.cls <= 5 && !r.link, w = r.rail ? 3 : r.w;
       for (const { p, z, s } of this.within(d, box)) {
         ribbon(st, p, w + (sw ? 3.6 : 0.8), sw ? MAT.sidewalk : MAT.deckside, z.map((v) => v - 0.06), 0, false, 0, rise + 1);
-        ribbon(st, p, w, r.rail ? MAT.rail : r.mat, z.map((v) => v + 0.05), r.rail ? 0 : Math.min(r.n, 15), false, s[0]);
+        ribbon(st, p, w, r.rail ? MAT.rail : r.mat, z.map((v) => v + 0.05), r.rail ? 0 : infoOf(r), false, s[0] + s0(r));
       }
     }
     return { head: {}, s: { ...base.secs('b', x0 + 500, n0 + 500), ...ov.secs('o', x0 + 500, n0 + 500), ...st.secs('s', x0 + 500, n0 + 500), ...wa.secs('w', x0 + 500, n0 + 500) } };
@@ -302,7 +320,7 @@ export class Builder {
     const zs = (c: Line) => { const z = new Float64Array(c.length / 2); for (let i = 0; i < z.length; i++) z[i] = this.g.height(c[2 * i], c[2 * i + 1]); return z; };
     // a bridge at the height it has close to, its line made plain only where that bends neither way
     const spans = (r: Road, w: number, mat: number, info: number) => { const d = deck.get(r); if (d) for (const { p, z } of this.within(d, box)) { const c: number[] = [], h: number[] = []; for (let i = 0, last = -1e9, s = 0; i < z.length; i++) { if (i) s += Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]); if (s - last < 45 && i < z.length - 1) continue; last = s; c.push(p[2 * i], p[2 * i + 1]); h.push(z[i]); } ribbon(base, Float64Array.from(c), w, mat, h, info, false); } };
-    for (const r of main.sort((a, b) => b.cls - a.cls)) if (r.br) spans(r, r.w + (r.cls < 4 ? 2.5 : 1), r.mat, Math.min(r.n, 15)); else for (const p of clipLine(simplifyLine(r.c, 4), box)) { const c = densify(p.c, 125); ribbon(ov, c, r.w + (r.cls < 4 ? 2.5 : 1), r.mat, zs(c), Math.min(r.n, 15), false); }
+    for (const r of main.sort((a, b) => b.cls - a.cls)) if (r.br) spans(r, r.w + (r.cls < 4 ? 2.5 : 1), r.mat, infoOf(r)); else for (const p of clipLine(simplifyLine(r.c, 4), box)) { const c = densify(p.c, 125); ribbon(ov, c, r.w + (r.cls < 4 ? 2.5 : 1), r.mat, zs(c), infoOf(r), false); }
     for (const r of roads) if (r.rail && r.len >= 40 && boxesMeet(r.bb, box)) if (r.br) spans(r, 4, MAT.rail, 0); else for (const p of clipLine(simplifyLine(r.c, 4), box)) { const c = densify(p.c, 125); ribbon(ov, c, 4, MAT.rail, zs(c), 0, false); }
     this.rigging(base, hung, box, true);
     return { head: {}, s: { ...base.secs('b', x0 + 2000, n0 + 2000), ...ov.secs('o', x0 + 2000, n0 + 2000), ...wa.secs('w', x0 + 2000, n0 + 2000) } };

@@ -29,6 +29,10 @@ graphics card, start at *low*. The levels are one table, `QUALITY` in `web/stree
 **On the Matrix basemap** the streets have a look of their own (`&basemap=matrix`): always a wet night, with walls, ground and sky written over in running characters, a black road, and lit signs
 on the fronts. One starts on the motorcycle there; everywhere else, on foot. The rider (Wren, in charcoal armored gear with silver panels), the characters and the signs are this project's own.
 
+**On the Futuristic basemap** too (`&basemap=futuristic`): great ribbons of light, golden stars and a glowing horizon overhead, with lines of light along the edges of buildings and kerbs, screens on the
+fronts, and small craft passing over the streets. It is always night there, on a wet street unless the map or the address says rain or snow, so the hour can't be changed. The poles and wires along the street
+are left out, and the eye starts low so that the sky is in view; drag down to see more of it. The sky is one picture painted when the page opens and then slowly turned, which costs about as much as the ordinary one.
+
 **Something to ride**, in every city and on every basemap: `1` motorcycle, `2` car, `3` horse, or their buttons in About. W and S go and brake, A and D steer, Shift goes faster. Space
 stops the motorcycle and the car hard, and makes the horse jump. `F` gets off and on again; what one rode stays where it was left, and when that is far away `F` brings it. The car needs a street wide
 enough for it. The motorcycle (the Moth) is this project's own design; the car and the horse come from
@@ -90,6 +94,7 @@ the seat and a view from outside, dragging looks around, and `F` gets off. A rid
 | Names and trades of shops that are mapped | Other shops and their signs |
 | Terrain | Weather and light, unless the map passes them on |
 | Planes in the sky (live) | Their lights and trails |
+| | On the Futuristic basemap: the sky, the lit edges, the screens and the craft |
 
 It is an impression of the place, not a survey: a building has the right shape and position, not its real face.
 
@@ -107,6 +112,7 @@ It is an impression of the place, not a survey: a building has the right shape a
 | `web/src/street/region.ts` | a country's preset, side of the road and language |
 | `web/src/ui/enter.ts` | the button on the map |
 | `web/street/src/style/code-look.js`, `code-signs.js`, `rider.js` | the Matrix streets: the writing, the signs, the rider |
+| `web/street/src/style/future-sky.js`, `future-city.js`, `style/screen-pictures.js` | the Futuristic streets: the sky, the lights, screens and craft, and the pictures on the screens (the map's too) |
 | `web/street/src/ride.js`, `mounts.js`, `rider.js` | how each mount goes, the car and the horse, the motorcycle |
 | `web/street/src/manners.js`, `soundscape.js` | what people are about, need, fear and say, and what one hears |
 | `web/street/src/wayfinding.js` | how people find their way along pavements and paths |
