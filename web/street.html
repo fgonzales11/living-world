@@ -115,10 +115,14 @@ body.photo #minimap,#panel:not(.closed)~#minimap,#about:not([hidden])~#minimap,#
 body.touch{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 body.touch #pad{display:block}
 body.touch.photo #pad,body.touch #panel:not(.closed)~#pad,body.touch #veil:not(.out)~#pad{display:none}
-#stick,#hop{position:fixed;z-index:1;bottom:calc(58px + env(safe-area-inset-bottom));touch-action:none;background:#14181d80;border:1px solid #f2eee540}
+#stick,#hop,#sink{position:fixed;z-index:1;bottom:calc(58px + env(safe-area-inset-bottom));touch-action:none;background:#14181d80;border:1px solid #f2eee540}
 #stick{left:calc(22px + env(safe-area-inset-left));width:128px;height:128px;border-radius:50%;display:grid;place-items:center}
 #stick i{width:52px;height:52px;border-radius:50%;background:var(--acc);opacity:.85;pointer-events:none}
-#hop{right:calc(22px + env(safe-area-inset-right));width:80px;height:80px;border-radius:50%;padding:0;color:var(--acc);font-weight:600}
+#sink{display:none}
+body.flying #sink{display:block}
+#hop,#sink{right:calc(22px + env(safe-area-inset-right));width:80px;height:80px;border-radius:50%;padding:0;color:var(--acc);font-weight:600}
+body.flying #hop{bottom:calc(150px + env(safe-area-inset-bottom))}
+body.flying #notice{white-space:normal}
 body.touch #top{top:calc(14px + env(safe-area-inset-top));gap:8px}
 body.touch #bar{bottom:calc(10px + env(safe-area-inset-bottom))}
 body.touch kbd{display:none}
@@ -242,7 +246,7 @@ body.touch kbd{display:none}
     <label class="file"><span data-i18n="panel.openJson">Open JSON</span><input id="open-json" type="file" accept=".json,application/json"></label>
   </div>
 </section>
-<div id="pad"><div id="stick" role="group" aria-label="Move: drag to walk, further to run"><i></i></div><button id="hop" type="button">Jump</button></div>
+<div id="pad"><div id="stick" role="group" aria-label="Move: drag to walk, further to run"><i></i></div><button id="hop" type="button">Jump</button><button id="sink" type="button">Down</button></div>
 <button id="minimap" hidden aria-label="Open street map" aria-haspopup="dialog"><canvas></canvas></button>
 <dialog id="map-dialog" aria-label="Street map">
   <canvas id="map-large" aria-label="Street map, north up"></canvas>

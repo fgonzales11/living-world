@@ -62,3 +62,7 @@ single-file build, media, Colab notebook and the character Takanyan. Changed her
   site's own (`web/src/street/overhead.ts`).
 - **The `future` style** (`HAKONIWA_START.style: 'future'`), for the Futuristic basemap. `src/style/future-sky.js` (the sky), `src/future-city.js` (lit edges, screens, kerb lights, craft) and `src/style/screen-pictures.js` (shared with the
   map), all new; used in `play`, `app` and `style/post-pipeline`. Always night; no poles or wires; the eye may look up. Everything is counted from `scene.origin`, and craft fly on into the next square, each stream at a height free of ground, houses, bridges and other streams (`laneSteps`). Without it nothing changes. Test: `tests/future-city.mjs`.
+- **A space car to fly**, in the `future` style only (`4`, `game.ride.choose('spacecar')`). `src/spacecar.js` (the craft, its materials and lights, and the plainer forms `craftLevel` gives the traffic of `future-city`), `src/flight.js` (how it flies and
+  lands), `src/airspace.js` (what is solid at which height) and `src/roof-picture.js` (roof heights, read from a picture taken from above), all new; `src/play.js`: getting in and out, the camera, keys, going on into the next square in the air;
+  `src/rails.js` notes its viaducts (`userData.raised`); `src/traffic.js`, `people.js`, `street-life.js`: who flies overhead stops nobody; `src/soundscape.js`: its hum. Model: `models/vehicles/spacecar.glb` (`tools/make-spacecar.py`,
+  `tools/pack-spacecar.mjs`). Test: `tests/flight.test.ts` at the top of the repository.

@@ -570,7 +570,7 @@ def driver(S):
 
 # ------------------------------------------------------------------ writing
 def write_glb(path, groups, extras, image=None):
-    """groups: name -> parts. One mesh a group and material, corners welded, normals and colours as bytes."""
+    """groups: name -> parts. One mesh a group and material, corners welded, normals and colours as bytes. A part may have C: a shade (r, g, b, a) for each of its corners."""
     buf = bytearray(); views = []; accs = []; meshes = []; nodes = []; mats = {}
     def view(data, target):
         while len(buf) % 4: buf.append(0)
@@ -582,7 +582,7 @@ def write_glb(path, groups, extras, image=None):
         for mat, ps in by.items():
             Ps = []; Ns = []; Cs = []; Ts = []; Us = []; base = 0
             for p in ps:
-                used = np.unique(p['T']); re = np.full(len(p['P']), -1); re[used] = np.arange(len(used)); Ps.append(p['P'][used]); Ns.append(p['N'][used]); Cs.append(np.tile(np.array((*p['col'], p.get('a', 1)), np.float32), (len(used), 1))); Us.append(p['UV'][used] if 'UV' in p else np.zeros((len(used), 2), np.float32)); Ts.append(re[p['T']] + base); base += len(used)
+                used = np.unique(p['T']); re = np.full(len(p['P']), -1); re[used] = np.arange(len(used)); Ps.append(p['P'][used]); Ns.append(p['N'][used]); Cs.append((p['C'][used] if 'C' in p else 1) * np.tile(np.array((*p['col'], p.get('a', 1)), np.float32), (len(used), 1))); Us.append(p['UV'][used] if 'UV' in p else np.zeros((len(used), 2), np.float32)); Ts.append(re[p['T']] + base); base += len(used)
             P = np.concatenate(Ps).astype(np.float32); N = np.concatenate(Ns); C = np.concatenate(Cs); T = np.concatenate(Ts); U = np.concatenate(Us); A = C[:, 3:]; C = C[:, :3]
             if not len(T): continue
             Nb = np.round(np.clip(N, -1, 1) * 127).astype(np.int8); Cb = np.maximum(np.round(np.clip(C, 0, 1) ** 2.2 * 255), (C.max(axis=1, keepdims=True) > 0) * 1).astype(np.uint8)   # colours are given as seen and stored linear, as glTF wants them

@@ -7,6 +7,7 @@ const RAIN_JACKET = { jacket: '#d9632f', seam: '#a84a22', trousers: '#2f3a47', s
 export const SEATS = {
   motorcycle: { x: 0, y: 0.87, z: -0.27, apart: 0.24, in: 0, hip: -1.12, knee: 1.5, foot: -0.3, shoulder: -0.98, arms: 0.16, elbow: -0.42, chest: 0.3, head: -0.2 },
   car: { x: 0, y: 0.57, z: -0.44, apart: 0.1, in: 0.05, hip: -1.5, knee: 0.42, foot: 0.1, shoulder: -0.85, arms: -0.14, elbow: -0.5, chest: -0.16, head: 0.1 },
+  spacecar: { x: 0, y: 0.56, z: -0.06, apart: 0.09, in: 0.04, hip: -1.42, knee: 0.5, foot: 0.25, shoulder: -1, arms: -0.1, elbow: -0.75, chest: -0.42, head: 0.3 },
   horse: { x: 0, y: 1.55, z: -0.1, apart: 0.62, in: 0.52, hip: -0.62, knee: 0.86, foot: -0.4, shoulder: -0.42, arms: -0.02, elbow: -0.98, chest: 0.06, head: -0.02 },
 };
 /** colors: other clothes; pack: the rucksack and hood; dress(parts): adds to the figure or changes it (rider.js). */

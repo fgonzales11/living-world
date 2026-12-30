@@ -367,9 +367,9 @@ export function createPeople({ lite = false, warm = null, sim = null, random = M
     const most = full();
     for (let i = standing.length - 1; i >= 0; i--) { const o = standing[i], d = Math.hypot(o.x - me.x, o.z - me.z); if (d > 115 || (standing.length > most && (d > 60 || !frustum.intersectsSphere(ball.set(va.set(o.x, o.y + 1, o.z), 1.6))))) { part(o); o.place.taken = false; standing.splice(i, 1); } }
     if (standing.length >= most) return; let tries = 0;
-    for (const p of places) { if (p.taken || p.mate?.taken || !fair(p)) continue; const d = Math.hypot(p.x - me.x, p.z - me.z); if (d > 100 || d < 5) continue; const y = town.ground(p.x, p.z, me.y); if (!Number.isFinite(y) || Math.abs(y - me.y) > 12) continue;
+    for (const p of places) { if (p.taken || p.mate?.taken || !fair(p)) continue; const d = Math.hypot(p.x - me.x, p.z - me.z); if (d > 100 || d < 5) continue; const at = me.ground ?? me.y, y = town.ground(p.x, p.z, at); if (!Number.isFinite(y) || Math.abs(y - at) > 12) continue;
       if (d < 78 && frustum.intersectsSphere(ball.set(va.set(p.x, y + 1, p.z), 1.6))) continue; if (standing.some(o => Math.hypot(o.x - p.x, o.z - p.z) < 0.6)) continue;
-      const o = take(p, y); if (p.mate) { const m = take(p.mate, town.ground(p.mate.x, p.mate.z, me.y)); o.mate = m; m.mate = o; m.stay = o.stay; o.talk = m.talk = makeTalk(o.id, random); } if (standing.length >= most || ++tries > 6) break; }
+      const o = take(p, y); if (p.mate) { const m = take(p.mate, town.ground(p.mate.x, p.mate.z, at)); o.mate = m; m.mate = o; m.stay = o.stay; o.talk = m.talk = makeTalk(o.id, random); } if (standing.length >= most || ++tries > 6) break; }
   }
   return { group, get bodies() { return loaded.length; }, get states() { return states; }, get standing() { return standing; }, get places() { return places; },
     /** Whether this one is drawn here (then street-life.js leaves it out). */

@@ -8,6 +8,7 @@ import { hash2 } from './geo.js';
 import { SCREEN_PICTURES } from './style/screen-pictures.js';
 import { OVER } from './style/depth.js';
 import { finish } from './steps.js';
+import { craftLevel, PAINTS } from './spacecar.js';
 
 export const TONES = { cyan: '#2cc6ff', violet: '#7d4dff', white: '#dbe9ff', amber: '#ffb45e' };
 /** How bright the lines are: over the threshold of the glow (FUTURE_GRADE). */
@@ -121,7 +122,7 @@ export const setLanes = (...of) => finish(laneSteps(...of));
 const GAP = 46, PACE = [15, 21], FEW = 0.248;                               // (FEW: how many of the places in a stream have a craft)
 /** Where many long streets come together, fewer still: no more than `most` craft at a time, as a rule. */
 export function thin(ways, most) { const usual = ways.reduce((n, w) => n + w.lanes.reduce((m, l) => m + (l ? (l.to - l.from) / GAP * FEW : 0), 0), 0); for (const w of ways) w.few = FEW * Math.min(1, most / (usual || 1)); return ways; }
-/** The craft over one street after `time` seconds: calls put(x, y, z, heading, size) for each. One stream each way, in the lanes of laneSteps; all in a stream go equally fast, at least 28 m apart. */
+/** The craft over one street after `time` seconds: calls put(x, y, z, heading, size, own: a number of its own, that it keeps) for each. One stream each way, in the lanes of laneSteps; all in a stream go equally fast, at least 28 m apart. */
 export function fly(way, time, put) {
   for (const k of [0, 1]) {
     const lane = way.lanes?.[k]; if (!lane) continue;
@@ -130,7 +131,7 @@ export function fly(way, time, put) {
       const h = hash2(n * 7 + k, 91 + k * 13); if (h % 1000 >= (way.few ?? FEW) * 1000) continue;
       const s = n * GAP + run - way.phase + ((h >>> 7) % 100) / 100 * 18 - 9; if (s <= lane.from || s >= lane.to) continue;
       const size = smooth(0, 22, s - lane.from) * smooth(0, 22, lane.to - s);
-      along(way, sign, s, (x, z, ux, uz) => put(x, lane.y + Math.sin(time * 0.7 + h % 10) * 0.35, z, Math.atan2(ux * sign, uz * sign), size));
+      along(way, sign, s, (x, z, ux, uz) => put(x, lane.y + Math.sin(time * 0.7 + h % 10) * 0.35, z, Math.atan2(ux * sign, uz * sign), size, h));
     }
   }
 }
@@ -210,18 +211,36 @@ function craftShapes() {
   const tail = new THREE.BufferGeometry(), tp = [], tc = [], ti = []; for (const s of [-1, 1]) { const o = tp.length / 3; tp.push(s * 1.06, -0.15, -2, s * 1.3, -0.15, -2, s * 1.18, -0.15, -17); tc.push(0.16, 0.6, 1, 0.16, 0.6, 1, 0, 0, 0); ti.push(o, o + 1, o + 2); }
   tail.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3)); tail.setAttribute('color', new THREE.Float32BufferAttribute(tc, 3)); tail.setIndex(ti); return { hull, tail };
 }
-function buildCraft(ways) {
+const CLEAR = 3.4;                                                           // (half of STOREY: it never comes into the stream above or below)
+/** How far a craft should move up or down to let one who flies there by: `beside` metres off, `over` metres higher than them by its own height (or lower, below 0); way: the side it has taken, 1 or -1. */
+export const giveWay = (beside, over, way) => Math.max(0, Math.min(CLEAR, CLEAR - over * way)) * way * (1 - smooth(9, 32, beside));
+/** From here on a craft is drawn with the plainer of its two shapes, metres. */
+const FAR = 75;
+function buildCraft(ways, lite) {
   const most = ways.reduce((n, w) => n + w.lanes.reduce((m, l) => m + (l ? Math.ceil((l.to - l.from) / GAP) + 2 : 0), 0), 1);
-  const group = new THREE.Group(), { hull, tail } = craftShapes(), hulls = new THREE.InstancedMesh(hull, new THREE.MeshBasicMaterial({ vertexColors: true }), most), tails = new THREE.InstancedMesh(tail, new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }), most); group.name = 'Craft'; group.add(hulls, tails);
-  for (const m of [hulls, tails]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.count = 0; }
-  group.userData.update = () => { let n = 0; for (const w of ways) fly(w, clock.value, (x, y, z, heading, size) => { if (n >= most || size < 0.02) return; Q.setFromAxisAngle(Y, heading); M.compose(P.set(x, y, z), Q, S.setScalar(size)); hulls.setMatrixAt(n, M); tails.setMatrixAt(n++, M); }); for (const m of [hulls, tails]) { m.count = n; m.instanceMatrix.needsUpdate = true; } };
+  const group = new THREE.Group(), { hull, tail } = craftShapes(), some = (g, m, name) => { const i = new THREE.InstancedMesh(g, m, most); i.name = name; i.frustumCulled = false; i.castShadow = i.receiveShadow = false; i.instanceMatrix.setUsage(THREE.DynamicDrawUsage); i.count = 0; return i; }; group.name = 'Craft';
+  let plain = some(hull, new THREE.MeshBasicMaterial({ vertexColors: true }), 'Craft, plain'); const tails = some(tail, new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }), 'Craft trails'); group.add(plain, tails);
+  const fine = [], sides = new Map(), paints = PAINTS.map(c => new THREE.Color(c)), counts = [0, 0]; let then = clock.value;
+  const put = (list, n, tint) => { for (const { mesh, tinted } of list) { mesh.setMatrixAt(n, M); if (tinted) mesh.setColorAt(n, tint); } };
+  /** Their modelled shapes (spacecar.js), once the file is there: until then, and if it never comes, they are the plain ones. */
+  group.userData.dress = model => { if (!plain) return; for (const level of lite ? [2] : [1, 2]) fine.push(craftLevel(model, level).map(({ geometry, material, tinted }) => { const mesh = some(geometry, material, 'Craft ' + level); if (tinted) mesh.setColorAt(0, paints[0]); group.add(mesh); return { mesh, tinted }; })); group.remove(plain); plain.geometry.dispose(); plain.material.dispose(); plain = null; group.userData.update(); };
+  /** eye: where it is seen from; me: { x, y, z } of one who flies among them, whom they let by. */
+  group.userData.update = (eye = null, me = null) => { let n = 0; counts.fill(0); const dt = Math.min(0.1, Math.max(0, clock.value - then)); then = clock.value;
+    for (const w of ways) fly(w, clock.value, (x, y, z, heading, size, own) => { if (n >= most || size < 0.02) return;
+      if (me || sides.size) { const key = own + '|' + Math.round(heading * 9), beside = me ? Math.hypot(x - me.x, z - me.z) : Infinity; let at = sides.get(key);
+        if (!at && beside < 32) sides.set(key, at = { off: 0, way: y >= me.y ? 1 : -1 });
+        if (at) { const over = me ? y - me.y : 0; if (over * at.way < -2.5) at.way = -at.way; const want = beside < 32 ? giveWay(beside, over, at.way) : 0; at.off += Math.max(-9 * dt, Math.min(9 * dt, want - at.off)); y += at.off; if (beside >= 32 && Math.abs(at.off) < 0.01) sides.delete(key); } }
+      Q.setFromAxisAngle(Y, heading); M.compose(P.set(x, y, z), Q, S.setScalar(size)); tails.setMatrixAt(n++, M); if (plain) { plain.setMatrixAt(n - 1, M); return; }
+      M.compose(P.set(x, y - 0.75, z), Q, S.setScalar(size)); const k = lite || (eye && Math.hypot(x - eye.x, y - eye.y, z - eye.z) < FAR) ? 0 : 1; put(fine[k], counts[k]++, paints[own % 97 % paints.length]); });
+    if (plain) { plain.count = n; plain.instanceMatrix.needsUpdate = true; } tails.count = n; tails.instanceMatrix.needsUpdate = true;
+    fine.forEach((list, k) => { for (const { mesh, tinted } of list) { mesh.count = counts[k]; mesh.instanceMatrix.needsUpdate = true; if (tinted) mesh.instanceColor.needsUpdate = true; } }); };
   group.userData.update(); return group;
 }
 
 /** Made out here, because it is kept with the square: made inside futureSteps it would hold on to all that is there, the square before included, and that one to the one before it. */
 const heightsOf = surface => (x, z) => surface.heightAt(x, z);
-/** Everything of the above for a town, a piece at a time (steps.js). from, shift: that of the square one comes from, and what is added to its places. Returns a group for its surroundings; userData.update moves the craft. */
-export function* futureSteps(world, { lite = false, from = null, shift = null } = {}) {
+/** Everything of the above for a town, a piece at a time (steps.js). from, shift: that of the square one comes from, and what is added to its places. model: that of the craft, if it is there (spacecar.js). Returns a group for its surroundings; userData.update moves the craft. */
+export function* futureSteps(world, { lite = false, from = null, shift = null, model = null } = {}) {
   const { scene, surface, lots = [] } = world, half = scene.size / 2, origin = scene.origin || null, group = new THREE.Group(); group.name = 'Future city';
   const bases = new Map(); for (const l of lots) if (l.front && Number.isFinite(l.front.y)) bases.set(l.index, l.front.y);
   const baseOf = (i, ring) => bases.get(i) ?? Math.max(...ring.map(p => surface.heightAt(p[0], p[1])).filter(Number.isFinite), 0);
@@ -238,8 +257,8 @@ export function* futureSteps(world, { lite = false, from = null, shift = null } 
   world.city?.getObjectByName('Hung bridges')?.traverse(o => { const p = o.geometry?.getAttribute('position')?.array; if (p) for (let i = 0; i < p.length; i += 9) if (Math.abs(p[i]) < half && Math.abs(p[i + 2]) < half) houses.push({ ring: [[p[i], p[i + 2]], [p[i + 3], p[i + 5]], [p[i + 6], p[i + 8]]], top: Math.max(p[i + 1], p[i + 4], p[i + 7]) }); });
   yield* laneSteps(ways, topOf, houses, zero, half);
   for (const w of ways) delete w.old;
-  const craft = buildCraft(thin(ways, lite ? 9 : 35)); group.add(craft);
-  Object.assign(group.userData, { update: craft.userData.update, ways, zero, heightAt });
+  const craft = buildCraft(thin(ways, lite ? 9 : 35), lite); if (model) craft.userData.dress(model); group.add(craft);
+  Object.assign(group.userData, { update: craft.userData.update, dress: craft.userData.dress, ways, zero, heightAt });
   for (const top of group.children) top.traverse(o => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = false; if (o.isInstancedMesh) o.instanceMatrix.needsUpdate = true; if (o.name !== 'Kerb lights') o.frustumCulled = false; });
   return group;
 }

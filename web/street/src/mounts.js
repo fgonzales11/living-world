@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { guard } from './rider.js';
 import { makeHorse } from './horse.js';
 import { makeConcept } from './vehicles.js';
+import { makeSpacecar } from './spacecar.js';
 import { SEATS } from './walker.js';
 import { makeBike } from './bike.js';
 import { keepClear } from './style/code-look.js';
@@ -72,4 +73,4 @@ export function makeJuniper({ clear = false } = {}) {
     } };
 }
 /** One mount of a kind. code: for the 'code' style. */
-export const makeMount = (kind, { code = false } = {}) => kind === 'car' ? makeConcept({ dark: code, skin: code ? keepClear : m => m, seats: SEATS }) : kind === 'horse' ? (code ? makeJuniper({ clear: true }) : makeHorse()) : makeBike({ clear: code, dark: code });
+export const makeMount = (kind, { code = false } = {}) => kind === 'spacecar' ? makeSpacecar({ seats: SEATS }) : kind === 'car' ? makeConcept({ dark: code, skin: code ? keepClear : m => m, seats: SEATS }) : kind === 'horse' ? (code ? makeJuniper({ clear: true }) : makeHorse()) : makeBike({ clear: code, dark: code });
