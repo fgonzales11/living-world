@@ -37,7 +37,7 @@ The craft are few, and each stream of them keeps to one level height of its own:
 
 **One of them can be flown**: `4`, or "Space car" in About, on this basemap only. It takes off by itself when one gets in. W and S fly forward and back, A and D turn, Shift goes faster (34 m/s at most instead of 22), Space or `E`
 climbs and `Q` goes down; let go, and it hovers where it is. `F`, or another ride's key, lands it on the nearest ground with room for it. Where there is none, over the sea for instance, it says so and stays up. It never goes through anything:
-ground, water, houses and roofs, bridges with their towers and cables, viaducts and trees are solid to it, and the other craft give way. It goes no higher than 170 m over the ground, and flies on from one square into the next.
+ground, water, houses and roofs, bridges with their towers and cables, viaducts and trees are solid to it, and the other craft give way. It goes no higher than 170 m over the highest roof (or the ground, where that is higher), and flies on from one square into the next.
 On a phone the stick flies, and two buttons at the right go up and down. The craft is this project's own design, and the traffic overhead has the same shape in plainer forms.
 
 **Something to ride**, in every city and on every basemap: `1` motorcycle, `2` car, `3` horse, or their buttons in About (and `4`, the space car, on the Futuristic basemap: above). W and S go and brake, A and D steer, Shift goes faster. Space
