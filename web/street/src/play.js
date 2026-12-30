@@ -5,7 +5,7 @@ import { SEATS, makeWalker } from './walker.js';
 import { makeRider } from './rider.js';
 import { makeRide, stepRide, fits, RIDES } from './ride.js';
 import { makeMount } from './mounts.js';
-import { FLIGHT, stepFlight, stepLanding } from './flight.js';
+import { FLIGHT, landingRoute, stepFlight, stepLanding } from './flight.js';
 import { createAirspace } from './airspace.js';
 import { roofPicture } from './roof-picture.js';
 import { craftLevel, loadSpacecar } from './spacecar.js';
@@ -217,19 +217,19 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     for (let r = from; r <= 14; r += r < 3 ? 0.75 : 1.5) for (let i = 0, n = r ? Math.max(8, Math.round(r * 4)) : 1; i < n; i++) { const a = heading + i / n * Math.PI * 2, px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; for (const h of [turned, heading, turned + Math.PI / 2]) if (fits(RIDES[k], px, pz, h, 0, ok)) return [px, pz, h]; }
     return null;
   }
-  /** Where the space car can come down: the nearest place with room to stand and to step off, and nothing over it up to where it flies now. [x, y, z, heading] or null. */
+  /** Where the space car can come down: the nearest place with room to stand and to step off, and nothing over it, up to where it flies now or comes from above (straight down under a bridge will do; a quay higher than it flies as well). [x, y, z, heading] or null. */
   function landingPlace(reach = 90) {
     const { x, y, z } = player.position, air = airOf(world), s = surface(), way = streetAt(world.scene.roads, x, z), along = Math.atan2(way[0], way[1]), turned = Math.cos(along - heading) < 0 ? along + Math.PI : along;
-    for (const roomy of [true, false]) for (let r = 0; r <= (roomy ? Math.min(reach, 30) : reach); r += r < 12 ? 1.5 : 3) for (let i = 0, n = r ? Math.max(8, Math.round(r * 2)) : 1; i < n; i++) { const a = heading + i / n * Math.PI * 2, px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; if (Math.max(Math.abs(px), Math.abs(pz)) > s.half - 4) continue; const g = s.groundAt(px, pz, null); if (g > y + 1 || s.wet.at(px, pz) && !s.deck.at(px, pz)) continue;
+    for (const roomy of [true, false]) for (let r = 0; r <= (roomy ? Math.min(reach, 30) : reach); r += r < 12 ? 1.5 : 3) for (let i = 0, n = r ? Math.max(8, Math.round(r * 2)) : 1; i < n; i++) { const a = heading + i / n * Math.PI * 2, px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; if (Math.max(Math.abs(px), Math.abs(pz)) > s.half - 4) continue; const g = s.groundAt(px, pz, null); if (g > y + 25 || s.wet.at(px, pz) && !s.deck.at(px, pz)) continue;
       const ok = (u, v) => { const h = s.groundAt(u, v, null); return Math.abs(h - g) < 0.55 && free(u, v, h); };
       for (const h of r ? [turned, heading, turned + Math.PI / 2] : [heading, turned]) { if (!fits(RIDES.spacecar, px, pz, h, 0, ok)) continue; const sin = Math.sin(h), cos = Math.cos(h); const sides = [[cos * 2.3, -sin * 2.3], [-cos * 2.3, sin * 2.3]].filter(([u, v]) => ok(px + u, pz + v)).length; if (sides < (roomy ? 2 : 1)) continue;          // (by a wall only where there is nothing better)
-        let open = true; for (let up = g + 0.6; open && up < y; up += 1.4) open = air.clear(px, up, pz, h); if (open) return [px, g, pz, h]; } }
+        const under = r ? Math.max(y, air.top(px, pz, 4) + 1.5) : y; let open = true; for (let up = g + 0.6; open && up < under; up += 1.4) open = air.clear(px, up, pz, h); if (open) return [px, g, pz, h]; } }
     return null;
   }
   /** Comes down by itself, and does `then` when it stands: steps out, unless something else is asked. */
   function land(then = null) {
     if (flight.landed) return (then || dismount)(); if (flight.to) { flight.then = then; return true; }
-    const at = landingPlace(); if (!at) { onRide('nowhere', kind); return false; } flight.to = at; flight.then = then; flight.let = false; flight.rise = 0; if (!then) onRide('landing', kind); return true;
+    const at = landingPlace(), way = at && landingRoute(ride, at, player.position, airOf(world)); if (!way) { onRide('nowhere', kind); return false; } flight.to = Object.assign(at, way); flight.then = then; flight.let = false; flight.rise = 0; if (!then) onRide('landing', kind); return true;
   }
   const appear = (x, z, h) => { park(x, z, h); puffs.userData.emit('road', x, mount.group.position.y, z, 14, [0, 0], 1.5); };
   /** F: step off (it brakes first), get on when it is near, or have it brought when it is not. */
@@ -374,7 +374,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     let rise = surface().groundAt(x + sx, z + sz, null) - before;
     if (flying()) {                                                       // over roofs and rivers the ground right below may differ: by what most of the ground both squares hold differs
       const s = old.surface, by = []; for (let i = -4; i <= 4; i++) for (let k = -4; k <= 4; k++) { const a = x + i * 9, b = z + k * 9; if (Math.max(Math.abs(a), Math.abs(b)) < s.half - 2 && Math.max(Math.abs(a + sx), Math.abs(b + sz)) < surface().half - 2) by.push(surface().heightAt(a + sx, b + sz) - s.heightAt(a, b)); }
-      if (by.length) rise = by.sort((p, q) => p - q)[by.length >> 1]; if (flight.to) { flight.to[0] += sx; flight.to[1] += rise; flight.to[2] += sz; if (flight.to.over !== undefined) flight.to.over += rise; if (Math.max(Math.abs(flight.to[0]), Math.abs(flight.to[2])) > surface().half - 4) flight.to = flight.then = null; } }
+      if (by.length) rise = by.sort((p, q) => p - q)[by.length >> 1]; if (flight.to) { flight.to[0] += sx; flight.to[1] += rise; flight.to[2] += sz; if (flight.to.over !== undefined) flight.to.over += rise; if (flight.to.via) { flight.to.via[0] += sx; flight.to.via[1] += sz; } if (Math.max(Math.abs(flight.to[0]), Math.abs(flight.to[2])) > surface().half - 4) flight.to = flight.then = null; } }
     const by = new THREE.Vector3(sx, rise, sz);
     scene3.remove(old.city, old.environment); wetView.u = lastGlass.uniforms = null; auto.last = 0;
     scene3.add(world.city, world.environment); scene3.fog = world.fog; renderer.toneMappingExposure = world.exposure;

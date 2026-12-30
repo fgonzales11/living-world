@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain JavaScript
-import { FLIGHT, stepFlight, stepLanding } from '../web/street/src/flight.js';
+import { FLIGHT, landingRoute, stepFlight, stepLanding } from '../web/street/src/flight.js';
 // @ts-expect-error plain JavaScript
 import { createAirspace } from '../web/street/src/airspace.js';
 // @ts-expect-error plain JavaScript
@@ -81,6 +81,14 @@ describe('landing by itself', () => {
     while (!at.done && n++ < 60 * 40) { at = stepLanding(r, to, 1 / 60, at, air); expect(at.x > -20 && at.x < 20 && at.z > 10 && at.z < 40 && at.y < 25).toBe(false); }
     expect(at.done).toBe(true); expect(n / 60).toBeLessThan(28); expect([at.x, at.y, at.z]).toEqual([0, 0, 60]); expect(Math.abs(r.heading - 1.2)).toBeLessThan(0.13); expect(r.v).toBe(0);
   });
+  it('goes out from under a bridge or a railway before it climbs, and through neither', () => {
+    const rail = [{ points: [[-90, 0], [90, 0]], ys: [9, 9], lift: [8, 8] }], cases: [any, At, number[], number][] = [[town({ decks: [{ z: 0, y: 14 }] }), up(5), [0, 0, 15, 0], 0], [town({ decks: [{ z: 0, y: 14 }] }), up(5), [30, 0, 40, 2], 1.5], [town({ raised: rail }), up(3), [-10, 0, 30, 1], 0.8], [town({ decks: [{ z: 0, y: 14 }] }), { x: 0, y: 9, z: 3 }, [0, 0, -25, 3], -2]];
+    for (const [air, from, to, heading] of cases) {
+      const r = makeRide(heading); let at: any = from, n = 0; while (!at.done && n++ < 60 * 60) { at = stepLanding(r, to, 1 / 60, at, air); expect(air.body(at.x, at.y, at.z, r.heading)).toBeNull(); }
+      expect(at.done).toBe(true); expect([at.x, at.y, at.z]).toEqual(to.slice(0, 3));
+    }
+  });
+  it('says so when there is no way out upwards', () => { const air = town({ decks: Array.from({ length: 50 }, (_, i) => ({ z: (i - 25) * 9, y: 14 })) }); expect(landingRoute(makeRide(0), [0, 0, 180, 0], up(5), air)).toBeNull(); });
   it('touches down gently', () => { const r = makeRide(0), to: any = [0, 0, 0, 0]; let at: any = up(40), last = at, n = 0; while (!at.done && n++ < 3000) { last = at; at = stepLanding(r, to, 1 / 60, at, town()); } expect(at.done).toBe(true); expect((last.y - at.y) * 60).toBeLessThan(2.2); });
 });
 

@@ -41,17 +41,39 @@ export function stepFlight(ride, input, dt, at, air, c = FLIGHT, low = c.hover) 
   ride.pitch = (ride.pitch || 0) + (nose - (ride.pitch || 0)) * ease(3.4, dt); ride.push = throttle > 0 ? (boost ? 1 : 0.5) : 0; ride.v = v; return { x, y, z, struck, floor };
 }
 
+const SOLID = new Set(['wall', 'deck', 'cable', 'post', 'ground', 'edge']);        // (a car or a person in the way goes on)
+/**
+ * How to get from a place to one where it can stand, to [x, y, z, heading]: { over: the height at which it crosses, via: null or [x, z], where it goes first, level, because something is above it here };
+ * null: there is no way out upwards within reach.
+ */
+export function landingRoute(ride, to, at, air) {
+  const { x, y, z } = at, free = (px, py, pz, h) => !SOLID.has(air.body(px, py, pz, h));
+  const over = (px, pz) => { const dx = to[0] - px, dz = to[2] - pz, far = Math.hypot(dx, dz), n = Math.max(1, Math.ceil(far / 1.5)); if (far < 0.6) return y; let top = Math.max(to[1], air.floor(px, pz, y)) + 2.5; for (let i = 0; i <= n; i++) top = Math.max(top, air.top(px + dx * i / n, pz + dz * i / n, 4) + 1.5); return Math.max(top, Math.min(y, top + 6)); };
+  const upwards = (px, pz, h, high) => { for (let q = y + 0.7; q < high; q += 0.7) if (!free(px, q, pz, h)) return false; return free(px, high, pz, h); };
+  const here = over(x, z); if (y >= here - 1.2 || !free(x, y, z, ride.heading) || upwards(x, z, ride.heading, here)) return { over: here, via: null };
+  const rays = Array.from({ length: 24 }, (_, i) => { const h = ride.heading + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * Math.PI / 12, a = Math.atan2(Math.sin(h - ride.heading), Math.cos(h - ride.heading)), n = Math.ceil(Math.abs(a) / 0.15); for (let k = 1; k <= n; k++) if (!free(x, y, z, ride.heading + a * k / n)) return null; return h; });
+  for (let d = 0.5; d <= 70; d += 0.5) for (let i = 0; i < rays.length; i++) { const h = rays[i]; if (h === null) continue; const px = x + Math.sin(h) * d, pz = z + Math.cos(h) * d; if (!free(px, y, pz, h)) { rays[i] = null; continue; } if (d % 1) continue; const high = over(px, pz); if (upwards(px, pz, h, high)) return { over: high, via: [px, pz] }; }
+  return null;
+}
+
 /** The way down to a place where it can stand, [x, y, z, heading]: over what lies between, then straight down. Each call says what to fly next: calls nothing itself. done: it stands. */
 export function stepLanding(ride, to, dt, at, air, c = FLIGHT) {
   let { x, y, z } = at; const dx = to[0] - x, dz = to[2] - z, far = Math.hypot(dx, dz); let climb = 0;
-  if (to.over === undefined) { let top = Math.max(to[1], air.floor(x, z, y)) + 2.5; const n = Math.ceil(far / 1.5); for (let i = 0; i <= n; i++) top = Math.max(top, air.top(x + dx * i / Math.max(1, n), z + dz * i / Math.max(1, n), 4) + 1.5); to.over = far < 0.6 ? y : Math.max(top, Math.min(y, top + 6)); }
+if (to.over === undefined) { const way = landingRoute(ride, to, at, air); to.over = way ? way.over : y; to.via = way?.via; }
+  if (to.via) {          // out from under a bridge first: it turns, then goes level, and only then climbs
+    const vx = to.via[0] - x, vz = to.via[1] - z, left = Math.hypot(vx, vz), a = left > 0.05 ? Math.atan2(vx, vz) - ride.heading : 0, b = Math.atan2(Math.sin(a), Math.cos(a)), still = Math.abs(ride.climb || 0) < 0.05;
+    ride.climb = 0; ride.heading += Math.abs(b) < 0.02 ? b : clamp(b * 2.2, -1.5, 1.5) * dt; ride.steer += (clamp(-b, -1, 1) - ride.steer) * ease(4, dt); ride.lean += (clamp(ride.steer * 0.22, -0.25, 0.25) - ride.lean) * ease(4, dt); ride.pitch = (ride.pitch || 0) * (1 - ease(3, dt)); ride.push = 0;
+    const go = Math.abs(b) < 0.04 && still ? Math.min(left, dt * Math.min(12, left * 1.3 + 0.25, (to.pace = Math.min(12, (to.pace || 1) + 9 * dt)))) : 0; if (go) { x += vx / left * go; z += vz / left * go; } ride.v = dt > 0 ? go / dt : 0; if (left - go < 0.05) { to.via = null; to.pace = 2; }
+    return { x, y, z, done: false, floor: air.floor(x, z, y) };
+  }
   const off = far > 0.05, turnTo = far > 4 ? Math.atan2(dx, dz) : to[3], a = Math.atan2(Math.sin(turnTo - ride.heading), Math.cos(turnTo - ride.heading)), turn = clamp(a * 2.2, -1.5, 1.5);
   const high = Math.abs(y - to.over) < 1.2 || y > to.over; ride.v = Math.abs(ride.v) > 1.5 && !high ? ride.v * (1 - Math.min(1, dt * 3)) : ride.v;
   if (off && !high) climb = clamp((to.over - y) * 2, 1.5, c.dash);
   let go = 0; if (off && high) { go = Math.min(far, dt * Math.min(16, far * 1.3 + 0.25, (to.pace = Math.min(16, (to.pace || 2) + 9 * dt)))); x += dx / far * go; z += dz / far * go; }
   const level = Math.abs(Math.atan2(Math.sin(to[3] - ride.heading), Math.cos(to[3] - ride.heading))) < 0.12;
   if (far < 0.12 && level) { x = to[0]; z = to[2]; climb = -clamp((y - to[1]) * 1.1, 0.35, 9); } else if (off && high && y > to.over + 0.3) climb = -clamp(y - to.over, 0.5, 6);
-  ride.heading += turn * dt; ride.steer += (clamp(-a, -1, 1) * (go ? 1 : 0.4) - ride.steer) * ease(4, dt); ride.climb = (ride.climb || 0) + (climb - (ride.climb || 0)) * ease(4.5, dt); ride.lean += (clamp(ride.steer * 0.22, -0.25, 0.25) - ride.lean) * ease(4, dt);
+  const rising = off && !high, next = ride.heading + turn * dt; if (!rising || !SOLID.has(air.body(x, y, z, next)) || SOLID.has(air.body(x, y, z, ride.heading))) ride.heading = next;          // (it does not turn into what is beside it on the way up)
+  ride.steer += (clamp(-a, -1, 1) * (go ? 1 : 0.4) - ride.steer) * ease(4, dt); ride.climb = (ride.climb || 0) + (climb - (ride.climb || 0)) * ease(4.5, dt); ride.lean += (clamp(ride.steer * 0.22, -0.25, 0.25) - ride.lean) * ease(4, dt);
   y += ride.climb * dt; ride.v = dt > 0 ? go / dt : 0; ride.pitch = (ride.pitch || 0) + (clamp(-ride.climb * 0.012, -0.12, 0.1) - (ride.pitch || 0)) * ease(3, dt); ride.push = 0;
   const done = far < 0.12 && level && y <= to[1] + 0.03; if (done) { y = to[1]; ride.climb = ride.v = ride.steer = 0; } return { x, y, z, done, floor: air.floor(x, z, y) };
 }
