@@ -73,20 +73,21 @@ async function town(ask: Ask): Promise<Town> {
 if (start.matrix) document.body.classList.add('matrix'); if (start.future) document.body.classList.add('future');
 /** The basemap whose streets these are, as the address has it; '' for the ordinary ones. */
 const basemap = start.matrix ? 'matrix' : start.future ? 'futuristic' : '';
-type Kind = 'motorcycle' | 'car' | 'horse'; type Ridden = 'loading' | 'failed' | 'riding' | 'walking' | 'near' | 'tight';
-interface Ride { on: boolean; kind: Kind; bike: object | null; toggle(): void; choose(kind: Kind): boolean; onRide: (what: Ridden, kind: Kind) => void }
-const RIDES: Record<Kind, string> = { motorcycle: 'Motorcycle', car: 'Car', horse: 'Horse' };
-let noticeEnds = 0;
+type Kind = 'motorcycle' | 'car' | 'horse' | 'spacecar'; type Ridden = 'loading' | 'failed' | 'riding' | 'walking' | 'near' | 'tight' | 'landing' | 'nowhere';
+interface Ride { on: boolean; kind: Kind; /** those that are there in these streets */ kinds: Kind[]; bike: object | null; toggle(): void; choose(kind: Kind): boolean; onRide: (what: Ridden, kind: Kind) => void }
+const RIDES: Record<Kind, string> = { motorcycle: 'Motorcycle', car: 'Car', horse: 'Horse', spacecar: 'Space car' }, SAID: Record<Kind, string> = { motorcycle: 'motorcycle', car: 'car', horse: 'horse', spacecar: 'space car' };
+let noticeEnds = 0, flown = 0;
 /** A few words at the top, gone after four seconds. */
-function notice(text: string) { clearTimeout(noticeEnds); el('notice').classList.remove('plane'); el('notice').textContent = text; el('notice').hidden = !text; if (text) noticeEnds = window.setTimeout(() => notice(''), 4000); }
+function notice(text: string, seconds = 4) { clearTimeout(noticeEnds); el('notice').classList.remove('plane'); el('notice').textContent = text; el('notice').hidden = !text; if (text) noticeEnds = window.setTimeout(() => notice(''), seconds * 1000); }
 function rideButton(ride: Ride) {
   const back = (act: () => void) => () => { act(); el('view').querySelector('canvas')?.focus(); }, key = (k: string) => Object.assign(document.createElement('kbd'), { textContent: k });
-  const buttons = (Object.keys(RIDES) as Kind[]).map((kind, i) => { const b = document.createElement('button'); b.type = 'button'; b.append(RIDES[kind], key(String(i + 1))); b.onclick = back(() => { showAbout(false); ride.choose(kind); }); return { kind, b }; });
+  const buttons = (Object.keys(RIDES) as Kind[]).filter((k) => ride.kinds.includes(k)).map((kind, i) => { const b = document.createElement('button'); b.type = 'button'; b.append(RIDES[kind], key(String(i + 1))); b.onclick = back(() => { showAbout(false); ride.choose(kind); }); return { kind, b }; });
   const show = (what: Ridden, kind: Kind) => {
-    const on = ride.on; for (const { kind: k, b } of buttons) b.setAttribute('aria-pressed', String(on && k === ride.kind));
-    el('ride').hidden = !ride.bike; el('ride').replaceChildren(on ? 'Get off' : 'Get on', key('F'));
-    notice(what === 'loading' ? `Loading ${kind}…` : what === 'failed' ? `Could not load the ${kind}. Try again.` : what === 'tight' ? `There is no room for the ${kind} here` : what === 'near' ? `Your ${kind} is here` : '');
-    el('hop').textContent = on && ride.kind !== 'horse' ? 'Brake' : 'Jump';
+    const on = ride.on, name = SAID[kind], fly = on && ride.kind === 'spacecar'; for (const { kind: k, b } of buttons) b.setAttribute('aria-pressed', String(on && k === ride.kind));
+    el('ride').hidden = !ride.bike; el('ride').replaceChildren(fly ? 'Land' : on ? 'Get off' : 'Get on', key('F')); document.body.classList.toggle('flying', fly);
+    if (what === 'riding' && fly && flown++ < 2) notice(touch ? 'Stick: fly. Up and Down: higher and lower. Land: come down' : 'W: fly. A D: turn. Space: up. Q: down. Shift: faster. F: land', 9);
+    else notice(what === 'loading' ? `Loading ${name}…` : what === 'failed' ? `Could not load the ${name}. Try again.` : what === 'tight' ? `There is no room for the ${name} here` : what === 'near' ? `Your ${name} is here` : what === 'landing' ? 'Coming down to land' : what === 'nowhere' ? 'There is nowhere to land near here' : '');
+    el('hop').textContent = fly ? 'Up' : on && ride.kind !== 'horse' ? 'Brake' : 'Jump';
   };
   el('rides').replaceChildren(...buttons.map(({ b }) => b)); el('ride').onclick = back(() => ride.toggle()); ride.onRide = show; show(ride.on ? 'riding' : 'walking', ride.kind);
 }
@@ -127,15 +128,15 @@ function openSky(game: any) {
   window.addEventListener('keydown', (e) => { const t = e.target; if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) return; if (e.code === 'KeyL') lookAtPlane(); else if (e.code === 'Escape') overhead!.stop(); });
 }
 
-// ---------------------------------------------------------------- a thumb on the stick, and a button to jump or to brake
+// ---------------------------------------------------------------- a thumb on the stick, a button to jump or to brake, and in the space car two, up and down
 if (touch) {
   document.body.classList.add('touch');
-  const pad = el('stick'), knob = pad.firstElementChild as HTMLElement, hop = el('hop'); let held: number | null = null;
+  const pad = el('stick'), knob = pad.firstElementChild as HTMLElement; let held: number | null = null;
   const put = (x: number, y: number) => { knob.style.transform = `translate(${x * 38}px, ${-y * 38}px)`; current?.game.setStick(x, y); };
   const move = (e: PointerEvent) => { if (e.pointerId !== held) return; const r = pad.getBoundingClientRect(), s = stickAt(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2, r.width / 2 - 10); put(s.x, s.y); };
   const drop = (e: PointerEvent) => { if (e.pointerId === held) { held = null; put(0, 0); } };
   pad.onpointerdown = (e) => { if (held !== null) return; held = e.pointerId; pad.setPointerCapture(held); move(e); }; pad.onpointermove = move; pad.onpointerup = pad.onpointercancel = pad.onlostpointercapture = drop;
-  hop.onpointerdown = (e) => { hop.setPointerCapture(e.pointerId); current?.game.press('Space', true); }; hop.onpointerup = hop.onpointercancel = hop.onlostpointercapture = () => current?.game.press('Space', false);
+  for (const [id, code] of [['hop', 'Space'], ['sink', 'KeyQ']]) { const b = el(id); b.onpointerdown = (e) => { b.setPointerCapture(e.pointerId); current?.game.press(code, true); }; b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => current?.game.press(code, false); }
 }
 
 let current: { game: any; state: any } | null = null;
@@ -326,9 +327,10 @@ open.onclick = () => show(panel.classList.contains('closed'));
 openAbout.onclick = () => showAbout(about.hidden === true); el('close-about').onclick = () => { showAbout(false); openAbout.focus(); };
 about.addEventListener('keydown', (e) => { if (e.key === 'Escape') { showAbout(false); openAbout.focus(); } });
 const RIDE_NOTE: [string, string][] = start.at && Math.hypot((start.at.lat - DIPPER.lat) * 111, (start.at.lon - DIPPER.lon) * 89) < 12 ? [[touch ? 'Ride' : 'R', 'Ride the Giant Dipper, from the Boardwalk in front of its station']] : [];
+const FLY_NOTE: [string, string][] = !start.future ? [] : touch ? [['Up Down', 'Higher and lower in the space car'], ['Land', 'Bring the space car down and step out']] : [['4', 'Space car: W A S D to fly, Space or E up, Q down, Shift faster, F to land']];
 const CONTROLS: [string, string][] = touch
-  ? [['Stick', 'Walk or ride; push it all the way to run'], ['Drag', 'Look around'], ['Jump', 'Jump, or brake on the motorcycle and in the car'], ...RIDE_NOTE]
-  : [['W A S D', 'Walk, ride or drive (arrow keys too)'], ['Shift', 'Run, gallop or go faster'], ['Space', 'Jump, or brake on the motorcycle and in the car'], ['Drag', 'Look around'], ['1 2 3', 'Motorcycle, car, horse'], ['F', 'Get on or off'], ['L', 'Look up at a plane, then at the next'], ...RIDE_NOTE];
+  ? [['Stick', 'Walk or ride; push it all the way to run'], ['Drag', 'Look around'], ['Jump', 'Jump, or brake on the motorcycle and in the car'], ...FLY_NOTE, ...RIDE_NOTE]
+  : [['W A S D', 'Walk, ride or drive (arrow keys too)'], ['Shift', 'Run, gallop or go faster'], ['Space', 'Jump, or brake on the motorcycle and in the car'], ['Drag', 'Look around'], ['1 2 3', 'Motorcycle, car, horse'], ...FLY_NOTE, ['F', 'Get on or off'], ['L', 'Look up at a plane, then at the next'], ...RIDE_NOTE];
 el('controls').replaceChildren(...CONTROLS.flatMap(([a, b]) => [Object.assign(document.createElement('dt'), { textContent: a }), Object.assign(document.createElement('dd'), { textContent: b })]));
 
 // the faces of the signs, before the first sign is painted

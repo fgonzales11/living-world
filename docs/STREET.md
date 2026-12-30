@@ -35,7 +35,12 @@ are left out, and the eye starts low so that the sky is in view; drag down to se
 
 The craft are few, and each stream of them keeps to one level height of its own: at least 20 m over the ground and any bridge, over the roofs it passes close to, and never at the height of a stream it meets.
 
-**Something to ride**, in every city and on every basemap: `1` motorcycle, `2` car, `3` horse, or their buttons in About. W and S go and brake, A and D steer, Shift goes faster. Space
+**One of them can be flown**: `4`, or "Space car" in About, on this basemap only. It takes off by itself when one gets in. W and S fly forward and back, A and D turn, Shift goes faster (34 m/s at most instead of 22), Space or `E`
+climbs and `Q` goes down; let go, and it hovers where it is. `F`, or another ride's key, lands it on the nearest ground with room for it. Where there is none, over the sea for instance, it says so and stays up. It never goes through anything:
+ground, water, houses and roofs, bridges with their towers and cables, viaducts and trees are solid to it, and the other craft give way. It goes no higher than 170 m over the highest roof (or the ground, where that is higher), and flies on from one square into the next.
+On a phone the stick flies, and two buttons at the right go up and down. The craft is this project's own design, and the traffic overhead has the same shape in plainer forms.
+
+**Something to ride**, in every city and on every basemap: `1` motorcycle, `2` car, `3` horse, or their buttons in About (and `4`, the space car, on the Futuristic basemap: above). W and S go and brake, A and D steer, Shift goes faster. Space
 stops the motorcycle and the car hard, and makes the horse jump. `F` gets off and on again; what one rode stays where it was left, and when that is far away `F` brings it. The car needs a street wide
 enough for it. The motorcycle (the Moth) is this project's own design; the car and the horse come from
 free libraries ([who made what](../web/street/ASSETS.md)).
@@ -116,6 +121,7 @@ It is an impression of the place, not a survey: a building has the right shape a
 | `web/street/src/style/code-look.js`, `code-signs.js`, `rider.js` | the Matrix streets: the writing, the signs, the rider |
 | `web/street/src/style/future-sky.js`, `future-city.js`, `style/screen-pictures.js` | the Futuristic streets: the sky, the lights, screens and craft, and the pictures on the screens (the map's too) |
 | `web/street/src/ride.js`, `mounts.js`, `rider.js` | how each mount goes, the car and the horse, the motorcycle |
+| `web/street/src/spacecar.js`, `flight.js`, `airspace.js`, `roof-picture.js` | the space car: how it looks, how it flies, what is in its way at a given height, and how high the roofs are |
 | `web/street/src/manners.js`, `soundscape.js` | what people are about, need, fear and say, and what one hears |
 | `web/street/src/wayfinding.js` | how people find their way along pavements and paths |
 | `web/street/src/traffic.js`, `street-life.js` | the cars and people about: where they go, and how they are drawn |

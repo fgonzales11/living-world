@@ -82,7 +82,7 @@ export function walkRoutes(graph, roads, used = new Set()) {
 
 /**
  * The simulation. enter(town, shift) puts it into a town: { graph, roads, side, half, ground(x, z, y), walkable(x, z, y), rail(x, z), signals(), crossings(), movers }.
- * step(dt, me, eye): me = { x, z, y, heading, v, half, long } is the one who plays (half its width and length), eye = { x, z, sees(x, z, y) }.
+ * step(dt, me, eye): me = { x, z, y, heading, v, half, long } is the one who plays (half its width and length; aloft: it flies over the street, ground: the height of what lies below it), eye = { x, z, sees(x, z, y) }.
  */
 export function makeTraffic(limits = TRAFFIC, random = Math.random) {
   const cars = [], people = []; let town = null, lanes = [], walks = [], clock = 0, search = 0, lamps = new Map(), lampAt = -1, share = 1, serial = 0, held = new Map(), paths = null, doors = [], windows = null, scares = [], starved = 0; const barks = makeBarks(random);
@@ -134,7 +134,7 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
       if (who && [...who].some(o => o.from !== l)) { until(line, 'junction'); break; }
       (held.get(turn.junction) || held.set(turn.junction, new Set()).get(turn.junction)).add(c); c.from = l; }
     // whatever stands in its way: other cars, the one who plays, people, and a tram or a lowered gate where it crosses a line
-    const things = []; for (const o of cars) if (o !== c && hyp(o.x - c.x, o.z - c.z) < reach + 8) things.push([o, o.long, o.half]); if (me && hyp(me.x - c.x, me.z - c.z) < reach + 8) things.push([me, me.long, me.half]);
+    const things = []; for (const o of cars) if (o !== c && hyp(o.x - c.x, o.z - c.z) < reach + 8) things.push([o, o.long, o.half]); if (me && !me.aloft && hyp(me.x - c.x, me.z - c.z) < reach + 8) things.push([me, me.long, me.half]);
     for (const o of town.standing || []) if (hyp(o.x - c.x, o.z - c.z) < reach + 8) things.push([o, o.long, o.half]);   // cars that stand along the kerb (kerb-parking.js): solid, as all else is
     for (const p of people) if (hyp(p.x - c.x, p.z - c.z) < reach + 4) things.push([p, 0, 0.2]);
     const trains = (town.movers || []).filter(m => !m.off && Math.min(hyp(m.ax - c.x, m.az - c.z), hyp(m.bx - c.x, m.bz - c.z)) < 60), gates = town.gates || [];
@@ -306,7 +306,7 @@ export function makeTraffic(limits = TRAFFIC, random = Math.random) {
   function addCar(me, eye, first, near) { const q = near && draw(near), l = q ? q.l : pick(lanes), s = q ? Math.max(3, Math.min(l.track.length - 5, q.s + (random() - 0.5) * q.wide)) : 3 + random() * Math.max(0, l.track.length - 8), [x, z] = placeOn(l.track, s), d = hyp(x - me.x, z - me.z);
     if (d < (first ? 14 : limits.carsNear) || d > limits.carsFar || Math.max(Math.abs(x), Math.abs(z)) > town.half - 6 || cars.some(o => hyp(o.x - x, o.z - z) < (q ? 9 + Math.min(8, o.long) : 17) && (!q || Math.abs(turnBy(o.heading, headingOf(placeOn(l.track, s - 0.5), placeOn(l.track, s + 0.5)))) < 1.2)) || (town.standing || []).some(o => hyp(o.x - x, o.z - z) < o.long + o.half + 5) || (!first && !unseen(x, z, town.ground(x, z, null), eye, limits.carsFar * 0.75))) return; cars.push(newCar(l, s)); }
   function addPerson(me, eye, first) {
-    if (people.length && doors.length && random() < (first ? 0.15 : 0.6)) { const q = pick(doors), d = hyp(q.x - me.x, q.z - me.z); if (d < 14 || d > limits.peopleFar || people.some(o => hyp(o.x - q.x, o.z - q.z) < 3) || nearDanger(danger(), q.x, q.z, KEEP_OFF + 4)) return; const y = town.ground(q.x, q.z, null); if (Math.abs(y - (me.y ?? y)) > 14) return;
+    if (people.length && doors.length && random() < (first ? 0.15 : 0.6)) { const q = pick(doors), d = hyp(q.x - me.x, q.z - me.z); if (d < 14 || d > limits.peopleFar || people.some(o => hyp(o.x - q.x, o.z - q.z) < 3) || nearDanger(danger(), q.x, q.z, KEEP_OFF + 4)) return; const y = town.ground(q.x, q.z, null); if (Math.abs(y - (me.ground ?? me.y ?? y)) > 14) return;
       const o = { x: q.x, y, z: q.z, heading: Math.atan2(...q.facing), inside: [q.x - q.facing[0] * 2.8, q.z - q.facing[1] * 2.8] }, p = join({ id: ++serial, look: random(), ...o });
       if (p && random() < 0.4 && wideOf(p) > 0.3 && !['call', 'text', 'work'].includes(p.errand) && people.length < Math.round(limits.people * share)) { const m = join({ id: ++serial, look: random(), ...o }); if (m) { m.track = p.track; p.s = 0.95; putPerson(p, 1); m.with = p; m.rank = 1; m.errand = p.errand; p.led = true; m.run = p.run; m.way = p.way; m.hand = p.hand; m.s = 0; m.pace = p.pace; if (m.carry === 'call' || m.carry === 'phone' || m.carry === 'umbrella' && p.carry === 'umbrella') m.carry = null; } } return; }          // out of a door: that may be seen
     const w = pick(walks), t = w.line ??= track(w.pts), [x, z] = placeOn(t, random() * t.length), d = hyp(x - me.x, z - me.z); if (d < (first ? 6 : limits.peopleNear) || d > limits.peopleFar || (!first && !unseen(x, z, town.ground(x, z, null), eye, limits.peopleFar * 0.75))) return;

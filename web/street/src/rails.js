@@ -720,7 +720,7 @@ export function buildRails(scene, preset, surface) {
   group.userData.crossingData = () => crossings;
   group.userData.crossingList = crossings.map(c => [c.x, c.z]); group.userData.stationGates = gateSpots; group.userData.stationStairs = stairsBuilt; group.userData.stationList = stations.map(st => { const [x, z, dx, dz] = along(st.track, st.s); return [x, z, dx, dz, st.side]; });   // for tools that want to look at them
   group.userData.crossings = crossings.length; group.userData.stations = served.length; group.userData.platforms = stations.length; group.userData.trains = trains.length; group.userData.trainList = trains;
-  group.userData.viaducts = tracks.filter(t => t.elevated).length;
+  group.userData.viaducts = tracks.filter(t => t.elevated).length; group.userData.raised = tracks.filter(t => t.elevated).map(t => ({ points: t.pts.filter((_, i) => i % 4 === 0 || i === t.pts.length - 1).map(p => [p[0], p[1]]), ys: t.ys.filter((_, i) => i % 4 === 0 || i === t.pts.length - 1), lift: t.lift.filter((_, i) => i % 4 === 0 || i === t.pts.length - 1) }));      // (for what flies: airspace.js)
   return group;
 }
 

@@ -6,6 +6,8 @@ export const RIDES = {
   car: { top: 15, boost: 20, reverse: 4, push: 6.5, brake: 13, roll: 1.4, radius: 4.8, grip: 7.5, spin: 1.3, lean: 0.045, tilt: -0.08, reach: 1.95, rear: 1.9, half: 0.72 },
   horse: { top: 6.5, boost: 13, reverse: 1, push: 5, brake: 7, roll: 3.6, radius: 1.5, grip: 7, spin: 1.7, lean: 0.12, tilt: 0.3, reach: 1.25, rear: 0.8, half: 0.12, pivot: 1.2, jump: 5.6 },
 };
+/** Those that fly are in flight.js; here is only the room they need on the ground. */
+RIDES.spacecar = { top: 22, boost: 34, reach: 2.75, rear: 2.75, half: 1.35 };
 export const makeRide = (heading = 0) => ({ v: 0, heading, steer: 0, lean: 0 });
 
 /** input: { throttle: -1..1, steer: -1 left .. 1 right, boost, stop, limit: no faster than this under power }. free(x, z): whether the machine can stand there. c: how it goes, one of RIDES. Returns the new place, and whether it struck something. */

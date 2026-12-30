@@ -70,6 +70,9 @@ bus.glb: this project's own work, modelled by `tools/make-vehicles.py` in Blende
 still holds our own sedan, hatchback, SUV, van and pickup, which are no longer shipped. The plates' letters are drawn with Liberation Sans (SIL OFL 1.1) as a
 picture inside each file. Licence: that of this project. The motorcycle (`src/bike.js`) is built in code, likewise our own design.
 
+spacecar.glb (the space car of the Futuristic basemap, flown and in the traffic overhead): this project's own work and design, of no make, modelled by `tools/make-spacecar.py` in Blender's Python API. Licence: that of this project.
+Rebuild with `python web/street/tools/make-spacecar.py /tmp/spacecar-raw.glb`, then pack it with `tools/pack-spacecar.mjs` (its first lines say how).
+
 concept.glb (the car one drives): "Car Concept" from the Khronos glTF Sample Assets (`Models/CarConcept`), © 2024 Darmstadt Graphics Group GmbH, model and
 textures by Eric Chadwick, licensed under CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/legalcode). Changed by us (`tools/make-concept-car.mjs`): the
 Khronos and 3D Commerce logos, the number plate, the lettering of the tyres and of the dashboard were removed; engine, pedals and other hidden parts dropped; the

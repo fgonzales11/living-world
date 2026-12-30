@@ -5,6 +5,10 @@ import { SEATS, makeWalker } from './walker.js';
 import { makeRider } from './rider.js';
 import { makeRide, stepRide, fits, RIDES } from './ride.js';
 import { makeMount } from './mounts.js';
+import { FLIGHT, landingRoute, stepFlight, stepLanding } from './flight.js';
+import { createAirspace } from './airspace.js';
+import { roofPicture } from './roof-picture.js';
+import { craftLevel, loadSpacecar } from './spacecar.js';
 import { createStreetLife } from './street-life.js';
 import { createSoundscape } from './soundscape.js';
 import { makePlayer, peopleStats } from './people.js';
@@ -80,7 +84,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true; controls.minDistance = 2.5; controls.maxPolarAngle = Math.PI * (future ? 0.62 : 0.495);
   // under the sky to come one looks over the character's head and a little upwards, and can drag the eye down to the ground to see more of it; elsewhere, down over the shoulder
-  const aim = future ? 2.2 : 1.3, eyeAt = back => future ? -0.7 : 1.2 + back * 0.22;
+  const AIM = future ? 2.2 : 1.3; let aim = AIM; const eyeAt = back => future ? -0.7 : 1.2 + back * 0.22;
   const pipeline = createPostPipeline(renderer, { code, future });
   const warm = createWarm(renderer, pipeline, scene3, camera);       // what loads late is made ready for the graphics card before it is shown (style/warm.js)
   let skyDome = null, finishMode = finish;
@@ -101,12 +105,23 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   const fill = characterFill(player.matrixWorld); fill.install(proxy);
   const lantern = new THREE.PointLight('#ffd8a8', 0, 13, 1.5);           // A small light near the character at night. It is not a child of the character, so the number of lights stays the same when the reflection is drawn
 
-  // What can be ridden: a motorcycle, a car and a horse, each made when it is first asked for. `mount` is the one in use, a thing of its own in the scene:
+  // What can be ridden: a motorcycle, a car and a horse, and in the futuristic streets a space car, each made when it is first asked for. `mount` is the one in use, a thing of its own in the scene:
   // ridden, it carries the character; left, it stands where it was left. The 'code' style starts on the motorcycle, the others on foot and without one.
   const mounts = {}, ride = makeRide(), headlight = code ? new THREE.SpotLight('#ffeccb', 90, 46, 0.5, 0.7, 1.5) : null, pose = {};
   let kind = 'motorcycle', mount = null, riding = code, seat = code ? 1 : 0, alight = false, parkedAt = null, dragged = 0, clock = 0, grain = null, lane = null, laneTimer = 0, slowTo = Infinity, onRide = () => {};
   if (code) scene3.add(headlight, headlight.target);
   let request = 0;
+  // The space car (futuristic streets only) flies: flight.js, airspace.js. to: where it is coming down, [x, y, z, heading]; then: what happens once it stands; landed: it stands with someone in it; rise: seconds of the first lift;
+  // high, below: metres over what lies under it, and the height of that; view: seconds left in which the camera finds its new place
+  const flight = { to: null, then: null, landed: false, rise: 0, high: 0, below: 0, view: 0, let: true }, flying = () => riding && kind === 'spacecar', OWN = future ? Object.keys(RIDES) : Object.keys(RIDES).filter(k => k !== 'spacecar');
+  /** The air over a town (airspace.js), made when it is first flown in. */
+  const airOf = town => town.air ??= (() => { const bases = new Map(), hung = [], s = town.surface; for (const l of town.lots || []) if (l.front && Number.isFinite(l.front.y)) bases.set(l.index, l.front.y);
+    town.city.getObjectByName('Hung bridges')?.traverse(o => { const p = o.geometry?.getAttribute('position')?.array; if (p) for (const v of p) hung.push(v); });
+    return createAirspace({ surface: s, buildings: town.scene.buildings, baseOf: (i, ring) => Math.max(bases.get(i) ?? -Infinity, ...ring.map(p => s.heightAt(p[0], p[1])).filter(Number.isFinite)), hung, raised: town.city.getObjectByName('Railway')?.userData.raised || [],
+      roofs: roofPicture(renderer, town.city.getObjectByName('Buildings'), town.scene.size, lite), blocks: (x, z, y) => life.blocks(x, z, y, player.position, 1.1) }); })();
+  // the craft of the sky have the same shape: plain ones fly until the file is there
+  let craft = null; if (future) loadSpacecar().then(async model => { const g = new THREE.Group(), white = new THREE.Color('#fff'); for (const level of lite ? [2] : [1, 2]) for (const { geometry, material, tinted } of craftLevel(model, level)) { const i = new THREE.InstancedMesh(geometry, material, 1); i.setMatrixAt(0, new THREE.Matrix4()); if (tinted) i.setColorAt(0, white); g.add(i); }
+    await warm(g).catch(() => {}); for (const i of g.children) i.dispose(); craft = model; world?.future?.userData.dress(craft); }).catch(error => console.warn('The craft stay plain:', error?.message || error));
   function prepareMount(next) {
     if (mounts[next]) return mounts[next];
     const m = mounts[next] = makeMount(next, { code });
@@ -130,7 +145,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   const dipperGroup = () => world?.environment.getObjectByName('Santa Cruz Beach Boardwalk');
   const trainsNear = () => { const b = world?.boardwalk; if (!b || Math.hypot(b.gate[0] - me.x, b.gate[1] - me.z) > 260) return null; const o = dipperGroup().position; return b.boardwalk.heard().map(t => ({ ...t, x: t.x + o.x, y: t.y + o.y, z: t.z + o.z })); };
   function boardDipper() {
-    if (dipper.on || !world?.boardwalk || !spawn) return false; if (riding) { ride.v = 0; dismount(); if (riding) return false; }
+    if (dipper.on || !world?.boardwalk || !spawn) return false; if (flying() && !flight.landed) return land(() => { dismount(); if (!riding) boardDipper(); }); if (riding) { ride.v = 0; dismount(); if (riding) return false; }
     if (!dipper.board(world.boardwalk.boardwalk, dipperGroup())) return false; keys.clear(); jumpRequested = false; velocity = 0; grounded = true; dipperFrom = [player.position.x, player.position.z]; player.visible = false; controls.enabled = false; onDipper('aboard'); return true;
   }
   dipper.onEnd = () => {
@@ -176,24 +191,25 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   const rideFree = (x, z) => free(x, z, player.position.y);
   const unpark = () => { for (const p of parkedAt || []) p.off = true; parkedAt = null; };
   /** The ground under a mount: its height, and how it tilts along and across. */
-  function footing(x, z, facing) { const s = surface(), y = player.position.y, long = kind === 'car' ? 1.17 : 0.72, wide = kind === 'car' ? 0.75 : 0, sin = Math.sin(facing), cos = Math.cos(facing), at = (l, w) => s.groundAt(x + sin * l + cos * w, z + cos * l - sin * w, y), fore = at(long, 0), aft = at(-long, 0);
+  function footing(x, z, facing) { const s = surface(), y = player.position.y, long = kind === 'spacecar' ? 1.25 : kind === 'car' ? 1.17 : 0.72, wide = kind === 'spacecar' ? 0.95 : kind === 'car' ? 0.75 : 0, sin = Math.sin(facing), cos = Math.cos(facing), at = (l, w) => s.groundAt(x + sin * l + cos * w, z + cos * l - sin * w, y), fore = at(long, 0), aft = at(-long, 0);
     return { y: (fore + aft) / 2, pitch: Math.max(-0.5, Math.min(0.5, -Math.atan2(fore - aft, long * 2))), roll: wide ? Math.max(-0.3, Math.min(0.3, Math.atan2(at(0, wide) - at(0, -wide), wide * 2))) : 0 }; }
-  function getOn() {
+  /** up: in the air already, at that height, where there is no room to stand (the space car). */
+  function getOn(up = null) {
     unpark(); riding = true; alight = false; const { position: p, rotation: r } = mount.group;
-    player.position.set(p.x, surface().groundAt(p.x, p.z, player.position.y), p.z);
-    Object.assign(ride, { v: 0, heading: r.y, steer: 0, lean: 0, roll: 0, pitch: r.x }); player.rotation.y = heading = ride.heading;
+    player.position.set(p.x, up ?? surface().groundAt(p.x, p.z, player.position.y), p.z);
+    Object.assign(ride, { v: 0, heading: r.y, steer: 0, lean: 0, roll: 0, pitch: r.x, climb: 0 }); Object.assign(flight, { to: null, then: null, landed: false, rise: kind === 'spacecar' && up === null ? 0.9 : 0 }); if (kind === 'spacecar') { flight.view = 1.6; wantDistance = 10; } player.rotation.y = heading = ride.heading;
     velocity = 0; grounded = true; mount.parked(false); walker.helmetOn(kind === 'motorcycle'); onRide('riding', kind);
   }
   function park(x, z, facing) {
-    unpark(); const on = footing(x, z, facing), g = mount.group, long = { motorcycle: 0, car: 1.1, horse: 0.6 }[kind], solids = surface().solids, sin = Math.sin(facing), cos = Math.cos(facing);
+    unpark(); const on = footing(x, z, facing), g = mount.group, long = { motorcycle: 0, car: 1.1, horse: 0.6, spacecar: 1.7 }[kind], solids = surface().solids, sin = Math.sin(facing), cos = Math.cos(facing);
     g.position.set(x, on.y, z); g.rotation.set(on.pitch, facing, kind === 'motorcycle' ? -0.13 : on.roll);                                    // (the motorcycle leans to the left, on its stand)
-    parkedAt = (long ? [-long, 0, long] : [0]).map(l => solids?.circle(x + sin * l, z + cos * l, kind === 'car' ? 0.82 : 0.4, kind === 'horse' ? 1.7 : 0.95, on.y)).filter(Boolean); mount.parked(true); if (g.position.y > -400) mount.update(0, 0, 0);
+    parkedAt = (long ? [-long, 0, long] : [0]).map(l => solids?.circle(x + sin * l, z + cos * l, kind === 'spacecar' ? 1.15 : kind === 'car' ? 0.82 : 0.4, kind === 'horse' ? 1.7 : kind === 'spacecar' ? 1.4 : 0.95, on.y)).filter(Boolean); mount.parked(true); if (g.position.y > -400) mount.update(0, 0, 0);
   }
   function dismount() {
-    const { x, z } = player.position, f = [Math.sin(ride.heading), Math.cos(ride.heading)], w = kind === 'car' ? 1.5 : 0.95, l = kind === 'car' ? 1.7 : 1;
+    const { x, z } = player.position, f = [Math.sin(ride.heading), Math.cos(ride.heading)], w = kind === 'spacecar' ? 2.15 : kind === 'car' ? 1.5 : 0.95, l = kind === 'spacecar' ? 2.4 : kind === 'car' ? 1.7 : 1;
     const beside = [[f[1] * w, -f[0] * w], [-f[1] * w, f[0] * w], [-f[0] * 1.45 * l, -f[1] * 1.45 * l], [f[0] * 1.5 * l, f[1] * 1.5 * l]].map(([a, b]) => [x + a, z + b]).find(([a, b]) => free(a, b, player.position.y));
     alight = false; if (!beside) return;                                  // no room to step off
-    riding = false; ride.v = 0; park(x, z, ride.heading); player.position.x = beside[0]; player.position.z = beside[1]; player.position.y = surface().groundAt(beside[0], beside[1], player.position.y); walker.helmetOn(false); onRide('walking', kind);
+    riding = false; ride.v = 0; park(x, z, ride.heading); player.position.x = beside[0]; player.position.z = beside[1]; player.position.y = surface().groundAt(beside[0], beside[1], player.position.y); walker.helmetOn(false); if (kind === 'spacecar') { flight.view = 1.6; wantDistance = 8; } onRide('walking', kind);
   }
   /** A place near the character where a mount of this kind has room, as [x, z, heading]: with the street if it can be, and close by. */
   function roomNear(k, from = 0) {
@@ -201,23 +217,39 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     for (let r = from; r <= 14; r += r < 3 ? 0.75 : 1.5) for (let i = 0, n = r ? Math.max(8, Math.round(r * 4)) : 1; i < n; i++) { const a = heading + i / n * Math.PI * 2, px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; for (const h of [turned, heading, turned + Math.PI / 2]) if (fits(RIDES[k], px, pz, h, 0, ok)) return [px, pz, h]; }
     return null;
   }
+  /** Where the space car can come down: the nearest place with room to stand and to step off, and nothing over it, up to where it flies now or comes from above (straight down under a bridge will do; a quay higher than it flies as well). [x, y, z, heading] or null. */
+  function landingPlace(reach = 90) {
+    const { x, y, z } = player.position, air = airOf(world), s = surface(), way = streetAt(world.scene.roads, x, z), along = Math.atan2(way[0], way[1]), turned = Math.cos(along - heading) < 0 ? along + Math.PI : along;
+    for (const roomy of [true, false]) for (let r = 0; r <= (roomy ? Math.min(reach, 30) : reach); r += r < 12 ? 1.5 : 3) for (let i = 0, n = r ? Math.max(8, Math.round(r * 2)) : 1; i < n; i++) { const a = heading + i / n * Math.PI * 2, px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r; if (Math.max(Math.abs(px), Math.abs(pz)) > s.half - 4) continue; const g = s.groundAt(px, pz, null); if (g > y + 25 || s.wet.at(px, pz) && !s.deck.at(px, pz)) continue;
+      const ok = (u, v) => { const h = s.groundAt(u, v, null); return Math.abs(h - g) < 0.55 && free(u, v, h); };
+      for (const h of r ? [turned, heading, turned + Math.PI / 2] : [heading, turned]) { if (!fits(RIDES.spacecar, px, pz, h, 0, ok)) continue; const sin = Math.sin(h), cos = Math.cos(h); const sides = [[cos * 2.3, -sin * 2.3], [-cos * 2.3, sin * 2.3]].filter(([u, v]) => ok(px + u, pz + v)).length; if (sides < (roomy ? 2 : 1)) continue;          // (by a wall only where there is nothing better)
+        const under = r ? Math.max(y, air.top(px, pz, 4) + 1.5) : y; let open = true; for (let up = g + 0.6; open && up < under; up += 1.4) open = air.clear(px, up, pz, h); if (open) return [px, g, pz, h]; } }
+    return null;
+  }
+  /** Comes down by itself, and does `then` when it stands: steps out, unless something else is asked. */
+  function land(then = null) {
+    if (flight.landed) return (then || dismount)(); if (flight.to) { flight.then = then; return true; }
+    const at = landingPlace(), way = at && landingRoute(ride, at, player.position, airOf(world)); if (!way) { onRide('nowhere', kind); return false; } flight.to = Object.assign(at, way); flight.then = then; flight.let = false; flight.rise = 0; if (!then) onRide('landing', kind); return true;
+  }
   const appear = (x, z, h) => { park(x, z, h); puffs.userData.emit('road', x, mount.group.position.y, z, 14, [0, 0], 1.5); };
   /** F: step off (it brakes first), get on when it is near, or have it brought when it is not. */
   function toggleRide() {
     request++;
     if (dipper.on) return dipper.leave();
     if (!world || !spawn) return;
+    if (flying()) return void land();
     if (riding) { alight = true; return; }
     if (!grounded) return;
-    if (mount && Math.hypot(mount.group.position.x - player.position.x, mount.group.position.z - player.position.z) < (kind === 'car' ? 3.4 : 2.8) && Math.abs(mount.group.position.y - player.position.y) < 3) return getOn();
-    unpark(); const at = roomNear(kind, kind === 'car' ? 1.9 : 1.5); if (at) { take(kind); appear(...at); onRide('near', kind); } else { putBack(); onRide('tight', kind); }
+    if (mount && Math.hypot(mount.group.position.x - player.position.x, mount.group.position.z - player.position.z) < (kind === 'spacecar' ? 4.2 : kind === 'car' ? 3.4 : 2.8) && Math.abs(mount.group.position.y - player.position.y) < 3) return getOn();
+    unpark(); const at = roomNear(kind, kind === 'spacecar' ? 3 : kind === 'car' ? 1.9 : 1.5); if (at) { take(kind); appear(...at); onRide('near', kind); } else { putBack(); onRide('tight', kind); }
   }
   const putBack = () => { const g = mount?.group; if (g && g.position.y > -400) park(g.position.x, g.position.z, g.rotation.y); };
   /** Straight into another saddle, or into the first: what was ridden before is put away. */
   function chooseRide(next) {
-    if (!(next in RIDES) || !world || !spawn || !grounded || dipper.on) return false;
+    if (!OWN.includes(next) || !world || !spawn || !grounded || dipper.on) return false;
     const id = ++request;
     if (riding && next === kind) return true;
+    if (flying() && !flight.landed) { prepareMount(next); return land(() => chooseRide(next)); }          // down first, then into the other saddle
     const m = prepareMount(next);
     if (m.ready) {
       onRide('loading', next);
@@ -235,6 +267,9 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       return true;
     }
     const v = riding ? ride.v : 0; unpark(); const facing = heading, at = riding && fits(RIDES[next], player.position.x, player.position.z, heading, 0, rideFree) ? [player.position.x, player.position.z, facing] : roomNear(next);
+    if (!at && next === 'spacecar') {                                     // no room to stand here: it waits overhead, and one is in it
+      const { x, y, z } = player.position, air = airOf(world); let up = y + 3; while (up < y + 60 && !air.clear(x, up, z, facing)) up += 1.5;
+      if (air.clear(x, up, z, facing)) { take(next); mount.group.position.set(x, up, z); mount.group.rotation.set(0, facing, 0); getOn(up); return true; } }
     if (!at) { if (!riding) putBack(); onRide('tight', next); return false; }
     take(next); appear(...at); getOn(); ride.v = Math.max(0, Math.min(v, RIDES[next].top)); return true;
   }
@@ -254,6 +289,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     if (following) {
       controls.maxDistance = 60;
       controls.target.copy(player.position).add(new THREE.Vector3(0, aim, 0));
+      if (flying() && !flight.landed) { const back = 10, b = heading + Math.PI; camera.position.copy(controls.target).add(new THREE.Vector3(Math.sin(b) * back, back * 0.2, Math.cos(b) * back)); player.rotation.y = heading; rig.reset({ x: player.position.x, y: player.position.y, z: player.position.z, heading }); wantDistance = camera.position.distanceTo(controls.target); lastDistance = -1; controls.update(); return; }
       // Put the camera in the direction with the clearest view so buildings do not hide it, and face the character the other way (where it will go)
       let best = 0, bestRun = -1;
       const walkRun = (dx, dz, limit) => { for (let d = 0.6; d <= limit; d += 0.6) if (!surface().canWalk(player.position.x + dx * d, player.position.z + dz * d, null, policy)) return d - 0.6; return limit; };
@@ -295,8 +331,8 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   }
   let backdropOn = null;                                              // The backdrop is off by default (the page's checkbox turns it on). While null, the preset decides
   function setWorld(next, { keep = false, shift = null, quiet = false } = {}) {   // quiet: the new town was made ready beforehand (see ready), and the ride goes straight on into it
-    if (quiet && world && spawn && next.look === world.look && next.surface.canWalk(player.position.x + shift[0], player.position.z + shift[1], null, policy)) return moveInto(next, shift);                // shift [x, z]: the new town is the same ground seen from another middle, so the character carries on where they were
-    const stay = keep && world && spawn ? { x: player.position.x, z: player.position.z, offset: camera.position.clone().sub(controls.target), target: controls.target.clone(), facing: heading } : null;
+    if (quiet && world && spawn && next.look === world.look && (flying() || next.surface.canWalk(player.position.x + shift[0], player.position.z + shift[1], null, policy))) return moveInto(next, shift);                // shift [x, z]: the new town is the same ground seen from another middle, so the character carries on where they were
+    const stay = keep && world && spawn ? { x: player.position.x, z: player.position.z, offset: camera.position.clone().sub(controls.target), target: controls.target.clone(), facing: heading, high: flying() ? player.position.y - surface().heightAt(player.position.x, player.position.z) : null } : null;
     if (stay && shift) { stay.x += shift[0]; stay.z += shift[1]; stay.target.x += shift[0]; stay.target.z += shift[1]; }
     const old = world; if (world) { scene3.remove(world.city, world.environment); }
     // Reflection uniforms belong to the old town. Release unused render
@@ -309,17 +345,18 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     lighten(renderer.getContext(), world.city, world.environment);   // the big shapes are kept by the graphics card alone from here on
     background(sendAhead(world)).catch(() => {});
     if (code) { if (!world.signed) world.environment.add(buildCodeSigns(world.lots || [], world.scene.buildings)); grain = streetGrain(world.scene.roads); }
-    if (future && !world.future) world.environment.add(world.future = finishSteps(futureSteps(world, { lite, from: old?.future, shift: stay && shift })));
+    if (future && !world.future) world.environment.add(world.future = finishSteps(futureSteps(world, { lite, from: old?.future, shift: stay && shift, model: craft })));
     parkedAt = null; life.enter(world, shift && stay ? [...shift, 0] : null);
     scene3.add(world.city, world.environment);
     scene3.fog = world.fog;
     renderer.toneMappingExposure = world.exposure;
     dressWorld(); pipeline.forget();
     lantern.intensity = world.look === 'night' ? (world.lightField ? .65 : 7) : 0;                      // at night, light the surroundings of the character softly
-    const at = stay && surface().nearestFree(stay.x, stay.z, policy, 12);
+    const aloft = stay && stay.high !== null && Math.max(Math.abs(stay.x), Math.abs(stay.z)) < surface().half - 2; flight.to = flight.then = null; if (aloft) flight.landed = false;
+    const at = aloft ? [stay.x, stay.z] : stay && surface().nearestFree(stay.x, stay.z, policy, 12);
     if (at) {                                                            // if only time, weather or season changed, keep the same place and heading and change only the scenery
       spawn = at; player.visible = true;
-      player.position.set(at[0], surface().groundAt(at[0], at[1], null), at[1]);
+      player.position.set(at[0], aloft ? surface().heightAt(at[0], at[1]) + stay.high : surface().groundAt(at[0], at[1], null), at[1]);
       heading = stay.facing; velocity = 0; grounded = true;
       if (mount && !riding) { const b = mount.group.position, x = b.x + (shift?.[0] || 0), z = b.z + (shift?.[1] || 0); if (b.y > -400 && surface().canWalk(x, z, null, policy)) park(x, z, mount.group.rotation.y); else { b.set(x, -500, z); } }   // out of the new square: F brings it
       if (following) { controls.target.copy(player.position).add(new THREE.Vector3(0, aim, 0)); camera.position.copy(controls.target).add(stay.offset); rig.reset({ x: at[0], y: player.position.y, z: at[1], heading }); lastDistance = -1; }
@@ -334,10 +371,14 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   /** The same moment, in the next square: everything that has a place is moved by the difference between the two, and nothing else changes. */
   function moveInto(next, [sx, sz]) {
     const { x, y, z } = player.position, before = surface().groundAt(x, z, y), old = world; world = next; world.comeFrom?.(old);
-    const rise = surface().groundAt(x + sx, z + sz, null) - before, by = new THREE.Vector3(sx, rise, sz);
+    let rise = surface().groundAt(x + sx, z + sz, null) - before;
+    if (flying()) {                                                       // over roofs and rivers the ground right below may differ: by what most of the ground both squares hold differs
+      const s = old.surface, by = []; for (let i = -4; i <= 4; i++) for (let k = -4; k <= 4; k++) { const a = x + i * 9, b = z + k * 9; if (Math.max(Math.abs(a), Math.abs(b)) < s.half - 2 && Math.max(Math.abs(a + sx), Math.abs(b + sz)) < surface().half - 2) by.push(surface().heightAt(a + sx, b + sz) - s.heightAt(a, b)); }
+      if (by.length) rise = by.sort((p, q) => p - q)[by.length >> 1]; if (flight.to) { flight.to[0] += sx; flight.to[1] += rise; flight.to[2] += sz; if (flight.to.over !== undefined) flight.to.over += rise; if (flight.to.via) { flight.to.via[0] += sx; flight.to.via[1] += sz; } if (Math.max(Math.abs(flight.to[0]), Math.abs(flight.to[2])) > surface().half - 4) flight.to = flight.then = null; } }
+    const by = new THREE.Vector3(sx, rise, sz);
     scene3.remove(old.city, old.environment); wetView.u = lastGlass.uniforms = null; auto.last = 0;
     scene3.add(world.city, world.environment); scene3.fog = world.fog; renderer.toneMappingExposure = world.exposure;
-    if (backdropOn != null) world.setBackdrop?.(backdropOn); world.setQuality?.(); dressWorld(true);
+    if (backdropOn != null) world.setBackdrop?.(backdropOn); world.setQuality?.(); dressWorld(true); if (craft) world.future?.userData.dress(craft);
     lantern.intensity = world.look === 'night' ? (world.lightField ? .65 : 7) : 0;
     for (const p of [player.position, was, camera.position, controls.target]) p.add(by);
     life.enter(world, [sx, sz, rise]); if (code) pipeline.shiftCode?.(by); pipeline.shift(by);
@@ -383,7 +424,8 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   }
   function* ready(next, shift) {
     if (code) { next.environment.add(buildCodeSigns(next.lots || [], next.scene.buildings)); next.signed = true; yield 'signs'; }
-    if (future) next.environment.add(next.future = yield* futureSteps(next, { lite, from: world.future, shift }));
+    if (future) next.environment.add(next.future = yield* futureSteps(next, { lite, from: world.future, shift, model: craft }));
+    if (flying()) { airOf(next); yield 'air'; }
     life.prepare(next); yield 'traffic'; for (const step of life.prepareKerb(next)) yield step;   // (where cars may stand along its kerbs: in small pieces)
     lighten(renderer.getContext(), next.city, next.environment); yield 'lighten';
     surfaceFinish(next.city, finishMode === 'real'); next.urbanNight?.(finishMode === 'real'); next.setQuality?.(); yield 'finish';
@@ -420,16 +462,17 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   }
   function setFinish(mode) { finishMode = mode; applyFinish(); pipeline.setToon(mode === 'anime' ? 1 : 0); if (world) dressWorld(); }
 
+  const goes = code => code in MOVE_KEYS || ['ShiftLeft', 'ShiftRight', 'Space'].includes(code) || (flying() && (code === 'KeyE' || code === 'KeyQ'));      // (E and Q: up and down)
   canvas.addEventListener('pointerdown', () => canvas.focus());
   canvas.addEventListener('keydown', event => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (!(event.code in MOVE_KEYS) && !['ShiftLeft', 'ShiftRight', 'Space'].includes(event.code)) return;
+    if (!goes(event.code)) return;
     event.preventDefault();
     if (event.code === 'Space' && !event.repeat) jumpRequested = true;
     keys.add(event.code);
   });
   {
-    window.addEventListener('keydown', event => { const t = event.target, pick = { Digit1: 'motorcycle', Digit2: 'car', Digit3: 'horse' }[event.code]; if ((event.code !== 'KeyF' && !pick) || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    window.addEventListener('keydown', event => { const t = event.target, pick = { Digit1: 'motorcycle', Digit2: 'car', Digit3: 'horse', Digit4: future ? 'spacecar' : undefined }[event.code]; if ((event.code !== 'KeyF' && !pick) || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
       if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || t?.isContentEditable) return; event.preventDefault(); if (pick) chooseRide(pick); else toggleRide(); });
     window.addEventListener('keydown', event => { const t = event.target; if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || t?.isContentEditable) return;
       if (event.code === 'KeyR' && !dipper.on && api.coaster.far < DIPPER_NEAR) boardDipper(); else if (event.code === 'KeyC' && dipper.on) { dipper.view(); onDipper('view'); } else if (event.code === 'Escape' && dipper.on && !document.body.classList.contains('photo')) dipper.leave(); });
@@ -444,7 +487,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   // Movement keys pressed while nothing in particular has the keyboard (the page itself, or a button just clicked) also go to the character
   window.addEventListener('keydown', event => { const t = event.target; if (t === canvas || event.ctrlKey || event.metaKey || event.altKey) return;
     if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || t?.isContentEditable) return;
-    if (!(event.code in MOVE_KEYS) && !['ShiftLeft', 'ShiftRight', 'Space'].includes(event.code)) return;
+    if (!goes(event.code)) return;
     if (event.code === 'Space' && t instanceof HTMLButtonElement) return;                                   // (Space on a button presses the button)
     event.preventDefault(); if (event.code === 'Space' && !event.repeat) jumpRequested = true; keys.add(event.code); });
 
@@ -873,7 +916,20 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       if (!dipper.on) for (const code of keys) if (MOVE_KEYS[code]) { mx += MOVE_KEYS[code][0]; mz += MOVE_KEYS[code][1]; }
       if (dipper.on) jumpRequested = false; else { mx += stick.x; mz += stick.y; }
       const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(stick.x, stick.y) > 0.92, moving = Boolean(mx || mz);
-      if (spawn && riding) {
+      if (spawn && flying()) {
+        jumpRequested = false; const air = airOf(world), p = player.position, up = keys.has('Space') || keys.has('KeyE'), down = keys.has('KeyQ'); let lift = (up ? 1 : 0) - (down ? 1 : 0), out = 1, r = null; if (!up) flight.let = true;
+        if (flight.to && up && flight.let) { flight.to = flight.then = null; onRide('riding', kind); }                                   // (up again: it does not come down after all)
+        if (flight.landed && (lift > 0 || Math.abs(mz) > 0.3)) { flight.landed = false; flight.rise = 0.9; }
+        if (flight.to) { r = stepLanding(ride, flight.to, dt, p, air); out = p.y - flight.to[1] < 7 ? 1 : 0; }
+        else if (!flight.landed) { if ((flight.rise -= dt) > 0) lift = Math.max(lift, down ? -1 : 0.5); r = stepFlight(ride, { throttle: Math.abs(mz) < 0.3 ? 0 : Math.max(-1, Math.min(1, mz)), steer: Math.max(-1, Math.min(1, mx)), lift, boost: run, limit: slowTo }, dt, p, air); out = 0; }
+        if (r) { p.set(r.x, r.y, r.z); flight.below = r.floor; } heading = ride.heading; flight.high = Math.max(0, p.y - flight.below); ride.roll = 0;
+        const on = flight.high < 9 ? footing(p.x, p.z, heading) : null; if (flight.landed || r?.done) { ride.pitch = on.pitch; ride.roll = on.roll; }
+        mount.group.position.copy(p); mount.group.rotation.set(ride.pitch, heading, ride.lean + ride.roll); mount.update(ride.v * dt, ride.steer, dt, true, { high: flight.high, down: out, climb: ride.climb, v: ride.v, push: ride.push, slope: on && [on.pitch, on.roll] });
+        if (r?.struck) puffs.userData.emit('dust', p.x + Math.sin(heading) * 2.7, p.y + 0.6, p.z + Math.cos(heading) * 2.7, 12, [0, 0], 1.3);
+        if (flight.high < 2.4 && dt > 0 && !flight.landed && (puffTimer -= dt) <= 0) { puffTimer = 0.09; const a = Math.random() * 6.28, c = Math.cos(a), d = Math.sin(a); puffs.userData.emit('dust', p.x + c * 1.8, flight.below + 0.1, p.z + d * 1.8, 1, [-c * 5, -d * 5], 0.8); }      // (what its fans blow up)
+        if (r?.done) { const then = flight.then; Object.assign(flight, { to: null, then: null, landed: true }); puffs.userData.emit('dust', p.x, p.y, p.z, 16, [0, 0], 1.8); (then || dismount)(); }
+        wasGrounded = grounded = true; animate('idle');
+      } else if (spawn && riding) {
         const how = RIDES[kind]; if (jumpRequested && how.jump && grounded && !alight) { velocity = how.jump; grounded = false; } jumpRequested = false;
         if (alight && grounded && Math.abs(ride.v) < 0.6) dismount();
         else {
@@ -915,32 +971,39 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       if (mount && !riding && mount.group.position.y > -400) mount.update(0, 0, dt);
       seat += ((riding ? 1 : 0) - seat) * (1 - Math.exp(-dt * 12)); if (seat < 0.002) seat = 0;
       if (!model && dt > 0) { const went = Math.hypot(player.position.x - was.x, player.position.z - was.z) / dt; walker.update(dt, went < 25 ? went : 0, !grounded, seat, ride.steer, Object.assign(pose, SEATS[kind], { x: mount?.seatX || 0, y: SEATS[kind].y + (mount?.lift || 0), chest: SEATS[kind].chest - (mount?.rock || 0) * 0.7 })); } was.copy(player.position);
-      avatar.position.y = model && riding ? { motorcycle: 0, car: -0.35, horse: 0.62 }[kind] : 0;                                // (a character of one's own has no sitting pose: it stands in the car and on the horse)
+      avatar.position.y = model && riding ? { motorcycle: 0, car: -0.35, horse: 0.62, spacecar: -0.3 }[kind] : 0;                                // (a character of one's own has no sitting pose: it stands in the car and on the horse)
       mixer?.update(dt);
-      Object.assign(me, player.position, { heading, lamps: riding && !code && kind !== 'horse', pitch: ride.pitch || 0, v: riding ? ride.v : 0, half: riding ? { motorcycle: 0.4, car: 0.85, horse: 0.4 }[kind] : 0.3, long: riding ? { motorcycle: 1, car: 1.9, horse: 1.3 }[kind] : 0.3 }); life.update(dt, me, camera);
+      Object.assign(me, player.position, { heading, lamps: riding && !code && kind !== 'horse' && !(flying() && flight.high > 7), aloft: flying() && flight.high > 3, ground: flying() ? player.position.y - flight.high : undefined, pitch: flying() ? 0 : ride.pitch || 0, v: riding ? ride.v : 0, half: riding ? { motorcycle: 0.4, car: 0.85, horse: 0.4, spacecar: 1.5 }[kind] : 0.3, long: riding ? { motorcycle: 1, car: 1.9, horse: 1.3, spacecar: 2.8 }[kind] : 0.3 }); life.update(dt, me, camera);
       if (sound.on) { if (crackle.of !== world) { crackle.of = world; crackle.arc = world.incident ? world.environment.getObjectByName('Incident')?.userData.arc : null; }          // what there is to hear of all that (soundscape.js)
-        sound.update(dt, Object.assign(heard, { coaster: dipper.on ? dipper.now : null, trains: trainsNear(), world, me, camera, cars: life.sim.cars, people: life.sim.people, standing: life.folk?.standing || [], barks: life.sim.barks.heard, now: life.sim.clock, sexOf, ride: riding ? kind : null, grounded, wind: wind.value, time: lifeTime.value, arc: crackle.arc?.level || 0, plane: api.planeHeard?.() || null })); }
+        sound.update(dt, Object.assign(heard, { coaster: dipper.on ? dipper.now : null, trains: trainsNear(), world, me, camera, cars: life.sim.cars, people: life.sim.people, standing: life.folk?.standing || [], barks: life.sim.barks.heard, now: life.sim.clock, sexOf, ride: riding ? kind : null, push: ride.push || 0, climb: ride.climb || 0, above: flying() ? flight.high : 0, grounded, wind: wind.value, time: lifeTime.value, arc: crackle.arc?.level || 0, plane: api.planeHeard?.() || null })); }
       pipeline.movers = whoMoves(avatar, me, life.sim.cars, life.sim.people, KINDS);
       puffs.userData.update(dt);
       if (following && spawn && !dipper.on) {
         const r = rig.update({ x: player.position.x, y: player.position.y, z: player.position.z, heading }, dt, { grounded });
-        shift.set(r.cameraDelta.x, r.cameraDelta.y, r.cameraDelta.z);
+        if (flying()) { r.cameraDelta.y += player.position.y - rig.state.cameraY; rig.state.cameraY = player.position.y; }                 // (the eye keeps to a craft that climbs, and does not trail below it)
+        shift.set(r.cameraDelta.x, r.cameraDelta.y, r.cameraDelta.z); { const by = ((flying() ? 1.5 : AIM) - aim) * (1 - Math.exp(-dt * 3)); aim += by; shift.y += by; }
         controls.target.add(shift); camera.position.add(shift);
         player.rotation.y = r.heading; avatar.rotation.set(r.pitch, modelTurn, r.roll, 'YXZ');
         if (riding) {                                                                                // the character sits as the machine leans, and the view swings round behind it
           player.rotation.y = heading; avatar.rotation.set(ride.pitch || 0, modelTurn, ride.lean + (ride.roll || 0), 'YXZ');
-          if ((dragged -= dt) <= 0 && ride.v > 0.8) { shift.copy(camera.position).sub(controls.target); const now3 = Math.atan2(shift.x, shift.z); let d = heading + Math.PI - now3; d = Math.atan2(Math.sin(d), Math.cos(d));
+          if (!flying() && (dragged -= dt) <= 0 && ride.v > 0.8) { shift.copy(camera.position).sub(controls.target); const now3 = Math.atan2(shift.x, shift.z); let d = heading + Math.PI - now3; d = Math.atan2(Math.sin(d), Math.cos(d));
             shift.applyAxisAngle(camera.up, d * (1 - Math.exp(-dt * Math.min(3.2, ride.v * 0.5)))); camera.position.copy(controls.target).add(shift); }
         }
-        const fov = baseFov + (r.fov - rig.config.baseFov) + (riding ? Math.abs(ride.v) * 0.4 : 0);
+        // behind the space car and a little over it, so that one sees where it goes; when one has just stepped in or out the eye finds its place by itself
+        if (flying()) dragged -= dt; if (dragged > 0 && dragged < Infinity && flight.view < 0) flight.view = 0;
+        if (((flight.view -= dt) > 0 && dragged < 0.5) || (flying() && dragged <= 0 && (ride.v > 0.8 || flight.to))) {
+          shift.copy(camera.position).sub(controls.target); const far = shift.length(), was = Math.atan2(shift.x, shift.z), tilt = Math.asin(Math.max(-1, Math.min(1, shift.y / (far || 1)))), aside = Math.atan2(Math.sin(heading + Math.PI - was), Math.cos(heading + Math.PI - was)), k = 1 - Math.exp(-dt * (flight.view > 0 ? 3 : Math.min(2.6, 0.6 + ride.v * 0.2)));
+          const to = flying() ? 0.2 + Math.max(-0.22, Math.min(0.3, -(ride.climb || 0) * 0.022)) + (flight.to ? 0.12 : 0) : future ? -0.09 : 0.35, a = was + (flying() ? aside * k : 0), t = tilt + (to - tilt) * k; camera.position.set(controls.target.x + Math.sin(a) * Math.cos(t) * far, controls.target.y + Math.sin(t) * far, controls.target.z + Math.cos(a) * Math.cos(t) * far);
+        }
+        const fov = baseFov + (r.fov - rig.config.baseFov) + (riding ? Math.abs(ride.v) * (flying() ? 0.3 : 0.4) : 0);
         if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
         // if a building comes between the camera and the character, bring the camera in front of it (and back out once clear)
         shift.copy(camera.position).sub(controls.target);
         const now3 = shift.length(), flat = Math.hypot(shift.x, shift.z);
         if (lastDistance < 0 || Math.abs(now3 - lastDistance) > 0.02) wantDistance = now3;       // the user zoomed
         if (flat > 0.5 && shift.y / now3 < 0.75) {                                                // do not pull in when looking down from almost straight above
-          const open = clearRun(controls.target.x, controls.target.z, shift.x / flat, shift.z / flat, wantDistance * flat / now3 + 0.5);
-          const allowed = Math.max(1.6, (open - 0.4) * now3 / flat), next = Math.min(wantDistance, allowed);
+          const open = flying() ? airOf(world).sight(controls.target.toArray(), [controls.target.x + shift.x / now3 * (wantDistance + 0.6), controls.target.y + shift.y / now3 * (wantDistance + 0.6), controls.target.z + shift.z / now3 * (wantDistance + 0.6)]) * flat / now3 : clearRun(controls.target.x, controls.target.z, shift.x / flat, shift.z / flat, wantDistance * flat / now3 + 0.5);
+          const allowed = Math.max(flying() ? 4.2 : 1.6, (open - 0.4) * now3 / flat), next = Math.min(wantDistance, allowed);
           const eased = next < now3 ? next : now3 + (next - now3) * Math.min(1, dt * 4);
           camera.position.copy(controls.target).addScaledVector(shift, eased / now3);
           lastDistance = eased;
@@ -951,7 +1014,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       world.update(dt, dipper.on ? controls.target : following ? player.position : controls.target, camera.position);
       world.foliage?.bake(renderer);                                             // the far pictures of the trees, a kind a frame (style/foliage.js)
       if (finishMode !== 'plain') stabiliseSunShadow(world.sun);
-      advanceWind(dt); skyDome?.update(camera); if (future) { advanceFuture(dt); world.future?.userData.update(); }
+      advanceWind(dt); skyDome?.update(camera); if (future) { advanceFuture(dt); world.future?.userData.update(camera.position, flying() ? player.position : null); }
     }
     if (!dipper.on) controls.update();
     if (world && !dipper.on) {                                                              // Keep the camera above the ground and the water (when following and when orbiting). Also lift it by what the near clipping plane needs
@@ -967,7 +1030,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
       headlight.position.set(on.position.x + Math.sin(a) * 0.75, on.position.y + 0.95, on.position.z + Math.cos(a) * 0.75); headlight.target.position.set(on.position.x + Math.sin(a) * 9, on.position.y - 0.2, on.position.z + Math.cos(a) * 9); headlight.target.updateMatrixWorld(); headlight.intensity = kind === 'horse' ? 34 : riding ? 90 : 26;
     }
     // the planes in the sky: placed for this picture, and the eye turned up to one that is watched. For this picture only: afterwards the camera is where it was
-    const eyeBack = world && spawn ? sky?.({ dt, camera, world, me, moving: steering(), aboard: dipper.on, above: riding ? { motorcycle: 1.9, car: 1.95, horse: 3 }[kind] : 1.72, tall: canvas.height }) : null;
+    const eyeBack = world && spawn ? sky?.({ dt, camera, world, me, moving: steering(), aboard: dipper.on, above: riding ? { motorcycle: 1.9, car: 1.95, horse: 3, spacecar: 1.9 }[kind] : 1.72, tall: canvas.height }) : null;
     lantern.position.set(player.position.x, player.position.y + 2.3, player.position.z);
     if (world) {
       // Background blur: focus at the distance of the character (or of the orbit target in the overview)
@@ -1015,6 +1078,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
   // goTo(x, z): put the character down at a place in the town (east x, south z, as the bottom bar shows them). up: start from that height, so that one lands
   // on a deck or a platform there instead of on the ground beneath it.
   function goTo(x, z, up = null) { if (!world || !Number.isFinite(x) || !Number.isFinite(z)) return false; const half = world.scene.size / 2 - 1; x = Math.max(-half, Math.min(half, x)); z = Math.max(-half, Math.min(half, z));
+    if (flying()) { Object.assign(flight, { to: null, then: null, landed: false }); player.position.set(x, airOf(world).top(x, z, 5) + 8, z); ride.v = ride.climb = 0; setCamera('follow'); return true; }          // (it stays in the air)
     let at = [x, z]; if (!surface().canWalk(x, z, surface().groundAt(x, z, up), policy)) { const out = surface().nearestFree(x, z, policy); if (out) at = out; }
     player.position.set(at[0], surface().groundAt(at[0], at[1], up), at[1]); velocity = 0; grounded = true; setCamera('follow'); return true; }
   // face(dx, dz): turn the character to look that way (dx to the east, dz to the south). The camera is left where it is, unless view is set: then it
@@ -1029,9 +1093,9 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     set sky(f) { sky = f; }, set hurry(on) { hurry = on; },
     /** The way one is going, as [x, z] in metres a second. */
     get going() { return dipper.on ? [0, 0] : riding ? [Math.sin(ride.heading) * ride.v, Math.cos(ride.heading) * ride.v] : steering() && spawn ? [Math.sin(heading) * 4.6, Math.cos(heading) * 4.6] : [0, 0]; },
-    /** What one rides. kind: 'motorcycle', 'car' or 'horse'. toggle(): get on or off (F); choose(kind): straight into that saddle. onRide is told what happened, 'riding', 'walking',
-     *  'near' (it was brought) or 'tight' (there is no room for it here), and the kind. */
-    ride: { get on() { return riding; }, get kind() { return kind; }, kinds: Object.keys(RIDES), get speed() { return ride.v; }, /** no faster than this under power, for a stretch that is not built yet */ set limit(v) { slowTo = v; }, get bike() { return mount?.group || null; }, toggle: toggleRide, choose: chooseRide, set onRide(f) { onRide = f; } },
+    /** What one rides. kind: 'motorcycle', 'car', 'horse' or, in the futuristic streets, 'spacecar'. toggle(): get on or off (F); choose(kind): straight into that saddle. onRide is told what happened, 'riding', 'walking',
+     *  'near' (it was brought), 'tight' (there is no room for it here), 'landing' (it comes down) or 'nowhere' (it finds no place to), and the kind. */
+    ride: { get on() { return riding; }, get kind() { return kind; }, kinds: OWN, /** whether it is in the air, and how high over what lies below it */ get flying() { return flying() && !flight.landed; }, get high() { return flying() ? flight.high : 0; }, get speed() { return ride.v; }, /** no faster than this under power, for a stretch that is not built yet */ set limit(v) { slowTo = v; }, get bike() { return mount?.group || null; }, toggle: toggleRide, choose: chooseRide, set onRide(f) { onRide = f; } },
     /** The roller coaster on Santa Cruz's Boardwalk. here: whether this town has it; far: metres to its gate; on: whether one is aboard. onChange is told 'aboard' or 'left'. */
     coaster: { get here() { return Boolean(world?.boardwalk); }, get on() { return dipper.on; }, get outside() { return dipper.outside; }, get now() { return dipper.now; }, get gate() { return world?.boardwalk?.gate || null; }, near: DIPPER_NEAR, get far() { const g = world?.boardwalk?.gate; return g ? Math.hypot(g[0] - player.position.x, g[1] - player.position.z) : Infinity; },
       board: boardDipper, leave() { dipper.leave(); }, view: next => dipper.view(next), set onChange(f) { onDipper = f; } },
@@ -1049,7 +1113,7 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     /** Metres to which trees and plants are drawn; null: as the level has it. */
     setVegetation(metres) { setVegetation(metres); },
     get quality() { return quality; }, setCamera, resetPosition, loadAvatar, turnAvatar, exportGLB, takePhoto, loadModels, startRecording, setFinish, stepFrame, keys, setBackdrop(on) { backdropOn = on; world?.setBackdrop?.(on); }, setOutline(amount) { pipeline.setOutline(amount); }, setReflections(on) { reflections = on; mirror.on = on && quality.mirror; }, setBlur(amount) { blur = amount; }, setFov(deg) { baseFov = deg; if (!following) { camera.fov = deg; camera.updateProjectionMatrix(); } }, previewTime(hour) { if (world) renderer.toneMappingExposure = world.previewTime(hour); },
-    setPolicy(next) { policy = next; if (world && !surface().canWalk(player.position.x, player.position.z, player.position.y, policy)) { const out = surface().nearestFree(player.position.x, player.position.z, policy); if (out) player.position.set(out[0], surface().groundAt(out[0], out[1], null), out[1]); else resetPosition(); } },
+    setPolicy(next) { policy = next; if (world && !flying() && !surface().canWalk(player.position.x, player.position.z, player.position.y, policy)) { const out = surface().nearestFree(player.position.x, player.position.z, policy); if (out) player.position.set(out[0], surface().groundAt(out[0], out[1], null), out[1]); else resetPosition(); } },
     gpu, get world() { return world; }, get following() { return following; }, get recording() { return recording; }, renderOnce: () => frame(performance.now()) };
   return api;
 }

@@ -85,7 +85,7 @@ export function createStreetLife({ lite = false, code = false, warm = null } = {
       if (fine) { drawCar(fleet, c, dt, { night: lamps, code, side }); continue; } if (!plain) continue;
       const k = kinds[c.kind] || (KINDS[c.kind]?.long > 2.4 ? kinds.van : kinds.sedan), i = k.n++; for (const m of [k.body, k.glass, k.front, k.back]) m.setMatrixAt(i, root); k.body.setColorAt(i, color.set(at(code ? NIGHT_PAINTS : PAINTS, c.tint)));
       k.back.setColorAt(i, color.setScalar(c.brake ? 1 : night ? 0.35 : 0.05)); }
-    if (night && me.lamps) beams.setMatrixAt(n++, root.compose(p.set(me.x, me.y + 0.02, me.z), q.setFromEuler(e.set(me.pitch, me.heading, 0)), one));   // those of whoever is being played
+    if (night && me.lamps) beams.setMatrixAt(n++, root.compose(p.set(me.x, (me.ground ?? me.y) + 0.02, me.z), q.setFromEuler(e.set(me.pitch, me.heading, 0)), one));   // those of whoever is being played
     for (const k of Object.values(kinds)) for (const m of [k.body, k.glass, k.front, k.back]) { m.count = k.n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; } beams.count = n; beams.instanceMatrix.needsUpdate = true; fleet.end(lamps);
   }
   /** Which cars stand along the kerb now: those of the town's places that are near, as many as the level of quality allows. A car that stands stays until it is left well behind, and a new one comes far off (chooseSlots). */

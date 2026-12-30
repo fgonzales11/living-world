@@ -52,10 +52,10 @@ export function runway(x: number, z: number, [vx, vz]: readonly number[], half: 
 }
 /**
  * Where the middle of the next square should be, or null while there is time. `takes` is how many seconds a square needs to be fetched and built: it is
- * begun early enough to be ready well before the edge, whatever speed the motorcycle may pick up meanwhile, and lies ahead, in the direction one is going.
+ * begun early enough to be ready well before the edge, whatever speed the motorcycle may pick up meanwhile (the space car is faster still), and lies ahead, in the direction one is going.
  */
 export function nextTown(x: number, z: number, going: readonly number[], half: number, takes = 9, riding = false): [number, number] | null {
-  const v = Math.hypot(going[0], going[1]), far = Math.min(half * 1.15, Math.max(Math.min(80, half * 0.4), takes * (riding ? Math.min(20, v + 8) : 10) * 1.25 + 25));
+  const v = Math.hypot(going[0], going[1]), far = Math.min(half * 1.15, Math.max(Math.min(80, half * 0.4), takes * (riding ? Math.min(Math.max(20, v), v + 8) : 10) * 1.25 + 25));
   if (runway(x, z, going, half) > (v < 0.5 ? Math.min(80, half * 0.4) : far)) return null;
   const lead = v < 0.5 ? 0 : half * (riding ? 0.45 : 0.25); return [x + (lead && (going[0] / v) * lead), z + (lead && (going[1] / v) * lead)];
 }
