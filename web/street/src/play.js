@@ -308,18 +308,23 @@ export function createGame(view, { onStatus = () => {}, onQuality = () => {}, fi
     }
     controls.update();
   }
+  /** Whether two towns have the same sky to the eye, so that the dome can go on from one square into the next. (In Real time a town takes the place of itself as the light changes, and by then the sky has other colours.) */
+  const sameSky = (a, b) => {
+    const far = (p, q) => { const c = new THREE.Color(p), d = new THREE.Color(q); return Math.max(Math.abs(c.r - d.r), Math.abs(c.g - d.g), Math.abs(c.b - d.b)) > 0.03; };
+    return Boolean(a) && a.cover === b.cover && !a.moon?.moonUp === !b.moon?.moonUp && Math.abs((a.dusk || 0) - (b.dusk || 0)) < 0.1 && !['top', 'horizon', 'ground', 'cloud'].some(k => far(a[k], b[k]));
+  };
   function dressWorld(quiet = false) {
     world.urbanNight?.(finishMode === 'real');
     fill.update(world);
     surfaceFinish(world.city, finishMode === 'real');                                              // swap the sky and ambient light to match the current finish
-    if (skyDome && !(quiet && (future || finishMode !== 'plain'))) { scene3.remove(skyDome.mesh); skyDome.dispose(); skyDome = null; }
+    if (skyDome && !(quiet && (future || finishMode !== 'plain' && sameSky(skyDome.tint, world.skyTint)))) { scene3.remove(skyDome.mesh); skyDome.dispose(); skyDome = null; }
     const on = finishMode !== 'plain';
     world.paintedSky.visible = !on && !future;
     if (future) { skyDome ??= createFutureSky(renderer, world.sunDirection, { weather: world.preset.conditions?.weather, lite }); scene3.add(skyDome.mesh); for (const name of ['Sky show', 'Stars']) { const o = world.environment.getObjectByName(name); if (o) o.visible = false; } }   // (this sky stays when the finish is switched off: it is the look itself)
     if (on) {
       const L = { ...(future ? FUTURE_LIGHT : FINISH_LIGHT[finishMode]?.[world.look] || {}), ...(globalThis.hakoniwaLook?.light || {}) };      // (hakoniwaLook: tuning from the console; call game.setFinish again to apply)
       skyDome ??= createSkyDome(renderer, world.look, world.sunDirection, { ...world.skyTint, ...(L.sky || {}) });
-      scene3.add(skyDome.mesh);
+      skyDome.tint ??= { ...world.skyTint }; scene3.add(skyDome.mesh);
       scene3.environment = skyDome.environment; scene3.environmentIntensity = skyDome.intensity * 0.7 * (L.env ?? 1);   // less light from all round, so that shadows read as shadows
       const fill = 0.82 * (L.fill ?? 1), key = L.sun ?? 1;
       world.hemi.intensity *= fill / (world.hemi.userData.scale ?? 1); world.hemi.userData.scale = fill;
