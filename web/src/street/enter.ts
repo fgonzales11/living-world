@@ -4,8 +4,10 @@
  *
  *   street.html?at=48.8570,2.3590&name=Paris     where to stand: latitude, longitude
  *   &size=500                                    the side of the square built at a time, in metres (100 to 1000)
- *   &hour=18.5&weather=rain&season=autumn        the light and the weather to start in
- *   &date=2026-07-04                             the day it is there, for how much traffic there is (today when left out)
+ *   &hour=18.5&weather=rain&season=autumn        the light and the weather to start in; hour=now follows the clock there, season=actual the day's own leaves and grass
+ *   &tz=Europe/Paris                             the clock the hour is told by (by the longitude when left out)
+ *   &actual=clear                                the weather there is, when the one to start in is a preview
+ *   &date=2026-07-04                             the day it is there, for the sun, the leaves and how much traffic there is (today when left out)
  *   &basemap=matrix                              the streets of the Matrix basemap: a wet night written over in code, begun on a motorcycle
  *   &basemap=futuristic                          the streets of the Futuristic basemap: a night under ribbons of light, with lit edges, screens and craft
  *   &wind=gale                                   how hard it blows: calm, breeze, windy, gale, or a number (1 is the usual breeze)
@@ -149,8 +151,8 @@ function comeBack() {
 function reopenStreet(w: ReturnType<typeof where>, destination = false) {
   const q = new URLSearchParams(location.search); q.delete('ride');
   if (destination) q.set('arrive', '1'); else q.delete('arrive');
-  const hour = (document.getElementById('time') as HTMLInputElement | null)?.value;
-  if (w) { q.set('at', `${w.lat.toFixed(5)},${w.lon.toFixed(5)}`); if (w.raw.name) q.set('name', w.raw.name); } if (hour && !basemap) q.set('hour', hour);
+  const light = g.hakoniwa?.light?.() as { hour: number; live: boolean; weather: string; season: string } | undefined;
+  if (w) { q.set('at', `${w.lat.toFixed(5)},${w.lon.toFixed(5)}`); if (w.raw.name) q.set('name', w.raw.name); } if (light && !basemap) { q.set('hour', light.live ? 'now' : String(light.hour)); q.set('weather', light.weather); q.set('season', light.season); if (!q.has('actual') && start.weather) q.set('actual', start.weather); }
   if (start.incident) q.set('there', `${start.incident.at.lat},${start.incident.at.lon}`);                                          // what has happened stays where it was
   location.replace(`${location.pathname}?${q}`);
 }
@@ -160,6 +162,7 @@ g.HAKONIWA_START = {
   ...(start.at ? { lat: start.at.lat, lon: start.at.lon, size: start.size } : {}),
   style: start.matrix ? 'code' : start.future ? 'future' : null, lite: touch,
   look: { time: start.hour, weather: start.weather, season: start.season },
+  ...(start.live ? { live: true } : {}), ...(start.tz ? { tz: start.tz } : {}), ...(start.actual ? { actual: start.actual } : {}),
   ...(start.wind != null ? { wind: start.wind } : {}), ...(start.date ? { date: start.date } : {}),
   source: {
     async fetchRaw(ask: Ask) {

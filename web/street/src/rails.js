@@ -2,6 +2,7 @@
 // Track on the ground is a road of kind "rail" in scene.roads (so it gets bridges over rivers and ballast painted on the ground).
 // Long elevated stretches are in scene.viaducts; nothing is painted under them, and the deck and piers are built here.
 // Double and quadruple track arrive from the map as separate lines. Each track looks at its neighbours, so poles, crossings and platforms go on the outer sides only.
+import { lampsOn } from './almanac.js';
 import { hand as driveHand } from './dress.js';
 import * as THREE from 'three';
 import { walkPolyline } from './geo.js';
@@ -177,7 +178,7 @@ export function buildRails(scene, preset, surface) {
     }
   });
   const dynamic = new THREE.Group(); dynamic.name = 'Railway moving parts'; group.add(dynamic);
-  const glow = Boolean(preset.mood.night) || preset.conditions?.time === 'evening';
+  const glow = Boolean(preset.mood.night) || lampsOn(preset.conditions);
 
   // --- Level crossings: warning posts (yellow and black, a crossbuck, two red lamps flashing in turn) and gate arms. When a train approaches the lamps flash, the arms come down and the crossing is blocked ---
   // On double track, the tracks a road crosses are treated as one crossing, with warning posts and gates on the two outer sides only.
@@ -520,7 +521,7 @@ export function buildRails(scene, preset, surface) {
   const trains = [], carLen = 14, cars = 3;
   const runnable = tracks.filter(t => t.length > 60).sort((a, b) => (stations.some(st => st.track === b) - stations.some(st => st.track === a)) || b.length - a.length);
   if (runnable.length) {
-    const night = Boolean(preset.mood.night) || preset.conditions?.time === 'evening';
+    const night = Boolean(preset.mood.night) || lampsOn(preset.conditions);
     // The picture of one side of a car (1024 × 256 for 13.5 m × 2.55 m): stainless body with pressed lines, three double doors with their own windows,
     // long windows between them, the line colour as a band over the windows and a belt under them, a destination display, the car number, a dark skirt.
     // `lit` is the same layout in black with only what glows at night.

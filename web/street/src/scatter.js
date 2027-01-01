@@ -1,4 +1,5 @@
 import { waitingRoofs } from './station-square.js';
+import { lampsOn } from './almanac.js';
 import { dress, hand, postColour } from './dress.js';
 import { cycleSites } from './cycle-sites.js';
 // Places trees and street furniture. Positions are chosen from the painted surface classes,
@@ -1115,7 +1116,7 @@ export function* buildProps(scene, preset, surface, buildings = {}) {
       put('Terminal bus',mergeColored(parts),buses);
       const lenses=[];
       for(const z of [-.905,.905])lenses.push({geometry:box(.04,.119,.311),color:'#fff9dd',matrix:M(4.869,.955,z)});
-      if(preset.mood.night || preset.conditions?.time==='evening'){
+      if(preset.mood.night || lampsOn(preset.conditions)){
         put('Bus running lights',mergeColored(lenses),buses,new THREE.MeshBasicMaterial({color:new THREE.Color('#fff4d6').multiplyScalar(3.5)}));
       }
       for(const {x,z,rot} of buses){

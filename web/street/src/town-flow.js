@@ -23,7 +23,7 @@ export const dateNear = (lon, now = Date.now()) => { const t = new Date(now + lo
  */
 export function townFlow({ center, country, roads = [], conditions = {} }) {
   if (!center || conditions.hour == null) return null; const [lat, lon] = center, place = placeFor({ lat, lon, country });
-  const [y, m, d] = dayFor(conditions.date || dateNear(lon), conditions.season, lat), when = onDay(y, m, d, conditions.hour % 24), flow = flowAt(place, when, conditions.weather), c = place.center;
+  const [y, m, d] = dayFor(conditions.date || dateNear(lon), conditions.year ? null : conditions.season, lat), when = onDay(y, m, d, conditions.hour % 24), flow = flowAt(place, when, conditions.weather), c = place.center;
   const ox = (lon - c.lon) * 111.32 * Math.cos(lat * Math.PI / 180), oz = -(lat - c.lat) * 111.32, away = Math.hypot(ox, oz), cache = new Map();   // (from the middle of the city to here: kilometres east and south)
   const of = l => { const r = roads[l.source], a = l.track.pts[0], b = l.track.pts.at(-1), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, way = away < 0.5 ? 0 : -((b[0] - a[0]) * ox + (b[1] - a[1]) * oz) / L / away, tide = Math.round(way * 4) / 4;
     const road = r?.kind === 'arterial' ? (r.sidewalk ? 'arterial' : 'highway') : 'street', small = r?.kind === 'lane' || r?.kind === 'alley' ? 0.45 : 1, key = road + tide; if (!cache.has(key)) cache.set(key, roadAt(flow, road, away, tide)); return { road, small, at: cache.get(key) }; };

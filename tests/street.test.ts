@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { oneway, pieces, spanOf } from '../web/src/street/raw.ts';
 import { regionOf } from '../web/src/street/region.ts';
-import { easeOff, fits, incidentIn, nextTown, readStart, runway, seasonAt, SIDE_LITE, stickAt, streetWeather, WIND } from '../web/src/street/walk.ts';
+import { easeOff, fits, incidentIn, nextTown, previewed, readStart, runway, seasonAt, SIDE_LITE, stickAt, streetWeather, WIND } from '../web/src/street/walk.ts';
 import { dress, hand, setDress, trades, words } from '../web/street/src/dress.js';
 // @ts-expect-error plain JavaScript
 import { halve, large } from '../web/street/src/style/slim.js';
@@ -13,9 +13,19 @@ describe('the address of a street', () => {
     const f = readStart('?at=1,2&hour=12&weather=clear&basemap=futuristic'); expect([f.future, f.matrix, f.hour, f.weather]).toEqual([true, false, 22, 'after']);
     expect(readStart('?at=1,2&weather=snow&basemap=futuristic').weather).toBe('snow'); expect(readStart('?at=1,2&hour=12&basemap=cyberpunk')).toMatchObject({ hour: 12, matrix: false }); expect(readStart('?at=1,2').future).toBeUndefined();
   });
-  it('reads where, when and how large', () => expect(readStart('?at=48.857,2.359&name=Paris&size=430&hour=18.6&weather=rain&season=autumn')).toEqual({ at: { lat: 48.857, lon: 2.359 }, name: 'Paris', size: 450, hour: 18.5, weather: 'rain', season: 'autumn', matrix: false, wind: null, incident: null }));
+  it('reads where, when and how large', () => expect(readStart('?at=48.857,2.359&name=Paris&size=430&hour=18.6&weather=rain&season=autumn')).toEqual({ at: { lat: 48.857, lon: 2.359 }, name: 'Paris', size: 450, hour: 18.6, weather: 'rain', season: 'autumn', matrix: false, wind: null, incident: null }));
   it('asks for a place when there is none, or none on earth', () => { for (const q of ['', '?at=', '?at=paris', '?at=95,10', '?at=10']) expect(readStart(q).at).toBeNull(); });
-  it('takes a date, and the season from it unless one is named', () => { expect(readStart('?at=40,-74&date=2026-12-25')).toMatchObject({ date: [2026, 12, 25], season: 'winter' }); expect(readStart('?at=40,-74&date=2026-12-25&season=summer').season).toBe('summer'); expect(readStart('?at=40,-74&date=soon').date).toBeUndefined(); });
+  it('takes a date, and the season from it unless one is named', () => { expect(readStart('?at=40,-74&date=2026-12-25')).toMatchObject({ date: [2026, 12, 25], season: 'actual' }); expect(readStart('?at=40,-74&date=2026-12-25&season=summer').season).toBe('summer'); expect(readStart('?at=40,-74&date=soon').date).toBeUndefined(); });
+  it('follows the clock of the place where the map did', () => {
+    expect(readStart('?at=40,-74&hour=now&tz=America/New_York&weather=rain&actual=clear')).toMatchObject({ live: true, hour: null, tz: 'America/New_York', weather: 'rain', actual: 'clear', season: 'actual' });
+    expect(readStart('?at=40,-74&hour=7&tz=Mars/Olympus').tz).toBeUndefined(); expect(readStart('?at=40,-74&hour=7').live).toBeUndefined();
+    const night = readStart('?at=40,-74&hour=now&tz=America/New_York&season=actual&date=2026-12-25&basemap=matrix'); expect(night).toMatchObject({ hour: 22, season: 'winter' }); expect(night.live).toBeUndefined();
+  });
+  it('shows what is looked at in the map\'s light panel', () => {
+    expect(previewed(null, 'cloudy')).toEqual({ season: 'actual', weather: 'cloudy' }); expect(previewed('snow', 'clear')).toEqual({ season: 'winter', weather: 'snow' });
+    expect(previewed('fog', 'clear')).toEqual({ season: 'actual', weather: 'fog' }); expect(previewed('autumn', 'snow')).toEqual({ season: 'autumn', weather: 'clear' });
+    expect(streetWeather({ wx: 'fog' })).toBe('fog'); expect(streetWeather({ cloud: 0.1, snowDepthM: 0.1 })).toBe('lying'); expect(streetWeather({ cloud: 0.9, snowDepthM: 0.1 })).toBe('lying-cloudy'); expect(streetWeather({ wx: 'rain', snowDepthM: 0.1 })).toBe('rain');
+  });
   it('ignores what it does not know', () => expect(readStart('?at=0,0&weather=frogs&season=x&hour=noon')).toMatchObject({ at: { lat: 0, lon: 0 }, hour: null, weather: null, season: null }));
 });
 

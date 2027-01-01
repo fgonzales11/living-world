@@ -7,7 +7,7 @@
 import type { Engine } from '../engine/engine.ts';
 import type { Clock } from './clock.ts';
 import { makeFrame, toLat, toLon } from '../stream/frame.ts';
-import { seasonAt, streetWeather } from '../street/walk.ts';
+import { previewed, seasonAt, streetWeather } from '../street/walk.ts';
 import { CITY } from '../../../shared/city.ts';
 import { isTouch } from '../engine/device.ts';
 import { h, svg } from './dom.ts';
@@ -18,8 +18,9 @@ let open: HTMLDialogElement | null = null;
 
 export function enterStreet(engine: Engine, clock: Clock, app: Fly, at: { lat: number; lon: number; name?: string }) {
   if (open) return;
-  const name = at.name ?? (/°/.test(CITY.name) ? '' : CITY.name), q = new URLSearchParams({ at: `${at.lat.toFixed(6)},${at.lon.toFixed(6)}`, hour: clock.lightHour().toFixed(2), weather: streetWeather(clock.weather()), season: seasonAt(clock.now(), at.lat), date: new Intl.DateTimeFormat('en-CA', { timeZone: CITY.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(clock.now()) });
-  if (name) q.set('name', name); if (engine.basemap === 'matrix' || engine.basemap === 'futuristic') q.set('basemap', engine.basemap);   // these two have streets of their own, always by night (walk.ts)
+  const name = at.name ?? (/°/.test(CITY.name) ? '' : CITY.name), night = engine.basemap === 'matrix' || engine.basemap === 'futuristic', actual = streetWeather(clock.weather()), look = night ? { season: seasonAt(clock.now(), at.lat), weather: actual } : previewed(clock.preview, actual);   // these two have streets of their own, always by night (walk.ts)
+  const q = new URLSearchParams({ at: `${at.lat.toFixed(6)},${at.lon.toFixed(6)}`, hour: clock.isLive && clock.lightOffset == null ? 'now' : clock.lightHour().toFixed(2), ...look, actual, tz: CITY.tz, date: new Intl.DateTimeFormat('en-CA', { timeZone: CITY.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(clock.now()) });
+  if (name) q.set('name', name); if (night) q.set('basemap', engine.basemap);
   if (isTouch()) { leave(engine); location.href = 'street.html?' + q; return; }
   const frame = h('iframe', { title: name ? `${name} at street level` : 'Street level', allow: 'fullscreen' }), dialog = h('dialog', { class: 'street', 'aria-label': name ? `Walk in ${name}` : 'Walk here' }, frame);
   const wasManual = engine.manual; let last: { lat: number; lon: number } | null = null;

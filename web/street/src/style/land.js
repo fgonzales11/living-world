@@ -16,11 +16,16 @@ export const TONES = {
   autumn: { lush: '#68713a', dry: '#8f8350', deep: '#4b542d', soil: '#66543f', litter: '#8a5a2c' },
   winter: { lush: '#6d6f45', dry: '#8b8159', deep: '#525536', soil: '#5f5040', litter: '#5f4c38' },
 };
+/** The tones of the day's own season (almanac.js) lie between those of the four: green as far as the grass grows, and the litter of autumn as far as leaves have turned. */
+function tonesOf(c) {
+  if (!c.year) return TONES[c.season] || TONES.spring; const { spring, autumn, grass } = c.year, out = {};
+  for (const k of Object.keys(TONES.summer)) out[k] = mixHex(mixHex(mixHex(TONES.summer[k], TONES.spring[k], spring), TONES.autumn[k], autumn), TONES.winter[k], 1 - grass); return out;
+}
 const dresser = (wet, snow) => hex => { const h = mixHex(hex, '#1d211c', wet); return snow ? mixHex(h, '#f1f4f6', snow) : h; };
 /** Takes the poster colours out of a preset's green and bare ground, in every season and weather. Last of all, on the preset as it will be drawn. */
 export function naturalGround(look) {
   if (look.name === 'storybook') return look;
-  const c = look.conditions || {}, t = TONES[c.season] || TONES.spring, G = look.ground = { ...look.ground };
+  const c = look.conditions || {}, t = tonesOf(c), G = look.ground = { ...look.ground };
   const wet = look.mood.wet ? (c.weather === 'rain' ? 0.13 : 0.08) : 0, snow = c.weather === 'snow' ? 0.8 : 0, dress = dresser(wet, snow);
   Object.assign(G, { grass: dress(mixHex(t.lush, t.dry, 0.24)), wood: dress(mixHex(t.deep, t.litter, 0.45)), farm: dress(mixHex(t.lush, t.dry, 0.55)), weed: dress(mixHex(t.lush, t.dry, 0.6)), soil: dress(t.soil) });
   G.lot = mixHex(G.lot, dress('#786d60'), 0.8); G.sand = mixHex(G.sand, dress('#c8b893'), 0.6); if (G.play) G.play = mixHex(G.play, dress('#a68a66'), 0.6);
