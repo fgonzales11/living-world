@@ -1,4 +1,5 @@
 // The Boardwalk in a walkable town: where it stands in the square, what is solid in it, and how the street view paints it.
+import { lampsOn } from '../almanac.js';
 import * as THREE from 'three';
 import { boardwalkIn, inTheWay } from './clearing.js';
 import { parts, surveyedGround } from './parts.js';
@@ -25,7 +26,7 @@ export function layBoardwalk(scene, surface) {
 }
 /** The model, in the square's own metres; userData: { boardwalk, update(dt), gate, out, look }. */
 export function buildBoardwalk(scene, preset, surface, at) {
-  if (!at) return null; const night = Boolean(preset.mood?.night), evening = preset.conditions?.time === 'evening';
+  if (!at) return null; const night = Boolean(preset.mood?.night), evening = lampsOn(preset.conditions);
   const paint = (color, { rough = 0.8, metal = 0, glow = 0 } = {}) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...(glow || 0 ? { emissive: color, emissiveIntensity: glow } : {}) });
   const model = buildModel({ paint, fine: quality.lite || quality.level === 'low' ? 0.5 : 1, night: night || evening }), group = model.group, front = model.front; group.position.set(at.x, at.y, at.z);
   const half = scene.size / 2; for (const [ax, az, , , r, h] of model.solids.slice(plan().solids.length)) { const x = ax + at.x, z = az + at.z; if (Math.abs(x) < half - 1 && Math.abs(z) < half - 1) surface.solids.as('ride').circle(x, z, r, h); } surface.solids.as('other');

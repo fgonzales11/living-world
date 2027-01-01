@@ -2,9 +2,9 @@
 
 `npm run live` serves two pages: the map of any place (`index.html`, see [streaming](../streaming/README.md)) and its streets (`street.html`).
 
-- **From the map:** the door in the toolbar, or `E`, enters at the middle of the view, at the map's own hour, weather and season. **← Map** goes back to where the walk ended.
+- **From the map:** the door in the toolbar, or `E`, enters at the middle of the view, in the map's own light, weather and season, previews included. **← Map** goes back to where the walk ended.
 - **From the search:** "Enter" beside any result goes straight to its streets.
-- **By address:** `street.html?at=48.8570,2.3590&name=Paris`, with `&size=` (100 to 1000 m, 500 unless told otherwise), `&hour=18.5`, `&weather=clear|after|cloudy|rain|snow`, `&season=spring|summer|autumn|winter`,
+- **By address:** `street.html?at=48.8570,2.3590&name=Paris`, with `&size=` (100 to 1000 m, 500 unless told otherwise), `&hour=18.5` (or `now`, which follows the clock there), `&tz=Europe/Paris`, `&weather=clear|after|cloudy|rain|snow|fog|lying|lying-cloudy`, `&season=actual|spring|summer|autumn|winter`,
   `&wind=calm|breeze|windy|gale` (or a number: 1 is the usual breeze), and `&incident=downed-line` (below).
 
 Walk with WASD or the arrows, Shift to run, Space to jump, drag to look. "About" lists the controls, what one can ride and the map's sources. "Town" opens HakoniwaCity's own controls: time, weather, season, finish, one's own
@@ -67,6 +67,13 @@ not reported: the lights' flashing, and a trail behind a jet above 8,500 m in cl
 **Sound.** The street can be heard, quietly: traffic, the wind and the leaves, rain, water near by, birds in the morning, crickets on a warm evening, people who talk, footsteps on the ground there is, trams, whatever one rides, and the arc of a
 downed line. It is made in the browser out of noise and tones (`web/street/src/soundscape.js`); only the words people say are fetched (half a megabyte, when the first of them comes near): a speech model spoke them beforehand (`web/street/tools/make-voices.py`). A browser lets a page be heard only after a click, a touch or a key, so it begins then. *Sounds of the street* in the
 settings panel makes it louder, softer or silent, and is remembered. `node web/street/tools/hear.mjs [folder]` measures fourteen scenes without loudspeakers and writes them as .wav files.
+
+## Light and season
+
+The street and the map go by one almanac (`web/street/src/almanac.js`): where the sun and the moon stand over the place on that day, when the lamps come on, and how far the year has come in leaf, blossom, autumn colour and grass. So a winter afternoon
+is dark when the sun has set there, and trees are bare until late April in Boston and green in January in Sydney. The colours of each hour are the street's own (`DAY_KEYS` in `atmosphere.js`), chosen by the sun's height instead of the clock.
+"Town" opens with the map's light panel: Real time, the hour, and the season and weather previews. In Real time the sun moves every 20 seconds, and when the light has changed enough the town is built again beside the one on the screen; on a phone,
+which holds one town at a time, that waits for the next square. Snow that lies without falling is `lying`. Leaves follow the latitude only: a mild coast is given the same bare winter as the map gives it. The Matrix and Futuristic streets keep their own night.
 
 ## A windy day, and a line brought down
 

@@ -78,6 +78,7 @@ precision highp float;
 varying vec3 vDirection;
 uniform float clearAir, naturalSky, lamp;
 uniform vec3 topColor, horizonColor, groundColor, cloudColor, sunColor, sunDirection;
+uniform vec3 moonLight; uniform float moonUp, moonShine;
 uniform float cover, sunPower, stars, time, cloudRun, highCloud, duskScatter;
 ${CLOUD_GLSL}
 ${stableHash2('hash')}
@@ -132,9 +133,10 @@ void main() {
         color += vec3(0.92, 0.96, 1.0) * streak * sin(u * 3.1416) * 1.3 * up.x * stars; } }
     vec3 m = normalize(sunDirection); float away = acos(clamp(dot(d, m), -1.0, 1.0)), size = 0.038;   // (v8.44: smaller — it was too big to be believed)            // the moon
     vec3 mx = normalize(cross(vec3(0.0, 1.0, 0.0), m)), my = cross(m, mx); vec2 q = vec2(dot(d, mx), dot(d, my)) / size;
-    float disc = 1.0 - smoothstep(0.93, 1.0, length(q)) , limb = sqrt(max(0.0, 1.0 - dot(q, q))), seas = smoothstep(0.42, 0.62, cfBody(q * 1.5 + 3.0));
-    color += vec3(0.62, 0.72, 1.0) * (exp(-away * away / 0.013) * 0.15 + exp(-pow((away - 0.40) / 0.045, 2.0)) * 0.010) * (1.0 - disc);
-    color = mix(color, vec3(1.0, 0.96, 0.86) * (0.62 + 0.20 * limb) * (1.0 - 0.34 * seas), disc * step(away, 1.0));
+    float disc = (1.0 - smoothstep(0.93, 1.0, length(q))) * moonUp, limb = sqrt(max(0.0, 1.0 - dot(q, q))), seas = smoothstep(0.42, 0.62, cfBody(q * 1.5 + 3.0));
+    color += vec3(0.62, 0.72, 1.0) * (exp(-away * away / 0.013) * 0.15 + exp(-pow((away - 0.40) / 0.045, 2.0)) * 0.010) * (1.0 - disc) * moonUp * moonShine;
+    float face = dot(moonLight, moonLight) > 0.0 ? 0.03 + 0.97 * smoothstep(-0.06, 0.12, dot(mx * q.x + my * q.y - m * limb, moonLight)) : 1.0;   // its phase: the side towards the sun
+    color = mix(color, color * (1.0 - face) + vec3(1.0, 0.96, 0.86) * (0.62 + 0.20 * limb) * (1.0 - 0.34 * seas) * face, disc * step(away, 1.0));
   }
   // Clouds live on a flat layer overhead and slide downwind (cloud-field.mjs: the same field throws their shadows on the ground).
   if (d.y > 0.015) {
@@ -188,8 +190,10 @@ function uniformsFor(weather, sunDirection, tint) {
   }
   return {
     naturalSky:{value:tint?.natural ? 1 : 0}, lamp:{value:0},
-    duskScatter:{value:weather==='sunny' && tint?.clearDay && tint.sunPower ? 1 : 0},
-    clearAir: { value: weather === 'sunny' && tint?.clearDay && !tint.sunPower && tint.cover < .52 ? .92 : 0 },
+    duskScatter:{value:weather==='sunny' && tint?.clearDay && tint.sunPower ? tint.dusk ?? 1 : 0},
+    // (tint.dusk, tint.moon: where the sun and the moon stand is known (almanac.js). Then the blue of the day goes as the low sun's colours come, and by night the moon is there only when it is up, in its phase)
+    clearAir: { value: weather === 'sunny' && tint?.clearDay && tint.cover < .52 ? (tint.sunPower ? .92 * (1 - (tint.dusk ?? 1)) : .92) : 0 },
+    moonUp: { value: !tint?.moon || tint.moon.moonUp ? 1 : 0 }, moonShine: { value: tint?.moon ? .15 + .85 * tint.moon.moon : 1 }, moonLight: { value: new T.Vector3(...(tint?.moon?.sun ?? [0, 0, 0])) },
     topColor: { value: c(s.top) }, horizonColor: { value: c(s.horizon) }, groundColor: { value: c(s.ground) }, cloudColor: { value: c(s.cloud) },
     sunColor: { value: new T.Color().fromArray(s.sun) }, sunDirection: { value: sunDirection.clone().normalize() },
     cover: { value: tint?.cover ?? CLOUDS.cover[weather] ?? s.cover }, sunPower: { value: s.sunPower }, stars: { value: s.stars }, time: WIND.time, cloudRun: WIND.run, highCloud: { value: tint?.high ?? CLOUDS.high[weather] ?? 0 },
@@ -219,6 +223,8 @@ export function createSkyDome(renderer, weather, sunDirection = new T.Vector3(-2
     rebake() { target.dispose(); target = bake(); return target.texture; },
     intensity: { sunny: 0.5, rain: 0.55, snow: 0.6, night: 0.3 }[weather] ?? 0.5,
     update(camera) { mesh.position.copy(camera.position); },
+    /** The sun has moved on a little: its disc and glow go with it (the colours and the light of the sky wait for the next town) */
+    follow(direction) { material.uniforms.sunDirection.value.copy(direction).normalize(); },
     dispose() { target.dispose(); material.dispose(); mesh.geometry.dispose(); },
   };
 }

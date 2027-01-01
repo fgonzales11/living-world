@@ -9,6 +9,7 @@ import { mergePreset } from './merge.js';
 import { createGame } from './play.js';
 import { WALK_POLICIES } from './surface.js';
 import { applyConditions, TIMES, WEATHERS, SEASONS } from './atmosphere.js';
+import { clockAt, skyAt } from './almanac.js';
 import { t, getLanguage, setLanguage, LANGUAGES } from './i18n.js';
 import { makeZip } from './zip.js';
 import { slimSteps } from './style/slim.js';
@@ -157,11 +158,17 @@ export async function boot() {
   const regionOptions=()=>Object.fromEntries(['commercial','plateau','aerial','points'].map(k=>[k,byId(k).checked]));
   const report=key=>{ byId('region-report').textContent=t('region.'+key); };
   const refreshShops = byId('refresh-shops');
+  // The light goes by the sun and the moon over the place, as on the map (almanac.js), but for the looks that are always a night of their own.
+  // live: it follows the place's own clock (HAKONIWA_START.live, the button "Real time"). A town is then built for the hour `held`, and the sun moves on over it until the light has changed so much that it is built again.
+  let live = Boolean(start.live) && !start.style, held = 0;
+  const here = lon => ({ tz: start.tz || null, lon: lon ?? state.raw?.center?.[1] ?? start.lon ?? 0 }), nowHour = () => clockAt(Date.now(), here()).hour;
+  const today = lon => (live || !start.date ? clockAt(Date.now(), here(lon)).date : start.date), hourSet = () => (live ? held : Number(byId('time').value));
+  const placeOf = raw => (start.style || !raw?.center ? null : { lat: raw.center[0], lon: raw.center[1], date: today(raw.center[1]), tz: start.tz || null, country: raw.region?.country });
   /** The preset as the panel's settings have it: hour, weather, season and the rest. */
-  function dressed(preset) {
-    const look = applyConditions(preset, { time: start.style === 'future' ? futureHour(Number(byId('time').value)) : Number(byId('time').value), weather: byId('weather').value, season: byId('season').value });
+  function dressed(preset, raw = state.raw) {
+    const look = applyConditions(preset, { time: start.style === 'future' ? futureHour(hourSet()) : hourSet(), weather: byId('weather').value, season: byId('season').value, place: placeOf(raw) });
     if (start.wind != null) look.conditions.wind = start.wind;                 // how hard it blows, as a multiple of the usual breeze (life.js)
-    if (start.date) look.conditions.date = start.date;                         // the day it is there, [year, month, day]: traffic goes by it (town-flow.js)
+    if (live || start.date) look.conditions.date = today(raw?.center?.[1]);                         // the day it is there, [year, month, day]: traffic goes by it (town-flow.js)
     // "More settings": override the preset's values (clouds and haze are multipliers; train count and viaduct height are used as given)
     const trains = Number(byId('trains').value), rail = { ...(look.props.railway || {}), viaductHeight: Number(byId('viaduct').value) };
     if (trains >= 0) rail.trains = trains;
@@ -185,7 +192,7 @@ export async function boot() {
   // The next town, built between the frames of this one (play.js, background): { raw, settings, done, town }. Changing a setting or the place drops it.
   let ahead = null;
   const SETTINGS = ['time', 'weather', 'season', 'clouds', 'fog', 'street-trees', 'trains', 'viaduct', 'shop-names', 'realism', 'commercial', 'finish'];
-  const settings = name => [name, ...SETTINGS.map(id => { const el = byId(id); return el?.type === 'checkbox' ? el.checked : el?.value; })].join('|');
+  const settings = name => [name, ...SETTINGS.map(id => { const el = byId(id); return id === 'time' ? hourSet() : el?.type === 'checkbox' ? el.checked : el?.value; })].join('|');
   const presetFor = raw => raw.region?.preset && !state.chosen ? raw.region.preset : byId('preset').value;
   function drop() { const a = ahead; ahead = null; if (!a) return; a.job?.stop(); if (a.world) disposeWorld(a.world, state.world); }
   /** Builds the town of a map without stopping the one on screen. shift: how far this town's middle lies from that one's. Resolves true when enter(raw, shift) can go into it at once. */
@@ -196,7 +203,7 @@ export async function boot() {
       const preset = await loadPreset(name);
       if (preset.dress !== 'local' || (raw.region?.words ?? 'ja') === 'ja') await (await import('./fonts.js')).fontsReady;
       if (ahead !== mine) return false;
-      const look = dressed(preset);
+      const look = dressed(preset, raw);
       mine.job = game.background((function* () {
         const scene = mine.scene = yield* sceneSteps(raw, preset, regionOptions()); yield 'scene';
         const world = mine.world = yield* townSteps(scene, look, { ...make, ahead: true }); yield 'built';
@@ -214,7 +221,7 @@ export async function boot() {
     start.onTown?.({ game, state }); showTown(scene); void game.background(disposeSteps(previous, world));
   }
   async function rebuild() {
-    drop();
+    drop(); if (live) held = nowHour();
     refreshShops.hidden = true;
     if (!state.raw && !state.scene) return;
     status('status.building');
@@ -290,8 +297,30 @@ export async function boot() {
   byId('preset').addEventListener('input', () => { state.chosen = true; });
   for (const id of ['time', 'weather', 'season', 'preset', 'realism', 'shop-names']) byId(id).onchange = guard(rebuild);
   const showTime = () => { const h = Number(byId('time').value) % 24; byId('time-label').textContent = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`; };
-  byId('time').oninput = () => { showTime(); game.previewTime(Number(byId('time').value)); };      // while dragging, only the sun and light move; on release the window lights and sky are rebuilt too
+  byId('time').oninput = () => { live = false; showTime(); showLight(); game.previewTime(Number(byId('time').value)); };      // while dragging, only the sun and light move; on release the window lights and sky are rebuilt too
   showTime();
+  // the map's own light panel: Real time, and a season or a weather to look at (an embedding page may leave it out)
+  const PREVIEWS = { actual: [], spring: ['spring', 'clear'], summer: ['summer', 'clear'], autumn: ['autumn', 'clear'], snow: ['winter', 'snow'], rain: ['actual', 'rain'], fog: ['actual', 'fog'] };
+  const sky = start.actual || start.look?.weather || 'clear'; PREVIEWS.actual = ['actual', sky];
+  const chips = byId('previews') ? Object.entries(PREVIEWS).map(([key, [season, weather]]) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.i18n = 'preview.' + key; b.textContent = t(b.dataset.i18n); b.onclick = guard(async () => { byId('season').value = season; byId('weather').value = weather; showLight(); await rebuild(); }); return { b, season, weather }; }) : [];
+  byId('previews')?.replaceChildren(...chips.map(c => c.b));
+  function showLight() {
+    let found = false; for (const { b, season, weather } of chips) { const on = !found && byId('season').value === season && byId('weather').value === weather; found ||= on; b.setAttribute('aria-pressed', String(on)); }
+    byId('real-time')?.setAttribute('aria-pressed', String(live)); const note = byId('light-note'); if (note) { note.dataset.i18n = live ? 'light.follows' : 'light.chosen'; note.textContent = t(note.dataset.i18n); }
+  }
+  for (const id of ['weather', 'season']) byId(id).addEventListener('change', showLight);
+  const setHour = h => { byId('time').value = h; showTime(); };
+  if (byId('real-time')) byId('real-time').onclick = guard(async () => { live = true; setHour(nowHour()); showLight(); await rebuild(); });
+  /** How the light is at an hour, in steps: where it is another than the town on the screen was built for, the sky, the windows and the lamps are due to be made again. */
+  const stage = (place, hour) => { const s = skyAt(hour, place); return [s.phase, s.phase === 'day' ? Math.round(s.az / 30) : s.phase === 'night' ? s.moonUp : Math.round(s.light * 2)].join(); };
+  let turning = false;
+  async function turn() {
+    const c = state.world?.preset?.conditions; if (!live || !c?.place || turning || document.hidden) return; const now = nowHour(); setHour(now); game.previewTime(now);
+    // built beside the town on the screen, as the next square is, so that nobody is stopped; never while that one is being made. (A phone holds one town at a time: there the next square one walks into has the new light)
+    if (lite || ahead || !state.raw || game.coaster?.on || stage(c.place, c.hour) === stage(placeOf(state.raw), now)) return;
+    turning = true; const raw = state.raw; held = now; try { if (await prepare(raw, [0, 0]) && live && state.raw === raw && ahead?.raw === raw) { moveOn([0, 0]); game.previewTime(nowHour()); } } finally { turning = false; }
+  }
+  setInterval(turn, 20000);
   byId('search').onclick = guard(async () => {
     const query = byId('place').value.trim();
     if (!query) return status('status.needPlace');
@@ -549,10 +578,13 @@ export async function boot() {
   byId('stop').onclick = () => game.recording?.stop();
   byId('toggle').onclick = () => { const closed = byId('panel').classList.toggle('closed'); byId('toggle').textContent = t(closed ? 'panel.open' : 'panel.close'); };
 
-  globalThis.hakoniwa.prepare = prepare;
+  globalThis.hakoniwa.prepare = prepare; globalThis.hakoniwa.turn = turn;
+  /** The light as it is set now, for a page that is to be opened again with it. */
+  globalThis.hakoniwa.light = () => ({ hour: Number(byId('time').value), live, weather: byId('weather').value, season: byId('season').value });
   globalThis.hakoniwa.enter = guard(async (raw, shift = null) => { if (shift && ahead?.ready && ahead.raw === raw && ahead.settings === settings(presetFor(raw))) return moveOn(shift); state.raw = raw; state.scene = null; state.shift = shift; dressFor(raw); await rebuild(); if (inRegion(raw.center)) void loadRegion(); });   // build the town of a map the embedding page has already fetched
   for (const [id, value] of Object.entries(start.look || {})) if (value != null) byId(id).value = value;
-  if (start.look) showTime();
+  if (live) { held = nowHour(); byId('time').value = held; }
+  if (start.look || live) showTime(); showLight();
   if (start.style === 'future') byId('time').disabled = true;           // (it is always night there)
   if (start.raw) { state.raw = start.raw; await guard(rebuild)(); }
   else if (start.place) {                                            // given a place name, search and build from the first match

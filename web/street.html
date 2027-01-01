@@ -82,6 +82,11 @@ body.photo #top,body.photo #veil{display:none}
 /* OpenStreetMap asks that its credit be seen without a click: here while the town is built, then in About */
 #veil #source{position:absolute;left:20px;right:20px;bottom:calc(18px + env(safe-area-inset-bottom));font-size:12px}
 #panel.closed{display:none}
+.lhead{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
+.lhead h2{margin:0}
+#light-note{margin:4px 0 0;font-size:12px;color:#f2eee5b3}
+:is(#real-time,#previews button)[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#14181d;font-weight:600}
+body:is(.matrix,.future) :is(#real-time,#light-note,#light-note~*){display:none}
 #title{display:none}
 #rides{display:flex;flex-wrap:wrap;gap:6px}
 #rides button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#14181d;font-weight:600}
@@ -171,6 +176,13 @@ body.touch kbd{display:none}
 <section id="panel" class="closed" aria-label="Settings">
   <header><h1>Town</h1><span class="head"><select id="language" aria-label="Language"></select><button id="toggle" data-i18n="panel.close">Close</button></span></header>
 
+  <div id="light">
+    <div class="lhead"><h2 data-i18n="light.title">Light</h2><button id="real-time" type="button" aria-pressed="false" data-i18n="light.real">Real time</button></div>
+    <label class="slider"><span><span data-i18n="panel.time">Time</span> <output id="time-label">15:00</output></span><input id="time" type="range" min="0" max="24" step="0.05" value="15"></label>
+    <p id="light-note"></p>
+    <h2 data-i18n="light.preview">Season &amp; weather preview</h2>
+    <div id="previews" class="buttons" role="group" aria-label="Season and weather preview"></div>
+  </div>
   <h2 data-i18n="panel.place">1. Place</h2>
   <div class="row"><input id="place" type="text" aria-label="Place name"><button id="search" data-i18n="panel.search">Search</button></div>
   <select id="candidates" hidden aria-label="Search results"></select>
@@ -197,7 +209,6 @@ body.touch kbd{display:none}
   <label><span data-i18n="panel.names">Display mapped shop names</span><input type="checkbox" id="shop-names" checked></label>
   <label><span id="detail-label" data-i18n="panel.detail">Architecture HD</span><input type="checkbox" id="realism" checked></label>
   <label><span data-i18n="panel.preset">Preset</span><select id="preset"></select></label>
-  <label class="slider"><span><span data-i18n="panel.time">Time</span> <output id="time-label">15:00</output></span><input id="time" type="range" min="0" max="24" step="0.25" value="15"></label>
   <div class="row"><label><span data-i18n="panel.weather">Weather</span><select id="weather"></select></label><label><span data-i18n="panel.season">Season</span><select id="season"></select></label></div>
   <div class="row"><label><span data-i18n="panel.policy">Walkable area</span><select id="policy"></select></label><label><span data-i18n="panel.finish">Finish</span><select id="finish"></select></label></div>
   <label class="check"><input id="reflect" type="checkbox" checked> <span data-i18n="panel.reflect">Reflections on water (heavier)</span></label>

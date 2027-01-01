@@ -1,4 +1,5 @@
 import { stationSquare, clearWalks } from './station-square.js';
+import { lampsOn, skyAt } from './almanac.js';
 import {edgePavement} from './style/edge-pavement.js';
 import {edgeWalkSteps} from './edge-walk.js';
 import {fringePlan} from './style/fringe.js';
@@ -46,7 +47,7 @@ export const buildWorld = (...town) => finish(townSteps(...town));
 export function* townSteps(scene, preset, options = {}) {
   const t0 = performance.now();
   setDress(preset, scene.region);
-  setWindowLights(preset.mood?.night || preset.conditions?.time === 'evening' || preset.mood?.precipitation);
+  setWindowLights(preset.mood?.night || lampsOn(preset.conditions) || preset.mood?.precipitation);
   const info=buildingInfo(scene),plan=findCourts(scene,info);
   // The fan of steel members is overhead. Only the hall and actual pads
   // flatten terrain and block pedestrians at street level.
@@ -335,7 +336,7 @@ export function* townSteps(scene, preset, options = {}) {
 
   yield 'lights';
   // at night, light the windows and signs and let street lamps glow
-  const dusk = !mood.night && (preset.conditions?.time === 'evening' || Boolean(mood.precipitation));   // at dusk and in rain or snow, lights come on more modestly
+  const dusk = !mood.night && (lampsOn(preset.conditions) || Boolean(mood.precipitation));   // at dusk and in rain or snow, lights come on more modestly
   let lightField=null;
   if (mood.night || dusk) {
     const k = mood.night ? 1 : preset.architecturalDetail ? .76 : .5;
@@ -441,24 +442,25 @@ export function* townSteps(scene, preset, options = {}) {
     railway: { tracks: scene.roads.filter(r => r.kind === 'rail').length, viaducts: railway.userData.viaducts || 0, crossings: railway.userData.crossings || 0, stations: railway.userData.stations || 0, platforms: railway.userData.platforms || 0, trains: railway.userData.trains || 0 } };
   yield 'count';
   const c = preset.conditions || {};
-  const look = mood.night ? 'night' : c.weather === 'rain' ? 'rain' : c.weather === 'snow' ? 'snow' : 'sunny';
+  const look = mood.night ? 'night' : c.weather === 'rain' ? 'rain' : c.weather === 'snow' && !c.lying ? 'snow' : 'sunny';
   // (clear means clear: at the field's usual 0.56 half the sky has some cloud and a patch drifting over could fill two thirds of the view — it read as overcast. At 0.49 a quarter has some, and the worst patch leaves most of the blue.)
   // Density is a proxy for sky glow when no light-pollution map is available.
   // Large urban blocks and parkland around a landmark can have very few
   // footprints despite a dense skyline. Account for occupied floors too.
   const urbanMass=scene.buildings.reduce((sum,b)=>sum+Math.min(6,Math.max(1,(b.height||6)/7)),0);
   const urban = THREE.MathUtils.smoothstep(urbanMass*1e6/(scene.size*scene.size), 260, 1580);
-  const skyTint = { top: mood.skyTop, horizon: mood.skyHorizon, ground: mood.fog, cloud: mood.cloudColor, cover: c.weather === 'cloudy' ? 0.8 : c.weather === 'after' ? 0.53 : 0.49, high: c.weather === 'cloudy' || c.weather === 'after' ? undefined : 0.24, sunPower: c.time === 'morning' || c.time === 'evening' ? 0.9 : undefined };
+  const skyTint = { top: mood.skyTop, horizon: mood.skyHorizon, ground: mood.fog, cloud: mood.cloudColor, cover: c.weather === 'cloudy' || c.weather === 'fog' || c.overcast ? 0.8 : c.weather === 'after' ? 0.53 : 0.49, high: c.weather === 'cloudy' || c.weather === 'fog' || c.overcast || c.weather === 'after' ? undefined : 0.24, sunPower: c.dusk != null ? (c.dusk > 0 ? 0.5 + 0.4 * c.dusk : undefined) : c.time === 'morning' || c.time === 'evening' ? 0.9 : undefined,
+    dusk: c.dusk, moon: c.place ? skyAt(c.hour, c.place) : null };
   // Move the time of day only (sun direction, light colour, fog). Window lights and the sky are rebuilt on a rebuild
   const previewTime = hour => {
-    const T = timeAt(hour, preset.baseMood || mood), k = preset.conditions || {};
+    const T = timeAt(hour, preset.baseMood || mood, preset.conditions?.place), k = preset.conditions || {};
     if (railway) railway.userData.hour = hour;                                   // the railway keeps its own hours (no trains in the small hours)
     direction.set(...T.sunDirection).normalize(); lightRight.crossVectors(new THREE.Vector3(0, 1, 0), direction).normalize(); lightUp.crossVectors(direction, lightRight).normalize();
     if(access)access.strength.value=T.night?0:THREE.MathUtils.smoothstep(access.sun.dot(direction),.89,1);
     sun.color.set(T.sunColor); sun.intensity = T.sunIntensity * (k.sunFactor ?? 1) * (sun.userData.scale ?? 1);
     hemi.color.set(T.ambientSky); if (hemi.userData.skyMix) hemi.color.lerp(new THREE.Color(hemi.userData.skyMix[0]), hemi.userData.skyMix[1]); hemi.groundColor.set(hemi.userData.bounce || T.ambientGround); hemi.intensity = T.ambientIntensity * (k.ambientFactor ?? 1) * (hemi.userData.scale ?? 1);
     hazeTone = T.fog; toneHaze(); backdrop?.material.color.set(T.skyHorizon);
-    return T.exposure;
+    return T;
   };
   // Takes up what style/quality.js says now: the reach of small details and the size of the shadow map. (Trees, water and the rest read it as they are drawn.)
   const setQuality = () => { setReach(detailReach = quality.detail); const size = Math.min(options.shadowSize || 4096, quality.shadow); if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; } setFine(); };

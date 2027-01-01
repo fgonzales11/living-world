@@ -1,10 +1,11 @@
 // Time of day, weather and season. This only makes a derived preset with some values rewritten,
 // so the rules of the look (how buildings and roads are made) are untouched. Rain and snow particles are made here too.
 import * as THREE from 'three';
+import { momentOf, phenology, seasonOf, skyAt } from './almanac.js';
 
 export const TIMES = { morning: 'Morning', day: 'Day', evening: 'Evening', night: 'Night' };
-export const WEATHERS = { clear: 'Clear', after: 'After rain', cloudy: 'Cloudy', rain: 'Rain', snow: 'Snow' };
-export const SEASONS = { spring: 'Spring', summer: 'Summer', autumn: 'Autumn', winter: 'Winter' };
+export const WEATHERS = { clear: 'Clear', after: 'After rain', cloudy: 'Cloudy', rain: 'Rain', snow: 'Snow', fog: 'Fog', lying: 'Snow on the ground', 'lying-cloudy': 'Snow on the ground, cloudy' };
+export const SEASONS = { actual: 'Actual', spring: 'Spring', summer: 'Summer', autumn: 'Autumn', winter: 'Winter' };
 
 const mix = (a, b, t) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString();
 const mixAll = (list, b, t) => list.map(c => mix(c, b, t));
@@ -21,6 +22,9 @@ const WEATHER_RULES = {
   cloudy: { sun: 0.42, ambient: 1.12, fogScale: 1.6, gray: 0.6, clouds: 26 },
   rain: { sun: 0.22, ambient: 0.92, fogScale: 2.6, gray: 0.82, clouds: 30, wet: true, precipitation: 'rain', groundDark: 0.24 },
   snow: { sun: 0.45, ambient: 1.08, fogScale: 2.4, gray: 0.7, clouds: 30, precipitation: 'snow', cover: 0.78 },
+  fog: { sun: 0.2, ambient: 1.0, fogScale: 7, gray: 0.88, clouds: 30 },
+  lying: { sun: 0.8, ambient: 0.95, cover: 0.78 },                                                      // it has snowed, and the sky has cleared, or has not
+  'lying-cloudy': { sun: 0.4, ambient: 1.05, fogScale: 1.6, gray: 0.6, clouds: 26, cover: 0.78 },
 };
 // leaf colours (deciduous trees) and grass colour per season
 const SEASON_RULES = {
@@ -43,7 +47,9 @@ const DAY_KEYS = [
 ];
 export const phaseOf = hour => (hour < 5 || hour >= 19.3 ? 'night' : hour < 10 ? 'morning' : hour < 16 ? 'day' : 'evening');
 export const hourOf = time => (typeof time === 'number' ? time : HOURS[time] ?? 12);
-export function timeAt(hour, mood) {
+/** place: { lat, lon, date, tz } (almanac.js): then the light goes by where the sun and the moon stand there on that day, as on the map; without it, by the clock alone. */
+export function timeAt(hour, mood, place = null) {
+  const sky = place && skyAt(hour, place); if (sky) hour = sky.light;
   const full = rule => { const r = typeof rule === 'string' ? TIME_RULES[rule] : rule; return {
     sunColor: r.sunColor ?? mood.sunColor, sunIntensity: r.sunIntensity ?? mood.sunIntensity * (r.sun ?? 1), ambientIntensity: r.ambientIntensity ?? mood.ambientIntensity * (r.ambient ?? 1),
     ambientSky: r.ambientSky ?? mood.ambientSky, ambientGround: r.ambientGround ?? mood.ambientGround, skyTop: r.skyTop ?? mood.skyTop, skyHorizon: r.skyHorizon ?? mood.skyHorizon, fog: r.fog ?? mood.fog,
@@ -54,31 +60,50 @@ export function timeAt(hour, mood) {
   for (const key of Object.keys(a)) out[key] = typeof a[key] === 'number' ? a[key] + (b[key] - a[key]) * t : mix(a[key], b[key], t);
   out.clouds = Math.round(out.clouds);
   out.night = phaseOf(hour) === 'night';
-  if (!out.night) { const s = Math.min(1, Math.max(0, (hour - 5.3) / 13.6)), up = Math.sin(Math.PI * s); out.sunDirection = [Math.cos(Math.PI * s), Math.max(0.1, up * 0.95), 0.12 + 0.5 * up]; }
+  if (sky) {
+    out.night = sky.phase === 'night'; out.sky = sky; out.sunDirection = sky.direction ?? [0.35, 0.72, -0.42];   // (no moon: a little light from high up, so that roofs and ground are not one black)
+    if (out.night) out.sunIntensity *= 0.45 + 0.55 * sky.moon;
+  } else if (!out.night) { const s = Math.min(1, Math.max(0, (hour - 5.3) / 13.6)), up = Math.sin(Math.PI * s); out.sunDirection = [Math.cos(Math.PI * s), Math.max(0.1, up * 0.95), 0.12 + 0.5 * up]; }
   else { const s = (((hour - 19.3) % 24) + 24) % 24 / 9.7, up = Math.sin(Math.PI * Math.min(1, s)); out.sunDirection = [Math.cos(Math.PI * Math.min(1, s)) * 0.55, 0.5 + 0.3 * up, -0.4]; }   // moon
   return out;
 }
 
+/** How far the year has come at a place (almanac.js); without one, in a temperate town today. */
+export const yearAt = (hour, place) => phenology(place ? momentOf(place.date, hour, place) : Date.now(), place?.lat);
+function leavesIn(season, name, spec) { const S = SEASON_RULES[season] || {}; return S[name] ?? (S.leafShift && spec.shape !== 'cone' && spec.shape !== 'pads' ? mixAll(spec.leaves, ...S.leafShift) : spec.leaves); }
+/** Camphors keep their leaves in Japan and by warm coasts; in a town with a cold winter the trees that take their place do not. */
+const sheds = (name, place) => Boolean(SEASON_RULES.winter[name]) || (name === 'camphor' && place?.country !== 'JP' && Math.abs(place?.lat ?? 0) > 34);
+/** A kind of tree between the seasons: blossom and young green, summer, the leaves that turn one after another, and in the end the twigs. */
+function dressTree(name, spec, year, place) {
+  const shed = sheds(name, place), turns = SEASON_RULES.autumn[name] ? name : 'broadleaf', summer = leavesIn('summer', name, spec), spring = spec.leaves, autumn = shed ? SEASON_RULES.autumn[turns] : summer, twigs = SEASON_RULES.winter[turns];
+  const n = Math.max(summer.length, autumn.length), at = (list, i) => list[i % list.length], turned = i => { const k = year.autumn + 0.35 - (i + 0.5) / n * 0.5; return year.autumn * Math.min(1, Math.max(0, k / 0.35)); };
+  spec.leaves = Array.from({ length: n }, (_, i) => { const c = mix(mix(at(summer, i), at(spring, i), year.spring), at(autumn, i), turned(i)); return shed ? mix(c, at(twigs, i), Math.max(0, 1 - year.leaf * 2)) : c; });
+  const bare = Math.round((1 - year.leaf) * 15) / 20; if (shed && bare > 0) spec.bare = bare;
+}
+
 // Returns a rewritten preset from conditions = { time, weather, season } (the original preset is not changed).
-export function applyConditions(preset, { time = 'day', weather = 'clear', season = 'spring' } = {}) {
-  const p = structuredClone(preset), mood = p.mood, hour = hourOf(time), phase = phaseOf(hour), W = WEATHER_RULES[weather] || {}, S = SEASON_RULES[season] || {};
+export function applyConditions(preset, { time = 'day', weather = 'clear', season = 'spring', place = null } = {}) {
+  const p = structuredClone(preset), mood = p.mood, hour = hourOf(time), W = WEATHER_RULES[weather] || {}, actual = season === 'actual';
   p.baseMood = structuredClone(mood);                                       // used when only the time is moved (while the slider is dragged)
-  const T = timeAt(hour, mood);
-  p.conditions = { time: phase, hour, weather, season, sunFactor: W.sun ?? 1, ambientFactor: W.ambient ?? 1 };
+  const T = timeAt(hour, mood, place), phase = T.sky?.phase ?? phaseOf(hour), lying = weather.startsWith('lying'), year = actual ? yearAt(hour, place) : null, S = SEASON_RULES[season = year ? seasonOf(year) : season] || {};
+  p.conditions = { time: phase, hour, weather: lying ? 'snow' : weather, season, sunFactor: W.sun ?? 1, ambientFactor: W.ambient ?? 1 };
+  if (lying) Object.assign(p.conditions, { lying: true, overcast: Boolean(W.gray) });
+  if (T.sky) Object.assign(p.conditions, { place, dusk: T.sky.dusk, lamps: (W.gray ? T.sky.gloomy : T.sky.lamps) > 0.15, moon: T.sky.moon });
+  if (year) p.conditions.year = year;                                        // the season is the day's own, not one someone has chosen
   time = phase;
   // season
   for (const [name, spec] of Object.entries(p.trees.species)) {
-    if (S[name]) spec.leaves = S[name];
-    else if (S.leafShift && spec.shape !== 'cone' && spec.shape !== 'pads') spec.leaves = mixAll(spec.leaves, ...S.leafShift);
+    if (year) { dressTree(name, spec, year, place); continue; }
+    spec.leaves = leavesIn(season, name, spec);
     if (S.bare && S[name]) spec.bare = S.bare;                                 // deciduous trees in winter keep only their branches
   }
-  if (S.grass) for (const key of ['grass', 'wood', 'farm']) p.ground[key] = mix(p.ground[key], ...S.grass);
+  if (S.grass) for (const key of ['grass', 'wood', 'farm']) p.ground[key] = mix(p.ground[key], ...S.grass);                  // (the natural looks have their own: style/land.js)
   // time of day
   for (const key of ['sunDirection', 'sunColor', 'skyTop', 'skyHorizon', 'fog', 'ambientSky', 'ambientGround', 'night', 'exposure']) if (T[key] != null) mood[key] = T[key];
   if (T.sunIntensity != null) mood.sunIntensity = T.sunIntensity; else mood.sunIntensity *= T.sun ?? 1;
   if (T.ambientIntensity != null) mood.ambientIntensity = T.ambientIntensity; else mood.ambientIntensity *= T.ambient ?? 1;
   if (T.clouds != null) mood.clouds = T.clouds;
-  if (hour > 4.8 && hour < 8.6) mood.fogDensity *= 1 + 1.6 * Math.min(1, (8.6 - hour) / 1.5);          // morning mist
+  const light = T.sky?.light ?? hour; if (light > 4.8 && light < 8.6) mood.fogDensity *= 1 + 1.6 * Math.min(1, (8.6 - light) / 1.5);          // morning mist
   // weather
   mood.sunIntensity *= W.sun ?? 1; mood.ambientIntensity *= W.ambient ?? 1; mood.fogDensity *= W.fogScale ?? 1;
   if (W.gray) {
